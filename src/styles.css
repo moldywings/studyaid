@@ -1531,6 +1531,8 @@ summary.callout-title {
 }
 .menu-hint {
   color: var(--text-faint);
+  margin-left: 24px;
+  white-space: nowrap;
 }
 .menu-separator {
   height: 1px;

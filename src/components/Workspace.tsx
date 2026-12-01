@@ -23,6 +23,7 @@ import { setSeek, watchUrl } from "../lib/youtube";
 import { indexPdfs } from "../lib/searchable";
 import { importOffice, OFFICE_TYPES } from "../lib/office";
 import CardEditor, { type CardDraft } from "./CardEditor";
+import { ContextMenu, type MenuEntry } from "./ContextMenu";
 
 export type TabKind =
   | "note"
@@ -180,6 +181,7 @@ export default function Workspace({
   const [active, setActive] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
   const [questionDraft, setQuestionDraft] = useState<QuestionDraft | null>(null);
   const [questionsReq, setQuestionsReq] = useState<GenerateRequest | null>(null);
@@ -256,6 +258,29 @@ export default function Workspace({
     const rest = ts.filter((t) => t.id !== id);
     setTabs(rest);
     if (activeRef.current === id) setActive(rest[Math.min(idx, rest.length - 1)]?.id ?? null);
+  };
+
+  /** Closes several tabs at once; `keep` stays open (and becomes active if
+   *  the active tab closes). */
+  const closeTabs = (which: (t: Tab, i: number) => boolean, keep?: number) => {
+    const ts = tabsRef.current;
+    const rest = ts.filter((t, i) => !which(t, i));
+    setTabs(rest);
+    if (!rest.some((t) => t.id === activeRef.current)) setActive(keep ?? rest[rest.length - 1]?.id ?? null);
+  };
+
+  const openTabMenu = (e: { preventDefault(): void; clientX: number; clientY: number }, id: number) => {
+    e.preventDefault();
+    const ts = tabsRef.current;
+    const idx = ts.findIndex((t) => t.id === id);
+    const items: MenuEntry[] = [
+      { label: "Close", hint: "Ctrl+W", onClick: () => closeTab(id) },
+      ...(ts.length > 1 ? [{ label: "Close others", onClick: () => closeTabs((t) => t.id !== id, id) }] : []),
+      ...(idx < ts.length - 1 ? [{ label: "Close tabs to the right", onClick: () => closeTabs((_, i) => i > idx, id) }] : []),
+      "separator",
+      { label: "Close all tabs", hint: "Ctrl+Shift+W", onClick: () => closeTabs(() => true) },
+    ];
+    setTabMenu({ x: e.clientX, y: e.clientY, items });
   };
 
   const fail = (e: unknown) => d.toast(e instanceof Error ? e.message : String(e), true);
@@ -481,6 +506,22 @@ export default function Workspace({
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
 
+  // The web view's own right-click menu (Back, Refresh, Print...) would
+  // reload or leave the app, so it only shows where it helps: on text
+  // fields and selected text (for cut, copy and paste). Menus of our own
+  // (tabs, sidebar) have already handled the click.
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, [contenteditable=''], [contenteditable='true'], .cm-editor")) return;
+      if (window.getSelection()?.toString().trim()) return;
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onMenu);
+    return () => window.removeEventListener("contextmenu", onMenu);
+  }, []);
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -493,6 +534,9 @@ export default function Workspace({
       } else if (k === ",") {
         e.preventDefault();
         actionsRef.current.open("", { kind: "settings", newTab: true });
+      } else if (k === "w" && e.shiftKey) {
+        e.preventDefault();
+        closeTabs(() => true);
       } else if (k === "w" && active !== null) {
         e.preventDefault();
         closeTab(active);
@@ -591,6 +635,7 @@ export default function Workspace({
               className={`tab${t.id === active ? " is-active" : ""}`}
               onClick={() => setActive(t.id)}
               onAuxClick={(e) => e.button === 1 && closeTab(t.id)}
+              onContextMenu={(e) => openTabMenu(e, t.id)}
               title={t.path}
             >
               <span className="tab-title">{tabTitle(t)}</span>
@@ -607,6 +652,7 @@ export default function Workspace({
             </div>
           ))}
           <span className="tabbar-spacer" />
+          {tabMenu && <ContextMenu {...tabMenu} onClose={() => setTabMenu(null)} />}
           <button
             className={`assistant-toggle${assistantOpen ? " is-active" : ""}`}
             title="Assistant (Ctrl+J)"

@@ -55,6 +55,13 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
           <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title="Review the flashcards in this topic and its subtopics">
             Study{summary && toStudy > 0 ? ` (${summary.due} due, ${summary.new} new)` : ""}
           </button>
+          <button
+            disabled={!summary?.total}
+            onClick={() => actions.practice(topic)}
+            title="Go through every card in this topic now. Your study schedule isn't changed."
+          >
+            Practice all
+          </button>
           <button onClick={() => actions.editCard({ topic })}>Add card</button>
           <button onClick={() => actions.newNote(topic)}>New note</button>
           <button onClick={() => actions.importInto(topic)}>Import</button>

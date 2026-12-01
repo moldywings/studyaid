@@ -63,6 +63,7 @@ export const api = {
   listCards: (topic: string, recursive: boolean) => call<Card[]>("list_cards", { topic, recursive }),
   saveCard: (input: CardInput) => call<Card>("save_card", { input }),
   reviewCard: (path: string, rating: Rating) => call<Card>("review_card", { path, rating }),
+  logPractice: (path: string, rating: Rating) => call<void>("log_practice", { path, rating }),
   reviewPreview: (path: string) => call<Record<Rating, number>>("review_preview", { path }),
   studyQueue: (topic: string, newLimit: number) => call<Card[]>("study_queue", { topic, newLimit }),
   deckSummary: (topic: string) => call<DeckSummary>("deck_summary", { topic }),

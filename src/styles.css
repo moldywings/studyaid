@@ -1261,3 +1261,9 @@ summary.callout-title {
 .update-error {
   color: var(--danger);
 }
+
+.practice-pill {
+  margin-right: 6px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text);
+}

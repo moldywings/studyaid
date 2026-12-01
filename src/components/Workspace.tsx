@@ -13,7 +13,7 @@ import SettingsView from "./SettingsView";
 import SearchModal from "./SearchModal";
 import CardEditor, { type CardDraft } from "./CardEditor";
 
-export type TabKind = "note" | "topic" | "pdf" | "image" | "file" | "study" | "settings";
+export type TabKind = "note" | "topic" | "pdf" | "image" | "file" | "study" | "practice" | "settings";
 
 export interface Tab {
   id: number;
@@ -34,6 +34,8 @@ export interface WorkspaceActions {
   open(path: string, opts?: OpenOptions): void;
   openLink(target: string, from: string, newTab?: boolean): Promise<void>;
   study(topic: string): void;
+  /** Go through every card in a topic, whatever its schedule. */
+  practice(topic: string): void;
   editCard(draft: CardDraft): void;
   importInto(topic: string): Promise<void>;
   newNote(topic: string): Promise<void>;
@@ -61,6 +63,8 @@ function tabTitle(tab: Tab): string {
   switch (tab.kind) {
     case "study":
       return `Study: ${baseName(tab.path) || "All"}`;
+    case "practice":
+      return `Practice: ${baseName(tab.path) || "All"}`;
     case "settings":
       return "Settings";
     case "note":
@@ -126,7 +130,7 @@ export default function Workspace({
     const current = ts.find((t) => t.id === activeRef.current);
     // Like Obsidian, a click replaces the current tab, except a study
     // session or settings, which stay open.
-    if (!opts.newTab && current && current.kind !== "study" && current.kind !== "settings") {
+    if (!opts.newTab && current && current.kind !== "study" && current.kind !== "practice" && current.kind !== "settings") {
       setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page } : t)));
       return;
     }
@@ -173,6 +177,9 @@ export default function Workspace({
     },
     study(topic) {
       open(topic, { kind: "study", newTab: true });
+    },
+    practice(topic) {
+      open(topic, { kind: "practice", newTab: true });
     },
     editCard: setCardDraft,
     async importInto(topic) {
@@ -366,8 +373,14 @@ export default function Workspace({
           {body?.kind === "pdf" && <PdfView key={`${body.id}:${body.path}:${body.page ?? ""}`} path={body.path} actions={actions} initialPage={body.page} />}
           {body?.kind === "image" && <ImageView key={`${body.id}:${body.path}`} path={body.path} />}
           {body?.kind === "file" && <OtherFile path={body.path} />}
-          {body?.kind === "study" && (
-            <StudyView key={`${body.id}:${body.path}`} topic={body.path} newLimit={settings.newCardsPerSession} actions={actions} />
+          {(body?.kind === "study" || body?.kind === "practice") && (
+            <StudyView
+              key={`${body.id}:${body.kind}:${body.path}`}
+              topic={body.path}
+              mode={body.kind}
+              newLimit={settings.newCardsPerSession}
+              actions={actions}
+            />
           )}
           {body?.kind === "settings" && (
             <SettingsView settings={settings} onChange={onSettings} vault={vault} />

@@ -388,6 +388,7 @@ const commands: Record<string, (a: any) => unknown> = {
     writeCard({ ...c, schedule: review(c.schedule, rating) });
     return parseCard(path);
   },
+  log_practice: () => undefined,
   review_preview: ({ path }: { path: string }) => {
     const s = parseCard(path).schedule;
     return {

@@ -194,6 +194,11 @@ fn review_card(state: State<AppState>, path: String, rating: Rating) -> CmdResul
 }
 
 #[tauri::command]
+fn log_practice(state: State<AppState>, path: String, rating: Rating) -> CmdResult<()> {
+    with_vault(&state, |v| v.log_practice(&path, rating, today()))
+}
+
+#[tauri::command]
 fn review_preview(state: State<AppState>, path: String) -> CmdResult<ReviewPreview> {
     with_vault(&state, |v| v.review_preview(&path, today()))
 }
@@ -243,6 +248,7 @@ pub fn run() {
             save_card,
             review_card,
             review_preview,
+            log_practice,
             study_queue,
             deck_summary,
         ])

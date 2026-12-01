@@ -316,6 +316,33 @@ impl Vault {
         Ok(self.rel(&dest).unwrap_or_default())
     }
 
+    /// Puts something back from the trash at `to` (its old place, or
+    /// another free path). Returns `to`.
+    pub fn restore_trashed(&self, trashed: &str, to: &str) -> Result<String> {
+        let trash_root = format!("{}/trash/", APP_DIR);
+        let trashed = trashed.trim_matches('/');
+        if !trashed.starts_with(&trash_root) {
+            return Err(Error::InvalidPath(format!("{trashed} isn't in the trash")));
+        }
+        let to = to.trim_matches('/');
+        if to.is_empty() {
+            return Err(Error::InvalidPath("the vault itself".into()));
+        }
+        let from = self.abs(trashed)?;
+        if !from.exists() {
+            return Err(Error::NotFound(trashed.to_string()));
+        }
+        let dest = self.abs(to)?;
+        if dest.exists() {
+            return Err(Error::AlreadyExists(to.to_string()));
+        }
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).at(parent)?;
+        }
+        fs::rename(&from, &dest).at(&from)?;
+        Ok(to.to_string())
+    }
+
     /// Copies a file from elsewhere on the computer into a topic. A file with
     /// the same name is never overwritten; the copy gets a number instead.
     pub fn import_file(&self, topic: &str, source: &Path) -> Result<String> {
@@ -374,7 +401,9 @@ impl Vault {
             .filter_entry(|e| e.depth() == 0 || !is_hidden(e.file_name()))
             .flatten()
         {
-            let Some(rel) = self.rel(entry.path()) else { continue };
+            let Some(rel) = self.rel(entry.path()) else {
+                continue;
+            };
             if rel.is_empty() {
                 continue;
             }
@@ -387,7 +416,10 @@ impl Vault {
                 };
                 if matches {
                     let score = distance(&from_dir, &rel);
-                    if best.as_ref().is_none_or(|(s, p)| score < *s || (score == *s && rel < *p)) {
+                    if best
+                        .as_ref()
+                        .is_none_or(|(s, p)| score < *s || (score == *s && rel < *p))
+                    {
                         best = Some((score, rel));
                     }
                 }
@@ -408,7 +440,9 @@ impl Vault {
             .into_iter()
             .filter_entry(|e| e.depth() == 0 || !is_hidden(e.file_name()))
             .flatten()
-            .filter(|e| e.file_type().is_file() && extension(&e.file_name().to_string_lossy()) == "md")
+            .filter(|e| {
+                e.file_type().is_file() && extension(&e.file_name().to_string_lossy()) == "md"
+            })
             .filter_map(|e| self.rel(e.path()))
             .collect()
     }
@@ -495,7 +529,9 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = dir.join(format!(
         ".{}.{}.tmp",
-        path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
+        path.file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default(),
         uuid::Uuid::new_v4().simple()
     ));
     fs::write(&tmp, data).at(&tmp)?;
@@ -537,7 +573,11 @@ mod tests {
         assert_eq!(bio_node.children.len(), 1);
         let cells_node = &bio_node.children[0];
         assert_eq!(cells_node.path, "Biology/Cell Biology");
-        let names: Vec<_> = cells_node.children.iter().map(|c| c.name.as_str()).collect();
+        let names: Vec<_> = cells_node
+            .children
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
         assert_eq!(names, vec!["Mitosis", "Lecture notes.md"]);
     }
 
@@ -545,7 +585,10 @@ mod tests {
     fn reserved_and_duplicate_names() {
         let (_d, v) = vault();
         v.create_topic("", "Math").unwrap();
-        assert!(matches!(v.create_topic("", "Math"), Err(Error::AlreadyExists(_))));
+        assert!(matches!(
+            v.create_topic("", "Math"),
+            Err(Error::AlreadyExists(_))
+        ));
         assert!(v.create_topic("Math", "cards").is_err());
         assert!(v.create_topic("Nope", "X").is_err());
         assert!(v.create_topic("", "../evil").is_err());
@@ -588,15 +631,43 @@ mod tests {
     }
 
     #[test]
+    fn restore_puts_trashed_items_back() {
+        let (_d, v) = vault();
+        v.create_topic("", "History").unwrap();
+        v.create_topic("History", "Rome").unwrap();
+        let t = v.trash("History/Rome").unwrap();
+        assert_eq!(
+            v.restore_trashed(&t, "History/Rome").unwrap(),
+            "History/Rome"
+        );
+        assert!(v.root().join("History/Rome/Rome.md").is_file());
+        // Never over something, and only from the trash.
+        let t = v.trash("History/Rome").unwrap();
+        v.create_topic("History", "Rome").unwrap();
+        assert!(v.restore_trashed(&t, "History/Rome").is_err());
+        assert!(v.restore_trashed("History", "Elsewhere").is_err());
+        assert!(v.restore_trashed(&t, "").is_err());
+    }
+
+    #[test]
     fn import_never_overwrites() {
         let (_d, v) = vault();
         v.create_topic("", "Physics").unwrap();
         let src_dir = tempfile::tempdir().unwrap();
         let src = src_dir.path().join("lecture.pdf");
         fs::write(&src, b"%PDF-1.4").unwrap();
-        assert_eq!(v.import_file("Physics", &src).unwrap(), "Physics/lecture.pdf");
-        assert_eq!(v.import_file("Physics", &src).unwrap(), "Physics/lecture (2).pdf");
-        assert_eq!(v.read_bytes("Physics/lecture (2).pdf").unwrap(), b"%PDF-1.4");
+        assert_eq!(
+            v.import_file("Physics", &src).unwrap(),
+            "Physics/lecture.pdf"
+        );
+        assert_eq!(
+            v.import_file("Physics", &src).unwrap(),
+            "Physics/lecture (2).pdf"
+        );
+        assert_eq!(
+            v.read_bytes("Physics/lecture (2).pdf").unwrap(),
+            b"%PDF-1.4"
+        );
     }
 
     #[test]
@@ -613,15 +684,20 @@ mod tests {
             Some("Bio/Cells/Membrane.md")
         );
         assert_eq!(
-            v.resolve_link("Membrane|the membrane", "Chem/Chem.md").as_deref(),
+            v.resolve_link("Membrane|the membrane", "Chem/Chem.md")
+                .as_deref(),
             Some("Chem/Membrane.md")
         );
         assert_eq!(
-            v.resolve_link("Chem/Membrane#Structure", "Bio/Bio.md").as_deref(),
+            v.resolve_link("Chem/Membrane#Structure", "Bio/Bio.md")
+                .as_deref(),
             Some("Chem/Membrane.md")
         );
         // Topic names resolve to their folder note.
-        assert_eq!(v.resolve_link("Cells", "Chem/Chem.md").as_deref(), Some("Bio/Cells/Cells.md"));
+        assert_eq!(
+            v.resolve_link("Cells", "Chem/Chem.md").as_deref(),
+            Some("Bio/Cells/Cells.md")
+        );
         assert_eq!(v.resolve_link("nothing here", "Chem/Chem.md"), None);
     }
 

@@ -4,6 +4,8 @@
 
 import type {
   AiSettings,
+  AssistantStep,
+  AssistantTurn,
   AiStatus,
   Card,
   CardInput,
@@ -82,6 +84,10 @@ export const api = {
   move: (path: string, newParent: string, before: string | null) =>
     call<string>("move_entry", { path, newParent, before }),
   trash: (path: string) => call<string>("trash_entry", { path }),
+  /** Puts something back from the trash. */
+  restoreTrashed: (trashed: string, to: string) => call<string>("restore_trashed", { trashed, to }),
+  /** Sets the sidebar order of the topics inside `parent` ("" for subjects). */
+  setOrder: (parent: string, names: string[]) => call<void>("set_order", { parent, names }),
   importFiles: (topic: string, files: string[]) => call<string[]>("import_files", { topic, files }),
   resolveLink: (target: string, from: string) => call<string | null>("resolve_link", { target, from }),
   openInSystem: (path: string) => call<void>("open_in_system", { path }),
@@ -146,6 +152,10 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_exam", { owner, topics, paper, key }),
   readExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null) =>
     call<{ questions: ExamQuestion[]; costUsd: number }>("ai_read_exam", { owner, topics, paper, key }),
+  estimateAssistant: (turns: AssistantTurn[], library: string, open: string) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_assistant", { turns, library, open }),
+  assistant: (turns: AssistantTurn[], library: string, open: string) =>
+    call<{ reply: string; steps: AssistantStep[]; costUsd: number }>("ai_assistant", { turns, library, open }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };

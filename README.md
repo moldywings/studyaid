@@ -32,6 +32,9 @@ the same folder in Obsidian, and everything stays readable even without the app.
   select text to have it explained more simply, with an example, or with an analogy, have written answers and photos
   of handwritten working graded, and have an uploaded exam and its key read into questions for you to check. A required monthly cap (default $5) is checked
   before every request, so it is never overshot; there's an optional daily limit and a spending bar.
+- **Assistant:** a chat panel (<kbd>Ctrl</kbd>+<kbd>J</kbd>) that takes requests in your own words, such as
+  "re-organize these topics" or "quiz me on cells". It shows its plan first, changes nothing until you approve, and
+  every change can be undone.
 - **Search:** offline search across notes, cards and file names (<kbd>Ctrl</kbd>+<kbd>K</kbd>).
 - **Look and feel:** a quiet Obsidian-like layout with tabs, dark and light themes, accent colour, text size and line
   spacing.

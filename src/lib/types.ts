@@ -300,3 +300,36 @@ export interface WeakAreas {
   topics: WeakTopic[];
   items: WeakItem[];
 }
+
+// ---- Assistant ----------------------------------------------------------
+
+export type AssistantOp =
+  | "create_topic"
+  | "create_note"
+  | "append_note"
+  | "rename"
+  | "move"
+  | "reorder"
+  | "trash"
+  | "open"
+  | "study"
+  | "quiz"
+  | "exam"
+  | "make_cards"
+  | "make_questions";
+
+/** A step the assistant proposes. Unused fields are empty. */
+export interface AssistantStep {
+  op: AssistantOp;
+  path: string;
+  parent: string;
+  name: string;
+  before: string;
+  names: string[];
+  text: string;
+}
+
+export interface AssistantTurn {
+  speaker: "student" | "assistant";
+  text: string;
+}

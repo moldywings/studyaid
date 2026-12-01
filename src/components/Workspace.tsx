@@ -15,6 +15,7 @@ import ImageView from "./ImageView";
 import StudyView from "./StudyView";
 import SettingsView from "./SettingsView";
 import SearchModal from "./SearchModal";
+import Assistant from "./Assistant";
 import CardEditor, { type CardDraft } from "./CardEditor";
 
 export type TabKind =
@@ -96,6 +97,11 @@ export interface WorkspaceActions {
    *  sibling topic named `before` (or last). Resolves to the new path. */
   move(path: string, newParent: string, before: string | null): Promise<string | null>;
   trash(path: string): Promise<void>;
+  /** Keeps open tabs pointing at things that were moved or renamed, and
+   *  closes tabs for things moved to the trash. */
+  pathsChanged(moves: { from: string; to: string }[], trashed: string[]): void;
+  /** Opens or closes the assistant panel. */
+  toggleAssistant(): void;
   refresh(): void;
   /** Bumped whenever files change, so open views can reload. */
   version: number;
@@ -164,6 +170,7 @@ export default function Workspace({
   const [explainReq, setExplainReq] = useState<ExplainRequest | null>(null);
   const [uploadReq, setUploadReq] = useState<{ topic: string } | null>(null);
   const [readReq, setReadReq] = useState<string | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -372,6 +379,21 @@ export default function Workspace({
         return null;
       }
     },
+    pathsChanged(moves, trashed) {
+      if (moves.length) {
+        const follow = (p: string) => moves.reduce((acc, m) => movePath(acc, m.from, m.to) ?? acc, p);
+        setTabs((ts) => ts.map((t) => ({ ...t, path: follow(t.path), topics: t.topics?.map(follow) })));
+      }
+      if (trashed.length) {
+        const rest = tabsRef.current.filter((t) => t.kind === "settings" || !trashed.some((p) => isInside(t.path, p)));
+        setTabs(rest);
+        if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
+      }
+    },
+    toggleAssistant() {
+      refreshAi();
+      setAssistantOpen((v) => !v);
+    },
     async trash(path) {
       const ok = await d.confirm(
         `Move "${stripExt(baseName(path))}" to the trash?`,
@@ -411,6 +433,9 @@ export default function Workspace({
       } else if (k === "\\") {
         e.preventDefault();
         setSidebarOpen((v) => !v);
+      } else if (k === "j") {
+        e.preventDefault();
+        actionsRef.current.toggleAssistant();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -466,7 +491,7 @@ export default function Workspace({
   const body = activeTab;
 
   return (
-    <div className={`workspace${sidebarOpen ? "" : " sidebar-hidden"}`}>
+    <div className={`workspace${sidebarOpen ? "" : " sidebar-hidden"}${assistantOpen ? " assistant-open" : ""}`}>
       {sidebarOpen && (
         <Sidebar
           vault={vault}
@@ -512,6 +537,14 @@ export default function Workspace({
               </button>
             </div>
           ))}
+          <span className="tabbar-spacer" />
+          <button
+            className={`assistant-toggle${assistantOpen ? " is-active" : ""}`}
+            title="Assistant (Ctrl+J)"
+            onClick={() => actions.toggleAssistant()}
+          >
+            ✦ Assistant
+          </button>
         </div>
         <div className="view">
           {!body && <EmptyState onSearch={() => setSearchOpen(true)} onNewSubject={() => actions.newTopic("")} hasContent={tree.length > 0} />}
@@ -549,6 +582,16 @@ export default function Workspace({
           )}
         </div>
       </main>
+      <Assistant
+        visible={assistantOpen}
+        tree={tree}
+        openKind={activeTab?.kind ?? null}
+        openPath={activeTab?.path ?? null}
+        status={aiStatus}
+        actions={actions}
+        onClose={() => setAssistantOpen(false)}
+        onSetup={openAiSettings}
+      />
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
       {generateReq && (
         <GenerateCardsModal

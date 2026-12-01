@@ -181,6 +181,27 @@ request carries at most 20 (and a graded answer at most 4 photos). Generated car
 picks which to keep, as ordinary card files with a `source` link. Big jobs (worst case over $0.10 or a quarter of
 what's left) ask for confirmation, and jobs that could pass the limit aren't sent.
 
+### Assistant
+
+A chat panel (the **✦ Assistant** button at the top right, or <kbd>Ctrl</kbd>+<kbd>J</kbd>) where you ask for things in
+your own words: "re-organize these topics", "quiz me on cells", "add a summary to this note". Each message sends the
+library's outline (every topic, note and file by path, with each topic's own note), what's open (with a note's
+text), and the recent conversation, cut to fit the size limit, to the smart model (`ai/assistant.rs`). The model
+answers with a short reply and a list of steps from a fixed set:
+
+- library changes: `create_topic`, `create_note`, `append_note`, `rename`, `move`, `reorder`, `trash`;
+- things to open: `open`, `study`, `quiz`, `exam`, `make_cards`, `make_questions` (the last two open the usual
+  card or question writer, so its own confirm and review still apply).
+
+Nothing in the library changes until you approve. The app first tries the steps in order against a model of the
+library (`src/lib/assistant.ts`), so a step that can't work (a missing topic, a name that's taken, a topic moved into
+itself, a topic's own note moved on its own) is shown struck through with the reason. Unticking a step re-checks
+the steps after it. "Make N changes" runs them through the same commands the sidebar uses, stopping at the first
+failure, and keeps an undo record: creations go to the trash, renames and moves go back (to the same place among
+their siblings), orders and note text are restored, and trashed items come back from `.studyaid/trash`. Open tabs
+follow moved items. Steps that only open something run straight away. A chat whose messages could cost more than
+$0.10 each asks once.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
@@ -200,14 +221,15 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    setup guidance for a provider-side limit, AI card generation and "Explain this". Still to come in this area:
    "Sign in with OpenRouter" (no key to copy), topic summaries, a model check that verifies a new model, prompt
    caching for the tutor, and stopping multi-request jobs part way.
-3. **Questions and exams** (this PR): question files (multiple choice, true/false, short answer, fill in the blank),
+3. **Questions and exams** (done): question files (multiple choice, true/false, short answer, fill in the blank),
    templated problems with locally generated values, AI-written questions, quiz mode, exam mode (pick topics and
    count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
    past exams, kept apart from generated ones), the weak-areas view, and dragging topics to reorder or move them.
-4. **Import and annotation:** photos to searchable PDFs (local OCR), PowerPoint and Word import, PDF highlights and
+4. **Assistant, import and annotation** (in progress): the assistant chat panel (done), photos to searchable PDFs (local OCR), PowerPoint and Word import, PDF highlights and
    notes, AI annotation, web pages and YouTube transcripts.
-5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains
-   and prerequisite review exams.
+5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains,
+   a view of a topic with its prerequisites (major topics only), and "Review prerequisites", one exam combining the
+   prerequisites' questions and exams (direct prerequisites or the whole chain).
 6. **Tutor, graphing and the rest of the first version:** hints-first tutor that cites your notes, function plots and
    charts, backups, version history, stats, the welcome tour.
 7. **Later:** study packs, sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.

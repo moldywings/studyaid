@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use studyaid_core::ai::assistant::{self, Step, Turn};
 use studyaid_core::ai::guard::{Guard, Limits};
 use studyaid_core::ai::ledger::{Ledger, Spent, UsageRecord};
 use studyaid_core::ai::pricing::{
@@ -666,7 +667,9 @@ pub async fn ai_grade_photo(
         return Err("Add a photo of your working first.".into());
     }
     if photos.len() > PHOTOS_PER_ANSWER {
-        return Err(format!("Add at most {PHOTOS_PER_ANSWER} photos for one answer."));
+        return Err(format!(
+            "Add at most {PHOTOS_PER_ANSWER} photos for one answer."
+        ));
     }
     let images = photos
         .into_iter()
@@ -704,7 +707,9 @@ pub struct ExamReadResult {
 fn check_pages(parts: &[&ExamPart]) -> CmdResult<()> {
     for p in parts {
         for i in &p.images {
-            if !["image/jpeg", "image/png", "image/webp", "image/gif"].contains(&i.media_type.as_str()) {
+            if !["image/jpeg", "image/png", "image/webp", "image/gif"]
+                .contains(&i.media_type.as_str())
+            {
                 return Err("Pages must be JPEG, PNG or WebP pictures.".into());
             }
         }
@@ -720,7 +725,11 @@ pub fn ai_estimate_exam(
     paper: ExamPart,
     key: Option<ExamPart>,
 ) -> CmdResult<Estimate> {
-    estimate(&app, &tasks::exam_request(&owner, &topics, paper, key), Tier::Smart)
+    estimate(
+        &app,
+        &tasks::exam_request(&owner, &topics, paper, key),
+        Tier::Smart,
+    )
 }
 
 /// Reads an uploaded exam and its answer key into questions to review,
@@ -734,7 +743,12 @@ pub async fn ai_read_exam(
     paper: ExamPart,
     key: Option<ExamPart>,
 ) -> CmdResult<ExamReadResult> {
-    check_pages(&[Some(&paper), key.as_ref()].into_iter().flatten().collect::<Vec<_>>())?;
+    check_pages(
+        &[Some(&paper), key.as_ref()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>(),
+    )?;
     let req = tasks::exam_request(&owner, &topics, paper, key);
     let (questions, cost) = run(&app, &state, "read-exam", Tier::Smart, req, None, |r| {
         tasks::parse_exam_questions(&r.text, &topics)
@@ -742,6 +756,50 @@ pub async fn ai_read_exam(
     .await?;
     Ok(ExamReadResult {
         questions,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[tauri::command]
+pub fn ai_estimate_assistant(
+    app: AppHandle,
+    turns: Vec<Turn>,
+    library: String,
+    open: String,
+) -> CmdResult<Estimate> {
+    estimate(
+        &app,
+        &assistant::request(&turns, &library, &open),
+        Tier::Smart,
+    )
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantResult {
+    reply: String,
+    steps: Vec<Step>,
+    cost_usd: f64,
+}
+
+/// One message to the assistant. It only proposes steps; the app carries
+/// them out after the student approves.
+#[tauri::command]
+pub async fn ai_assistant(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    turns: Vec<Turn>,
+    library: String,
+    open: String,
+) -> CmdResult<AssistantResult> {
+    let req = assistant::request(&turns, &library, &open);
+    let (answer, cost) = run(&app, &state, "assistant", Tier::Smart, req, None, |r| {
+        assistant::parse(&r.text)
+    })
+    .await?;
+    Ok(AssistantResult {
+        reply: answer.reply,
+        steps: answer.steps,
         cost_usd: micros_to_dollars(cost),
     })
 }

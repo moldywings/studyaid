@@ -252,12 +252,25 @@ fn move_entry(
     new_parent: String,
     before: Option<String>,
 ) -> CmdResult<String> {
-    with_vault(&state, |v| v.move_entry(&path, &new_parent, before.as_deref()))
+    with_vault(&state, |v| {
+        v.move_entry(&path, &new_parent, before.as_deref())
+    })
 }
 
 #[tauri::command]
 fn trash_entry(state: State<AppState>, path: String) -> CmdResult<String> {
     with_vault(&state, |v| v.trash(&path))
+}
+
+#[tauri::command]
+fn restore_trashed(state: State<AppState>, trashed: String, to: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.restore_trashed(&trashed, &to))
+}
+
+/// Sets the sidebar order of the topics inside `parent` ("" for subjects).
+#[tauri::command]
+fn set_order(state: State<AppState>, parent: String, names: Vec<String>) -> CmdResult<()> {
+    with_vault(&state, |v| v.set_order(&parent, &names))
 }
 
 /// Copies files picked in the file dialog into a topic.
@@ -318,7 +331,11 @@ fn log_practice(state: State<AppState>, path: String, rating: Rating) -> CmdResu
 }
 
 #[tauri::command]
-fn list_questions(state: State<AppState>, topic: String, recursive: bool) -> CmdResult<Vec<Question>> {
+fn list_questions(
+    state: State<AppState>,
+    topic: String,
+    recursive: bool,
+) -> CmdResult<Vec<Question>> {
     with_vault(&state, |v| v.list_questions(&topic, recursive))
 }
 
@@ -357,7 +374,12 @@ fn preview_question(question: GeneratedQuestion, seed: u64) -> CmdResult<Preview
 }
 
 #[tauri::command]
-fn grade_answer(state: State<AppState>, path: String, seed: u64, response: Response) -> CmdResult<Grade> {
+fn grade_answer(
+    state: State<AppState>,
+    path: String,
+    seed: u64,
+    response: Response,
+) -> CmdResult<Grade> {
     let q = with_vault(&state, |v| v.read_question(&path))?;
     q.grade(seed, &response)
 }
@@ -368,13 +390,20 @@ fn log_attempt(state: State<AppState>, attempt: Attempt) -> CmdResult<()> {
 }
 
 #[tauri::command]
-fn exam_questions(state: State<AppState>, topics: Vec<String>, count: usize, seed: u64) -> CmdResult<Vec<Question>> {
+fn exam_questions(
+    state: State<AppState>,
+    topics: Vec<String>,
+    count: usize,
+    seed: u64,
+) -> CmdResult<Vec<Question>> {
     with_vault(&state, |v| v.exam_questions(&topics, count, seed))
 }
 
 #[tauri::command]
 fn weak_areas(state: State<AppState>, days: u32, topic: Option<String>) -> CmdResult<WeakAreas> {
-    with_vault(&state, |v| Ok(v.weak_areas(today(), days, topic.as_deref())))
+    with_vault(&state, |v| {
+        Ok(v.weak_areas(today(), days, topic.as_deref()))
+    })
 }
 
 #[tauri::command]
@@ -388,7 +417,12 @@ fn read_exam(state: State<AppState>, path: String) -> CmdResult<ExamSet> {
 }
 
 #[tauri::command]
-fn create_exam(state: State<AppState>, topic: String, name: String, group: ExamGroup) -> CmdResult<ExamSet> {
+fn create_exam(
+    state: State<AppState>,
+    topic: String,
+    name: String,
+    group: ExamGroup,
+) -> CmdResult<ExamSet> {
     with_vault(&state, |v| v.create_exam(&topic, &name, group, today()))
 }
 
@@ -398,7 +432,12 @@ fn set_exam_group(state: State<AppState>, path: String, group: ExamGroup) -> Cmd
 }
 
 #[tauri::command]
-fn set_exam_files(state: State<AppState>, path: String, paper: Vec<String>, key: Vec<String>) -> CmdResult<ExamSet> {
+fn set_exam_files(
+    state: State<AppState>,
+    path: String,
+    paper: Vec<String>,
+    key: Vec<String>,
+) -> CmdResult<ExamSet> {
     with_vault(&state, |v| v.set_exam_files(&path, &paper, &key))
 }
 
@@ -452,6 +491,8 @@ pub fn run() {
             ai::ai_test,
             ai::ai_resume,
             ai::ai_estimate_cards,
+            ai::ai_estimate_assistant,
+            ai::ai_assistant,
             ai::ai_estimate_questions,
             ai::ai_generate_cards,
             ai::ai_generate_questions,
@@ -473,6 +514,8 @@ pub fn run() {
             rename_entry,
             move_entry,
             trash_entry,
+            restore_trashed,
+            set_order,
             import_files,
             resolve_link,
             open_in_system,

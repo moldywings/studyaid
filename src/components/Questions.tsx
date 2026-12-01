@@ -1,0 +1,834 @@
+// Practice questions: answering one (shared by quizzes and exams), the
+// question editor, the list on a topic page, and quiz mode.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ai, api, newSeed } from "../lib/api";
+import { baseName } from "../lib/paths";
+import type { Choice, Grade, Instance, Question, QuestionFields, QuestionKind, Response } from "../lib/types";
+import { QUESTION_KINDS } from "../lib/types";
+import { useDialogs } from "./Dialogs";
+import Markdown from "./Markdown";
+import type { WorkspaceActions } from "./Workspace";
+
+export const KIND_LABEL: Record<QuestionKind, string> = {
+  "multiple-choice": "Multiple choice",
+  "true-false": "True or false",
+  "short-answer": "Short answer",
+  "fill-blank": "Fill in the blank",
+  template: "Math problem",
+};
+
+export const emptyResponse = (): Response => ({ choices: [], text: "", blanks: [] });
+
+/** Question text without its {{…}} markup, for lists. */
+export function readablePrompt(kind: QuestionKind, text: string) {
+  return text.replace(/\{\{(.*?)\}\}/g, (_m, inner: string) => (kind === "fill-blank" ? "\\_\\_\\_" : inner.trim()));
+}
+
+export function hasAnswer(kind: QuestionKind, r: Response, inst: Instance) {
+  switch (kind) {
+    case "multiple-choice":
+    case "true-false":
+      return r.choices.length > 0;
+    case "fill-blank":
+      return r.blanks.filter((b) => b?.trim()).length === inst.blanks;
+    default:
+      return r.text.trim().length > 0;
+  }
+}
+
+/** What the student answered, as text (for AI grading and explanations). */
+export function describeAnswer(kind: QuestionKind, r: Response, inst: Instance) {
+  if (kind === "multiple-choice" || kind === "true-false") return r.choices.map((i) => inst.choices[i]).join("; ");
+  if (kind === "fill-blank") return r.blanks.map((b, i) => `(${i + 1}) ${b}`).join("; ");
+  return r.text;
+}
+
+function message(e: unknown) {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** The inputs for one question. */
+export function AnswerArea({
+  kind,
+  instance,
+  value,
+  onChange,
+  disabled = false,
+  onSubmit,
+  sourcePath,
+  autoFocus = false,
+}: {
+  kind: QuestionKind;
+  instance: Instance;
+  value: Response;
+  onChange: (r: Response) => void;
+  disabled?: boolean;
+  onSubmit?: () => void;
+  sourcePath: string;
+  autoFocus?: boolean;
+}) {
+  const enter = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey && onSubmit) {
+      e.preventDefault();
+      onSubmit();
+    }
+  };
+  if (kind === "multiple-choice" || kind === "true-false") {
+    const pick = (i: number) => {
+      if (disabled) return;
+      if (instance.multiple) {
+        const has = value.choices.includes(i);
+        onChange({ ...value, choices: has ? value.choices.filter((c) => c !== i) : [...value.choices, i].sort() });
+      } else {
+        onChange({ ...value, choices: [i] });
+      }
+    };
+    return (
+      <div className={`choices${kind === "true-false" ? " is-tf" : ""}`} role={instance.multiple ? "group" : "radiogroup"}>
+        {instance.multiple && <p className="muted small">Select all that apply.</p>}
+        {instance.choices.map((c, i) => (
+          <button
+            key={i}
+            type="button"
+            role={instance.multiple ? "checkbox" : "radio"}
+            aria-checked={value.choices.includes(i)}
+            className={`choice${value.choices.includes(i) ? " is-picked" : ""}`}
+            disabled={disabled}
+            onClick={() => pick(i)}
+          >
+            {kind === "multiple-choice" && <span className="choice-letter">{String.fromCharCode(65 + i)}</span>}
+            <Markdown text={c} sourcePath={sourcePath} />
+          </button>
+        ))}
+      </div>
+    );
+  }
+  if (kind === "fill-blank") {
+    return (
+      <div className="blanks">
+        {Array.from({ length: instance.blanks }, (_, i) => (
+          <label key={i} className="field inline">
+            <span>({i + 1})</span>
+            <input
+              autoFocus={autoFocus && i === 0}
+              value={value.blanks[i] ?? ""}
+              disabled={disabled}
+              onKeyDown={enter}
+              onChange={(e) => {
+                const blanks = [...value.blanks];
+                while (blanks.length < instance.blanks) blanks.push("");
+                blanks[i] = e.target.value;
+                onChange({ ...value, blanks });
+              }}
+            />
+          </label>
+        ))}
+      </div>
+    );
+  }
+  if (kind === "template") {
+    return (
+      <label className="field inline answer-number">
+        <span>Answer</span>
+        <input
+          autoFocus={autoFocus}
+          value={value.text}
+          disabled={disabled}
+          inputMode="decimal"
+          placeholder="A number, such as 12.5 or 3/4"
+          onKeyDown={enter}
+          onChange={(e) => onChange({ ...value, text: e.target.value })}
+        />
+        {instance.unit && <span className="muted">{instance.unit}</span>}
+      </label>
+    );
+  }
+  return (
+    <textarea
+      className="written-answer"
+      autoFocus={autoFocus}
+      rows={4}
+      value={value.text}
+      disabled={disabled}
+      placeholder="Write your answer"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && onSubmit) {
+          e.preventDefault();
+          onSubmit();
+        }
+      }}
+      onChange={(e) => onChange({ ...value, text: e.target.value })}
+    />
+  );
+}
+
+/** Right or wrong, the right answer, and the explanation. */
+export function GradeBox({
+  grade,
+  explanation,
+  sourcePath,
+  onExplain,
+  transcription,
+}: {
+  grade: Grade;
+  explanation: string;
+  sourcePath: string;
+  onExplain?: () => void;
+  transcription?: string;
+}) {
+  const partial = grade.correct === false && grade.score > 0;
+  const label =
+    grade.correct === null ? "Not marked" : grade.correct ? (grade.score < 1 ? "Mostly right" : "Right") : partial ? "Partly right" : "Not quite";
+  return (
+    <div className={`grade-box ${grade.correct ? "is-right" : grade.correct === false ? "is-wrong" : ""}`}>
+      <div className="grade-head">
+        <strong>{label}</strong>
+        {grade.score > 0 && grade.score < 1 && <span className="muted small">{Math.round(grade.score * 100)}%</span>}
+      </div>
+      {transcription && (
+        <details className="transcription">
+          <summary className="muted small">What the AI read from your photo</summary>
+          <Markdown text={transcription} sourcePath={sourcePath} />
+        </details>
+      )}
+      {grade.feedback && <Markdown text={grade.feedback} sourcePath={sourcePath} />}
+      {!grade.correct && grade.expected && (
+        <div className="expected">
+          <span className="muted small">{grade.correct === null ? "Model answer" : "Answer"}</span>
+          <Markdown text={grade.expected} sourcePath={sourcePath} />
+        </div>
+      )}
+      {explanation && (!grade.correct || grade.score < 1) && (
+        <div className="explanation">
+          <Markdown text={explanation} sourcePath={sourcePath} />
+        </div>
+      )}
+      {onExplain && !grade.correct && (
+        <button className="link ai-link" onClick={onExplain}>
+          ✦ Explain this
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---- Editor --------------------------------------------------------------------
+
+export interface QuestionDraft {
+  topic: string;
+  question?: Question;
+  fields?: Partial<QuestionFields>;
+  source?: string;
+}
+
+const blankFields = (): QuestionFields => ({
+  kind: "multiple-choice",
+  prompt: "",
+  choices: [
+    { text: "", correct: true },
+    { text: "", correct: false },
+    { text: "", correct: false },
+  ],
+  answer: "",
+  explanation: "",
+  variables: [],
+  conditions: [],
+  decimals: 2,
+  unit: null,
+});
+
+const PROMPT_HINT: Record<QuestionKind, string> = {
+  "multiple-choice": "The question",
+  "true-false": "A statement that is either true or false",
+  "short-answer": "The question",
+  "fill-blank": "Write the sentence and put each blank in double braces, like: Cells divide by {{mitosis}}. Separate accepted spellings with |, like {{color|colour}}.",
+  template: "Use {{name}} for each number that changes, like: A car travels {{d}} km in {{t}} hours. What is its speed?",
+};
+
+/** Shows how a question will look, with fresh numbers on request. */
+function QuestionPreview({ fields, sourcePath }: { fields: QuestionFields; sourcePath: string }) {
+  const [seed, setSeed] = useState(1);
+  const [state, setState] = useState<{ instance: Instance; expected: string } | { error: string } | null>(null);
+  useEffect(() => {
+    if (!fields.prompt.trim()) {
+      setState(null);
+      return;
+    }
+    const t = window.setTimeout(() => {
+      api
+        .previewQuestion(fields, seed)
+        .then(setState)
+        .catch((e) => setState({ error: message(e) }));
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [fields, seed]);
+  if (!state) return null;
+  return (
+    <div className="question-preview">
+      <div className="question-preview-head">
+        <span className="muted small">Preview</span>
+        {fields.kind === "template" && "instance" in state && (
+          <button className="link small" onClick={() => setSeed((s) => s + 1)}>
+            New numbers
+          </button>
+        )}
+      </div>
+      {"error" in state ? (
+        <p className="ai-error">{state.error}</p>
+      ) : (
+        <>
+          <Markdown text={state.instance.prompt} sourcePath={sourcePath} />
+          {state.instance.choices.length > 0 && fields.kind === "multiple-choice" && (
+            <ol className="preview-choices" type="A">
+              {state.instance.choices.map((c, i) => (
+                <li key={i}>
+                  <Markdown text={c} sourcePath={sourcePath} />
+                </li>
+              ))}
+            </ol>
+          )}
+          {state.expected && (
+            <div className="expected">
+              <span className="muted small">Answer</span>
+              <Markdown text={state.expected} sourcePath={sourcePath} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Editing fields for any kind of question (used by the editor and the AI review). */
+export function QuestionFieldsEditor({
+  fields,
+  onChange,
+  sourcePath,
+  compact = false,
+}: {
+  fields: QuestionFields;
+  onChange: (f: QuestionFields) => void;
+  sourcePath: string;
+  compact?: boolean;
+}) {
+  const set = (patch: Partial<QuestionFields>) => onChange({ ...fields, ...patch });
+  const setChoice = (i: number, patch: Partial<Choice>) =>
+    set({ choices: fields.choices.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+  const lines = (s: string) => s.split("\n");
+  return (
+    <div className="question-fields">
+      {!compact && (
+        <label className="field">
+          <span>Kind</span>
+          <select
+            value={fields.kind}
+            onChange={(e) => {
+              const kind = e.target.value as QuestionKind;
+              set({
+                kind,
+                choices: kind === "multiple-choice" && fields.choices.length < 2 ? blankFields().choices : fields.choices,
+                answer: kind === "true-false" ? "True" : kind === fields.kind ? fields.answer : "",
+              });
+            }}
+          >
+            {QUESTION_KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="field">
+        <span>{fields.kind === "true-false" ? "Statement" : "Question"}</span>
+        <textarea rows={compact ? 2 : 3} value={fields.prompt} placeholder={PROMPT_HINT[fields.kind]} onChange={(e) => set({ prompt: e.target.value })} />
+      </label>
+
+      {fields.kind === "multiple-choice" && (
+        <fieldset className="field choices-editor">
+          <legend>Choices (tick the right one, or several for "select all that apply")</legend>
+          {fields.choices.map((c, i) => (
+            <div key={i} className="choice-row">
+              <input
+                type="checkbox"
+                checked={c.correct}
+                aria-label={`Choice ${i + 1} is right`}
+                onChange={(e) => setChoice(i, { correct: e.target.checked })}
+              />
+              <input value={c.text} placeholder={`Choice ${i + 1}`} onChange={(e) => setChoice(i, { text: e.target.value })} />
+              <button
+                className="icon-button"
+                aria-label={`Remove choice ${i + 1}`}
+                disabled={fields.choices.length <= 2}
+                onClick={() => set({ choices: fields.choices.filter((_, j) => j !== i) })}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          {fields.choices.length < 8 && (
+            <button className="link small" onClick={() => set({ choices: [...fields.choices, { text: "", correct: false }] })}>
+              Add a choice
+            </button>
+          )}
+        </fieldset>
+      )}
+
+      {fields.kind === "true-false" && (
+        <div className="field">
+          <span>The statement is</span>
+          <div className="segmented">
+            {["True", "False"].map((v) => (
+              <button key={v} className={fields.answer === v ? "is-active" : ""} aria-pressed={fields.answer === v} onClick={() => set({ answer: v })}>
+                {v}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {fields.kind === "short-answer" && (
+        <label className="field">
+          <span>Model answer (used to grade written answers)</span>
+          <textarea rows={2} value={fields.answer} onChange={(e) => set({ answer: e.target.value })} />
+        </label>
+      )}
+
+      {fields.kind === "template" && (
+        <div className="template-fields">
+          <label className="field">
+            <span>Numbers that change, one per line</span>
+            <textarea
+              rows={3}
+              className="mono"
+              value={fields.variables.join("\n")}
+              placeholder={"d: 50 to 300 step 10\nt: one of 2, 4, 5\nv = d / t"}
+              onChange={(e) => set({ variables: lines(e.target.value) })}
+            />
+          </label>
+          <label className="field">
+            <span>Conditions (optional), one per line</span>
+            <textarea
+              rows={1}
+              className="mono"
+              value={fields.conditions.join("\n")}
+              placeholder="v < 100"
+              onChange={(e) => set({ conditions: lines(e.target.value) })}
+            />
+          </label>
+          <div className="field-row">
+            <label className="field grow">
+              <span>Answer formula</span>
+              <input className="mono" value={fields.answer} placeholder="d / t" onChange={(e) => set({ answer: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Decimal places</span>
+              <input
+                type="number"
+                min={0}
+                max={10}
+                value={fields.decimals ?? 2}
+                onChange={(e) => set({ decimals: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })}
+              />
+            </label>
+            <label className="field">
+              <span>Unit</span>
+              <input value={fields.unit ?? ""} placeholder="km/h" onChange={(e) => set({ unit: e.target.value || null })} />
+            </label>
+          </div>
+          {!compact && (
+            <details className="help small">
+              <summary>How to write these</summary>
+              <ul>
+                <li>
+                  <code>n: 2 to 9</code> picks a whole number; <code>x: 0.5 to 5 step 0.5</code> uses steps; <code>k: one of 2, 3, 5</code> picks from a
+                  list; <code>v = d / t</code> works one out from the others.
+                </li>
+                <li>
+                  Formulas use <code>+ - * / ^</code>, brackets and <code>sqrt, abs, sin, cos, tan, ln, log, exp, round(x, 2), min, max, pi</code>.
+                  Use <code>sind</code>/<code>cosd</code>/<code>tand</code> for degrees.
+                </li>
+                <li>
+                  Placeholders can hold a formula, like <code>{"{{2*a}}"}</code>, in the question and the explanation.
+                </li>
+                <li>Conditions such as <code>a != b</code> or <code>b^2 - 4*a*c {">"}= 0</code> rule out values that don't make sense.</li>
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+
+      <label className="field">
+        <span>Explanation (shown after a wrong answer)</span>
+        <textarea rows={2} value={fields.explanation} onChange={(e) => set({ explanation: e.target.value })} />
+      </label>
+
+      <QuestionPreview fields={fields} sourcePath={sourcePath} />
+    </div>
+  );
+}
+
+export function QuestionEditor({ draft, onClose, onSaved }: { draft: QuestionDraft; onClose: () => void; onSaved: (q: Question) => void }) {
+  const d = useDialogs();
+  const q = draft.question;
+  const [fields, setFields] = useState<QuestionFields>(() =>
+    q
+      ? { kind: q.kind, prompt: q.prompt, choices: q.choices, answer: q.answer, explanation: q.explanation, variables: q.variables, conditions: q.conditions, decimals: q.decimals, unit: q.unit }
+      : { ...blankFields(), ...draft.fields },
+  );
+  const [source, setSource] = useState(q?.source ?? draft.source ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const editing = !!q;
+  const topic = q?.topic ?? draft.topic;
+
+  const save = async (another: boolean) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await api.saveQuestion({
+        ...fields,
+        variables: fields.variables.filter((v) => v.trim()),
+        conditions: fields.conditions.filter((v) => v.trim()),
+        choices: fields.kind === "multiple-choice" ? fields.choices.filter((c) => c.text.trim()) : [],
+        path: q?.path ?? null,
+        topic,
+        source: source.trim() || null,
+      });
+      onSaved(saved);
+      if (another) {
+        setFields({ ...blankFields(), kind: fields.kind });
+        d.toast("Question added");
+      } else {
+        onClose();
+      }
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        className="modal question-editor"
+        role="dialog"
+        aria-label={editing ? "Edit question" : "New question"}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onClose();
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            void save(!editing);
+          }
+        }}
+      >
+        <div className="modal-header">
+          <h2>{editing ? "Edit question" : "New question"}</h2>
+          <span className="muted small">{topic}</span>
+        </div>
+        <QuestionFieldsEditor fields={fields} onChange={setFields} sourcePath={topic} />
+        <label className="field">
+          <span>Source (optional)</span>
+          <input value={source} onChange={(e) => setSource(e.target.value)} placeholder="[[Lecture 3.pdf#page=4]]" />
+        </label>
+        {error && <p className="ai-error">{error}</p>}
+        <div className="dialog-buttons">
+          <span className="muted small hint">Ctrl+Enter to save{editing ? "" : " and add another"}</span>
+          <button onClick={onClose}>Cancel</button>
+          {!editing && (
+            <button disabled={saving || !fields.prompt.trim()} onClick={() => save(true)}>
+              Save and add another
+            </button>
+          )}
+          <button className="primary" disabled={saving || !fields.prompt.trim()} onClick={() => save(false)}>
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- List on a topic page -------------------------------------------------------
+
+export function QuestionList({ topic, actions }: { topic: string; actions: WorkspaceActions }) {
+  const [questions, setQuestions] = useState<Question[] | null>(null);
+  const [includeSub, setIncludeSub] = useState(true);
+  const [filter, setFilter] = useState("");
+
+  useEffect(() => {
+    api.listQuestions(topic, includeSub).then(setQuestions).catch(() => setQuestions([]));
+  }, [topic, includeSub, actions.version]);
+
+  if (!questions) return null;
+  const f = filter.trim().toLowerCase();
+  const shown = f ? questions.filter((q) => `${q.prompt}\n${q.answer}\n${q.choices.map((c) => c.text).join("\n")}`.toLowerCase().includes(f)) : questions;
+
+  return (
+    <div className="card-list">
+      <div className="card-list-toolbar">
+        <input className="filter" placeholder="Filter questions" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <label className="checkbox">
+          <input type="checkbox" checked={includeSub} onChange={(e) => setIncludeSub(e.target.checked)} />
+          Include subtopics
+        </label>
+        <button disabled={!questions.length} onClick={() => actions.quiz(topic)}>
+          Quiz
+        </button>
+        <button className="primary" onClick={() => actions.editQuestion({ topic })}>
+          Add question
+        </button>
+      </div>
+      {questions.length === 0 ? (
+        <div className="empty-state small">
+          <p className="muted">No practice questions here yet.</p>
+          <p className="muted small">
+            Write one with "Add question", or open a note or PDF and choose "✦ Questions" to have your AI write some for you to review.
+          </p>
+        </div>
+      ) : (
+        <ul className="cards">
+          {shown.map((q) => (
+            <li key={q.path} className="card-row">
+              <div
+                role="button"
+                tabIndex={0}
+                className="card-row-main"
+                onClick={() => actions.editQuestion({ topic: q.topic, question: q })}
+                onKeyDown={(e) => e.key === "Enter" && actions.editQuestion({ topic: q.topic, question: q })}
+              >
+                <div className="card-front">
+                  <Markdown text={readablePrompt(q.kind, q.prompt)} sourcePath={q.path} />
+                </div>
+              </div>
+              <div className="card-meta">
+                {q.topic !== topic && <span className="pill">{q.topic.slice(topic.length + 1)}</span>}
+                <span className="pill">{KIND_LABEL[q.kind]}</span>
+                <button className="icon-button" title="Move question to trash" onClick={() => actions.trash(q.path)}>
+                  🗑
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ---- Quiz mode ---------------------------------------------------------------------
+
+function shuffle<T>(items: T[]): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+interface QuizResult {
+  question: Question;
+  correct: boolean;
+}
+
+/** Questions one at a time, checked as you go. */
+export function QuizView({ topic, actions, only }: { topic: string; actions: WorkspaceActions; only?: string[] }) {
+  const d = useDialogs();
+  const [queue, setQueue] = useState<Question[] | null>(null);
+  const [index, setIndex] = useState(0);
+  const [instance, setInstance] = useState<Instance | null>(null);
+  const [response, setResponse] = useState<Response>(emptyResponse());
+  const [grade, setGrade] = useState<Grade | null>(null);
+  const [selfMark, setSelfMark] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState<QuizResult[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+
+  const start = useCallback(
+    (restrict?: string[]) => {
+      setResults([]);
+      setIndex(0);
+      api
+        .listQuestions(topic, true)
+        .then((qs) => setQueue(shuffle(restrict ? qs.filter((q) => restrict.includes(q.path)) : qs)))
+        .catch((e) => {
+          setQueue([]);
+          d.toast(message(e), true);
+        });
+    },
+    [topic], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  useEffect(() => start(only), [start]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const current = queue?.[index] ?? null;
+  useEffect(() => {
+    setInstance(null);
+    setResponse(emptyResponse());
+    setGrade(null);
+    setSelfMark(false);
+    setError(null);
+    if (!current) return;
+    api
+      .questionInstance(current.path, newSeed())
+      .then(setInstance)
+      .catch((e) => setError(message(e)));
+  }, [current]);
+
+  useEffect(() => {
+    if (grade) nextRef.current?.focus();
+  }, [grade]);
+
+  const record = async (correct: boolean, score?: number) => {
+    if (!current) return;
+    setResults((r) => [...r, { question: current, correct }]);
+    api.logAttempt({ path: current.path, correct, score, mode: "quiz" }).catch(() => undefined);
+  };
+
+  const check = async () => {
+    if (!current || !instance || grade || busy || !hasAnswer(current.kind, response, instance)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const g = await api.gradeAnswer(current.path, instance.seed, response);
+      if (g.correct !== null) {
+        setGrade(g);
+        await record(g.correct, g.score);
+      } else if (actions.ai.ready) {
+        const r = await ai.gradeWritten([{ question: instance.prompt, expected: current.answer, given: response.text }]);
+        actions.aiSpent();
+        const ag = { ...r.grades[0], expected: current.answer };
+        setGrade(ag);
+        await record(!!ag.correct, ag.score);
+      } else {
+        // No AI: show the model answer and let the student mark it.
+        setGrade(g);
+        setSelfMark(true);
+      }
+    } catch (e) {
+      setError(message(e));
+      actions.aiSpent();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const mark = async (correct: boolean) => {
+    if (!grade) return;
+    setGrade({ ...grade, correct, score: correct ? 1 : 0 });
+    setSelfMark(false);
+    await record(correct);
+  };
+
+  const next = () => setIndex((i) => i + 1);
+
+  if (!queue) return <div className="study-view loading" />;
+  if (queue.length === 0)
+    return (
+      <div className="empty-state">
+        <h2>No questions in {baseName(topic)} yet</h2>
+        <p className="muted">Add some on the topic's Questions tab, or have your AI write some from a note or PDF.</p>
+        <button onClick={() => actions.open(topic, { kind: "topic" })}>Go to {baseName(topic)}</button>
+      </div>
+    );
+
+  if (!current) {
+    const right = results.filter((r) => r.correct).length;
+    const missed = results.filter((r) => !r.correct);
+    return (
+      <div className="study-view">
+        <div className="study-done">
+          <h2>Quiz finished</h2>
+          <p className="big-score">
+            {right} / {results.length}
+          </p>
+          {missed.length > 0 && (
+            <>
+              <p className="muted">You missed:</p>
+              <ul className="missed-list">
+                {missed.map((m) => (
+                  <li key={m.question.path}>
+                    <Markdown text={m.question.prompt.split("\n")[0]} sourcePath={m.question.path} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="dialog-buttons centered">
+            {missed.length > 0 && <button onClick={() => start(missed.map((m) => m.question.path))}>Retry the ones I missed</button>}
+            <button className="primary" onClick={() => start()}>
+              Quiz again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const explain = () =>
+    instance &&
+    actions.explain({
+      passage: instance.prompt,
+      context: `The correct answer is: ${grade?.expected ?? ""}\nThe student answered: ${describeAnswer(current.kind, response, instance)}\nExplain why the correct answer is right${grade?.correct === false ? " and where the student's answer goes wrong" : ""}.`,
+      topic: current.topic,
+      source: current.path,
+    });
+
+  return (
+    <div className="study-view quiz-view">
+      <div className="study-progress">
+        <span>
+          Question {index + 1} of {queue.length}
+        </span>
+        <span className="muted">
+          {results.filter((r) => r.correct).length} right so far · {KIND_LABEL[current.kind]}
+        </span>
+      </div>
+      <div className="question-card">
+        {error && <p className="ai-error">{error}</p>}
+        {instance && (
+          <>
+            <div className="question-prompt">
+              <Markdown text={instance.prompt} sourcePath={current.path} actions={actions} />
+            </div>
+            <AnswerArea
+              kind={current.kind}
+              instance={instance}
+              value={response}
+              onChange={setResponse}
+              disabled={!!grade || busy}
+              onSubmit={check}
+              sourcePath={current.path}
+              autoFocus
+            />
+            {grade && (
+              <GradeBox grade={grade} explanation={instance.explanation} sourcePath={current.path} onExplain={actions.ai.ready || !grade.correct ? explain : undefined} />
+            )}
+          </>
+        )}
+      </div>
+      <div className="study-buttons">
+        {!grade ? (
+          <button className="primary big" disabled={!instance || busy || !hasAnswer(current.kind, response, instance)} onClick={check}>
+            {busy ? (current.kind === "short-answer" ? "Grading…" : "Checking…") : "Check"}
+          </button>
+        ) : selfMark ? (
+          <>
+            <span className="muted small">AI grading isn't set up, so mark this one yourself:</span>
+            <button onClick={() => mark(false)}>I got it wrong</button>
+            <button className="primary" onClick={() => mark(true)}>
+              I got it right
+            </button>
+          </>
+        ) : (
+          <button ref={nextRef} className="primary big" onClick={next}>
+            {index + 1 < queue.length ? "Next" : "See results"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

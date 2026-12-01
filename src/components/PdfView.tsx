@@ -148,10 +148,10 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
     clearSelection();
   };
 
-  const cardsFromSelection = () => {
+  const fromSelection = (what: "cards" | "questions") => {
     const topic = topicOrWarn();
     if (!selection || !topic) return;
-    actions.generateCards({
+    (what === "cards" ? actions.generateCards : actions.generateQuestions)({
       topic,
       material: selection.text,
       source: `[[${baseName(path)}#page=${selection.page}]]`,
@@ -160,7 +160,7 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
     clearSelection();
   };
 
-  const cardsFromPage = async () => {
+  const fromPage = async (what: "cards" | "questions") => {
     const topic = topicOrWarn();
     if (!doc || !topic) return;
     try {
@@ -175,7 +175,7 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
         d.toast("This page has no selectable text. Scanned pages need text recognition, which comes later.", true);
         return;
       }
-      actions.generateCards({
+      (what === "cards" ? actions.generateCards : actions.generateQuestions)({
         topic,
         material: text,
         source: `[[${baseName(path)}#page=${page}]]`,
@@ -208,14 +208,25 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
           {baseName(path)}
         </span>
         <span className="muted small">{doc ? `Page ${page} of ${doc.numPages}` : "Loading…"}</span>
-        <button
-          className={`small ai-button${actions.ai.ready ? "" : " ai-off"}`}
-          title={actions.ai.ready ? "Write flashcards from the page you're on" : actions.ai.problem ?? ""}
-          disabled={!doc}
-          onClick={cardsFromPage}
-        >
-          ✦ Cards from this page
-        </button>
+        <span className="pdf-ai">
+          <span className="muted small">This page:</span>
+          <button
+            className={`small ai-button${actions.ai.ready ? "" : " ai-off"}`}
+            title={actions.ai.ready ? "Write flashcards from the page you're on" : actions.ai.problem ?? ""}
+            disabled={!doc}
+            onClick={() => fromPage("cards")}
+          >
+            ✦ Cards
+          </button>
+          <button
+            className={`small ai-button${actions.ai.ready ? "" : " ai-off"}`}
+            title={actions.ai.ready ? "Write practice questions from the page you're on" : actions.ai.problem ?? ""}
+            disabled={!doc}
+            onClick={() => fromPage("questions")}
+          >
+            ✦ Questions
+          </button>
+        </span>
         <div className="pdf-zoom">
           <button className="icon-button" title="Zoom out" onClick={() => step(-1)}>
             −
@@ -241,8 +252,15 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
             <button className={actions.ai.ready ? "" : "ai-off"} onClick={explainSelection} title={actions.ai.problem ?? "Explain with AI"}>
               ✦ Explain
             </button>
-            <button className={actions.ai.ready ? "" : "ai-off"} onClick={cardsFromSelection} title={actions.ai.problem ?? "Write cards with AI"}>
+            <button className={actions.ai.ready ? "" : "ai-off"} onClick={() => fromSelection("cards")} title={actions.ai.problem ?? "Write cards with AI"}>
               ✦ Cards
+            </button>
+            <button
+              className={actions.ai.ready ? "" : "ai-off"}
+              onClick={() => fromSelection("questions")}
+              title={actions.ai.problem ?? "Write practice questions with AI"}
+            >
+              ✦ Questions
             </button>
           </div>
         )}

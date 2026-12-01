@@ -5,6 +5,7 @@ import type { DeckSummary, TreeNode } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import NoteView from "./NoteView";
 import CardList from "./CardList";
+import { QuestionList } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
 
 function findNode(nodes: TreeNode[], path: string): TreeNode | null {
@@ -21,11 +22,16 @@ const FILE_ICONS: Record<string, string> = { note: "📝", pdf: "📕", image: "
 export default function TopicView({ topic, tree, actions }: { topic: string; tree: TreeNode[]; actions: WorkspaceActions }) {
   const d = useDialogs();
   const [summary, setSummary] = useState<DeckSummary | null>(null);
-  const [section, setSection] = useState<"overview" | "cards">("overview");
+  const [section, setSection] = useState<"overview" | "cards" | "questions">("overview");
+  const [questionCount, setQuestionCount] = useState<number | null>(null);
   const node = findNode(tree, topic);
 
   useEffect(() => {
     api.deckSummary(topic).then(setSummary).catch(() => setSummary(null));
+    api
+      .listQuestions(topic, true)
+      .then((qs) => setQuestionCount(qs.length))
+      .catch(() => setQuestionCount(null));
   }, [topic, actions.version]);
 
   if (!node) {
@@ -62,6 +68,13 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
           >
             Practice all
           </button>
+          <button
+            disabled={!questionCount}
+            onClick={() => actions.quiz(topic)}
+            title={questionCount ? "Answer this topic's practice questions, checked as you go" : "Add some questions first"}
+          >
+            Quiz
+          </button>
           <button onClick={() => actions.editCard({ topic })}>Add card</button>
           <button onClick={() => actions.newNote(topic)}>New note</button>
           <button onClick={() => actions.importInto(topic)}>Import</button>
@@ -73,6 +86,14 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
           </button>
           <button role="tab" aria-selected={section === "cards"} className={section === "cards" ? "is-active" : ""} onClick={() => setSection("cards")}>
             Flashcards{summary ? ` (${summary.total})` : ""}
+          </button>
+          <button
+            role="tab"
+            aria-selected={section === "questions"}
+            className={section === "questions" ? "is-active" : ""}
+            onClick={() => setSection("questions")}
+          >
+            Questions{questionCount !== null ? ` (${questionCount})` : ""}
           </button>
         </div>
       </header>
@@ -136,8 +157,10 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             </div>
           )}
         </div>
-      ) : (
+      ) : section === "cards" ? (
         <CardList topic={topic} actions={actions} />
+      ) : (
+        <QuestionList topic={topic} actions={actions} />
       )}
     </div>
   );

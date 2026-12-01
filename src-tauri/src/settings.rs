@@ -22,6 +22,8 @@ pub struct Settings {
     pub font_size: u32,
     pub line_height: f32,
     pub new_cards_per_session: usize,
+    /// Default number of questions in a new exam.
+    pub exam_questions: usize,
     /// Look for a new version of StudyAid when the app starts.
     pub check_for_updates: bool,
     pub ai: AiSettings,
@@ -73,6 +75,7 @@ impl Default for Settings {
             font_size: 16,
             line_height: 1.6,
             new_cards_per_session: 20,
+            exam_questions: 20,
             check_for_updates: true,
             ai: AiSettings::default(),
         }

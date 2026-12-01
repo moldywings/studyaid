@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use chrono::NaiveDate;
 use serde::Serialize;
+use studyaid_core::ai::tasks::GeneratedQuestion;
 use studyaid_core::cards::{Card, CardInput, DeckSummary, ReviewPreview};
 use studyaid_core::known_vaults::{self, RecentVault};
 use studyaid_core::questions::{Attempt, Grade, Instance, Question, QuestionInput, Response};
@@ -319,6 +320,24 @@ fn question_instance(state: State<AppState>, path: String, seed: u64) -> CmdResu
     q.instance(seed)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Preview {
+    instance: Instance,
+    expected: String,
+}
+
+/// Shows how an unsaved question will look, or says what to fix.
+#[tauri::command]
+fn preview_question(question: GeneratedQuestion, seed: u64) -> CmdResult<Preview> {
+    let q = Question::preview(&question);
+    q.validate()?;
+    Ok(Preview {
+        instance: q.instance(seed)?,
+        expected: q.expected(seed)?,
+    })
+}
+
 #[tauri::command]
 fn grade_answer(state: State<AppState>, path: String, seed: u64, response: Response) -> CmdResult<Grade> {
     let q = with_vault(&state, |v| v.read_question(&path))?;
@@ -411,6 +430,7 @@ pub fn run() {
             list_questions,
             save_question,
             question_instance,
+            preview_question,
             grade_answer,
             log_attempt,
             exam_questions,

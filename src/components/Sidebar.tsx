@@ -90,10 +90,13 @@ export default function Sidebar({
             { label: "New topic inside", onClick: () => actions.newTopic(node.path) },
             { label: "New note", onClick: () => actions.newNote(node.path) },
             { label: "Add flashcard", onClick: () => actions.editCard({ topic: node.path }) },
+            { label: "Add question", onClick: () => actions.editQuestion({ topic: node.path }) },
             { label: "Import PDFs or images…", onClick: () => actions.importInto(node.path) },
             "separator",
             { label: "Study flashcards", onClick: () => actions.study(node.path) },
             { label: "Practice all cards", onClick: () => actions.practice(node.path) },
+            { label: "Quiz", onClick: () => actions.quiz(node.path) },
+            { label: "Exam on this topic", onClick: () => actions.exam([node.path]) },
             { label: "Open in new tab", onClick: () => actions.open(node.path, { newTab: true, kind: "topic" }) },
             "separator",
             { label: "Rename", onClick: () => actions.rename(node.path) },
@@ -178,6 +181,14 @@ export default function Sidebar({
             ＋
           </button>
         </div>
+      </div>
+      <div className="sidebar-modes">
+        <button onClick={() => actions.exam()} title="Take an exam on the topics you choose">
+          📝 Exam
+        </button>
+        <button onClick={() => actions.weakAreas()} title="See which topics and questions you miss most">
+          ◎ Weak areas
+        </button>
       </div>
       <nav className="sidebar-tree" onContextMenu={(e) => {
         e.preventDefault();

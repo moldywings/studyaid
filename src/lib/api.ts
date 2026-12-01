@@ -10,16 +10,24 @@ import type {
   DeckSummary,
   ExplainStyle,
   GeneratedCard,
+  Grade,
   Hit,
+  Instance,
   KeyStorage,
   KnownVault,
   ModelInfo,
   ProviderKind,
+  Question,
+  QuestionFields,
+  QuestionInput,
+  QuestionKind,
   Rating,
+  Response,
   Settings,
   Startup,
   TreeNode,
   VaultInfo,
+  WeakAreas,
 } from "./types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -77,7 +85,24 @@ export const api = {
   reviewPreview: (path: string) => call<Record<Rating, number>>("review_preview", { path }),
   studyQueue: (topic: string, newLimit: number) => call<Card[]>("study_queue", { topic, newLimit }),
   deckSummary: (topic: string) => call<DeckSummary>("deck_summary", { topic }),
+
+  listQuestions: (topic: string, recursive: boolean) => call<Question[]>("list_questions", { topic, recursive }),
+  saveQuestion: (input: QuestionInput) => call<Question>("save_question", { input }),
+  questionInstance: (path: string, seed: number) => call<Instance>("question_instance", { path, seed }),
+  previewQuestion: (question: QuestionFields, seed: number) =>
+    call<{ instance: Instance; expected: string }>("preview_question", { question, seed }),
+  gradeAnswer: (path: string, seed: number, response: Response) => call<Grade>("grade_answer", { path, seed, response }),
+  logAttempt: (attempt: { path: string; correct: boolean; score?: number; mode: "quiz" | "exam"; exam?: string }) =>
+    call<void>("log_attempt", { attempt }),
+  examQuestions: (topics: string[], count: number, seed: number) =>
+    call<Question[]>("exam_questions", { topics, count, seed }),
+  weakAreas: (days: number, topic: string | null) => call<WeakAreas>("weak_areas", { days, topic }),
 };
+
+/** A seed for a fresh version of a question (whole numbers JavaScript can hold exactly). */
+export function newSeed() {
+  return Math.floor(Math.random() * 2 ** 32);
+}
 
 /** Bring-your-own AI. Every request is checked against the spending limits first. */
 export const ai = {
@@ -92,6 +117,14 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_cards", { material, topic, count }),
   generateCards: (material: string, topic: string, count: number) =>
     call<{ cards: GeneratedCard[]; costUsd: number }>("ai_generate_cards", { material, topic, count }),
+  estimateQuestions: (material: string, topic: string, count: number, kinds: QuestionKind[]) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_questions", { material, topic, count, kinds }),
+  generateQuestions: (material: string, topic: string, count: number, kinds: QuestionKind[]) =>
+    call<{ questions: QuestionFields[]; costUsd: number }>("ai_generate_questions", { material, topic, count, kinds }),
+  gradeWritten: (answers: { question: string; expected: string; given: string }[]) =>
+    call<{ grades: Grade[]; costUsd: number }>("ai_grade_written", { answers }),
+  gradePhoto: (question: string, expected: string, photos: { mediaType: string; data: string }[]) =>
+    call<Grade & { transcription: string; costUsd: number }>("ai_grade_photo", { question, expected, photos }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };

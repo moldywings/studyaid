@@ -4,6 +4,8 @@
 
 import type { AiSettings, Card, CardInput, DeckSummary, Hit, ModelInfo, ProviderKind, Rating, Schedule, Settings, TreeNode } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
+import type { QuestionFields, QuestionInput, Response } from "./types";
+import * as Q from "./mockQuestions";
 
 const files = new Map<string, string | Uint8Array>();
 const dirs = new Set<string>([""]);
@@ -266,6 +268,16 @@ function fail(msg: string): never {
   throw msg;
 }
 
+const qfs: Q.MockFs = { files, put, parent, base, today, fail };
+Q.seedQuestions(qfs);
+
+function logCard(path: string, rating: Rating) {
+  const c = parseCard(path);
+  Q.attempts.push({ date: today(), path, topic: c.topic, correct: rating !== "again", kind: "card", label: c.front });
+}
+
+const shuffled = <T,>(xs: T[]) => xs.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+
 const commands: Record<string, (a: any) => unknown> = {
   startup: () => ({ settings, vault: vaultOpen ? { name: "Sample vault (browser preview)", path: "(in memory)" } : null }),
   save_settings: ({ settings: s }: { settings: Settings }) => {
@@ -343,6 +355,10 @@ const commands: Record<string, (a: any) => unknown> = {
     return `.studyaid/trash/${path}`;
   },
   import_files: () => fail("Importing files needs the desktop app."),
+  // Browser-preview only: lets tests drop a real file into the sample vault.
+  mock_put_file: ({ path, base64 }: { path: string; base64: string }) => {
+    put(path, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+  },
   resolve_link: ({ target, from }: { target: string; from: string }) => {
     const t = target.split("|")[0].split("#")[0].trim().toLowerCase();
     if (!t) return null;
@@ -396,9 +412,40 @@ const commands: Record<string, (a: any) => unknown> = {
   review_card: ({ path, rating }: { path: string; rating: Rating }) => {
     const c = parseCard(path);
     writeCard({ ...c, schedule: review(c.schedule, rating) });
+    logCard(path, rating);
     return parseCard(path);
   },
-  log_practice: () => undefined,
+  log_practice: ({ path, rating }: { path: string; rating: Rating }) => logCard(path, rating),
+  list_questions: ({ topic, recursive }: { topic: string; recursive: boolean }) => Q.questionsUnder(qfs, topic, recursive),
+  save_question: ({ input }: { input: QuestionInput }) => {
+    try {
+      return Q.parseQuestion(qfs, Q.writeQuestion(qfs, input));
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    }
+  },
+  question_instance: ({ path, seed }: { path: string; seed: number }) => Q.instance(Q.parseQuestion(qfs, path), seed),
+  preview_question: ({ question, seed }: { question: QuestionFields; seed: number }) => {
+    const q = { ...question, id: `preview-${question.prompt}`, path: "", topic: "", decimals: question.decimals ?? 2, source: null, created: null };
+    try {
+      Q.validate(q);
+      return { instance: Q.instance(q, seed), expected: Q.grade(q, seed, { choices: [], text: "", blanks: [] }).expected };
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    }
+  },
+  grade_answer: ({ path, seed, response }: { path: string; seed: number; response: Response }) =>
+    Q.grade(Q.parseQuestion(qfs, path), seed, response),
+  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean } }) => {
+    const q = Q.parseQuestion(qfs, attempt.path);
+    Q.attempts.push({ date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
+  },
+  exam_questions: ({ topics, count }: { topics: string[]; count: number }) => {
+    const seen = new Set<string>();
+    const all = topics.flatMap((t) => Q.questionsUnder(qfs, t, true)).filter((q) => !seen.has(q.path) && seen.add(q.path));
+    return shuffled(all).slice(0, count);
+  },
+  weak_areas: ({ topic }: { topic: string | null }) => Q.weakAreas(qfs, topic),
   review_preview: ({ path }: { path: string }) => {
     const s = parseCard(path).schedule;
     return {
@@ -572,6 +619,60 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     if (!cards.length) fail("The model's answer didn't have the expected shape: the answer had no usable cards.");
     return { cards, costUsd: cost };
   },
+  ai_estimate_questions: ({ material, count }: { material: string; count: number }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.fastModel} in Settings first.`);
+    const max = ((material.length / 2.5 + 2000) * p.input + (2000 + 600 * count) * p.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  ai_generate_questions: async ({ material, count }: { material: string; count: number }) => {
+    aiReady();
+    await wait(700);
+    const cost = aiCharge(0.003);
+    const ss = sentences(material).slice(0, count);
+    if (!ss.length) fail("The model's answer didn't have the expected shape: the answer had no usable questions.");
+    const blank = { choices: [], answer: "", explanation: "", variables: [], conditions: [], decimals: null, unit: null };
+    const questions = ss.map((s, i) => {
+      const words = s.replace(/[.!?]$/, "").split(" ");
+      const long = words.reduce((a, b) => (b.length > a.length ? b : a), "");
+      if (i % 3 === 0)
+        return { ...blank, kind: "fill-blank", prompt: s.replace(long, `{{${long}}}`), explanation: `Your material says: "${s}"` };
+      if (i % 3 === 1) return { ...blank, kind: "true-false", prompt: s, answer: "True", explanation: "This is stated in your material." };
+      return { ...blank, kind: "short-answer", prompt: `In your own words, explain: "${words.slice(0, 6).join(" ")}…"`, answer: s };
+    });
+    return { questions, costUsd: cost };
+  },
+  ai_grade_written: async ({ answers }: { answers: { question: string; expected: string; given: string }[] }) => {
+    aiReady();
+    await wait(600);
+    const cost = aiCharge(0.002 * answers.length);
+    const grades = answers.map((a) => {
+      const want = new Set(a.expected.toLowerCase().match(/\w{4,}/g) ?? []);
+      const got = a.given.toLowerCase().match(/\w{4,}/g) ?? [];
+      const hit = want.size ? got.filter((w) => want.has(w)).length / want.size : 0;
+      const score = Math.min(1, Math.round(hit * 10) / 10);
+      return {
+        correct: score >= 0.7,
+        score,
+        expected: "",
+        feedback: score >= 0.7 ? "Good: you covered the key points." : "Some key points are missing. Compare with the model answer.",
+      };
+    });
+    return { grades, costUsd: cost };
+  },
+  ai_grade_photo: async () => {
+    aiReady();
+    await wait(800);
+    return {
+      transcription: "(The browser preview can't read photos. In the desktop app your model reads your working here.)",
+      correct: false,
+      score: 0.5,
+      expected: "",
+      feedback: "Placeholder grade from the browser preview.",
+      costUsd: aiCharge(0.01),
+    };
+  },
   ai_explain: async ({ passage, style }: { passage: string; style: string }) => {
     aiReady();
     await wait(600);
@@ -594,3 +695,6 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
   if (!fn) throw `unknown command ${cmd}`;
   return structuredClone(await fn(args)) as T;
 }
+
+// Lets browser tests reach the same sample vault the app is using.
+(globalThis as { __studyaidMock?: typeof mockInvoke }).__studyaidMock = mockInvoke;

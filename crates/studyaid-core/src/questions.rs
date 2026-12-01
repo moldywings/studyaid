@@ -334,7 +334,8 @@ impl Question {
             .lines()
             .find(|l| !l.trim().is_empty())
             .unwrap_or("");
-        let t: String = first.chars().take(120).collect();
+        let shown = readable_prompt(self.kind, first);
+        let t: String = shown.chars().take(120).collect();
         t.trim().to_string()
     }
 
@@ -584,6 +585,24 @@ pub struct Grade {
     pub score: f64,
     pub expected: String,
     pub feedback: String,
+}
+
+/// The question text without its `{{…}}` markup, for lists: blanks become
+/// a line and template placeholders show their names (`{{d}}` → `d`).
+pub fn readable_prompt(kind: QuestionKind, text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let Some(len) = rest[start + 2..].find("}}") else {
+            break;
+        };
+        out.push_str(&rest[..start]);
+        let inner = rest[start + 2..start + 2 + len].trim();
+        out.push_str(if kind == QuestionKind::FillBlank { "___" } else { inner });
+        rest = &rest[start + 2 + len + 2..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// `{{answer}}` blanks in a fill-in-the-blank question, each with its
@@ -1532,6 +1551,15 @@ mod tests {
         assert!(text.contains("Force times displacement."));
         i.topic = "Physics/Motion".into();
         assert!(v.save_question(&i, today).is_err(), "can't move by editing");
+    }
+
+    #[test]
+    fn labels_hide_markup() {
+        assert_eq!(
+            readable_prompt(QuestionKind::Template, "Go {{d}} km in {{ t }} h, twice {{2*d}}"),
+            "Go d km in t h, twice 2*d"
+        );
+        assert_eq!(readable_prompt(QuestionKind::FillBlank, "Cells divide by {{mitosis}}."), "Cells divide by ___.");
     }
 
     #[test]

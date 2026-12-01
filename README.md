@@ -1,0 +1,62 @@
+# StudyAid
+
+A desktop study app that keeps your notes, PDFs and flashcards organised by subject and topic, and helps you learn
+them with spaced repetition. It works offline. AI features (tutoring, generating cards and questions, grading) are
+planned as optional extras that use your own AI provider, with strict spending limits.
+
+Your library is a **vault**: an ordinary folder of plain files. Notes are Obsidian-flavoured Markdown, so you can open
+the same folder in Obsidian, and everything stays readable even without the app.
+
+## What works today (milestone 1)
+
+- **Library:** subjects, topics and subtopics (folders), each with its own overview note. Create, rename and move to
+  trash from the sidebar or its right-click menu.
+- **Notes:** Obsidian-style Markdown with `[[wikilinks]]` (aliases, headings), image embeds, `==highlights==`,
+  `%%comments%%`, `#nested/tags`, callouts, `$math$` and `$$display math$$` (KaTeX), footnotes, task lists and
+  tables. Clicking a link to a note that doesn't exist offers to create it. Notes autosave.
+- **PDFs:** import PDFs and images into a topic (button, or drag files onto a topic in the sidebar), read them in the
+  built-in reader, select text and turn it into a flashcard that links back to its page.
+- **Flashcards:** write cards by hand (Markdown and math on both sides), one readable file per card. Study them with
+  spaced repetition (Again / Hard / Good / Easy, keys 1 to 4). Cards you miss come back in the same session.
+- **Search:** offline search across notes, cards and file names (<kbd>Ctrl</kbd>+<kbd>K</kbd>).
+- **Look and feel:** a quiet Obsidian-like layout with tabs, dark and light themes, accent colour, text size and line
+  spacing.
+
+See [docs/DESIGN.md](docs/DESIGN.md) for the file formats, the architecture and the plan for the next milestones.
+
+## Installing
+
+Download the installer for your computer from the [latest release](https://github.com/moldywings/studyaid/releases/latest).
+StudyAid checks for new versions when it starts and offers to update itself. The installers aren't code-signed yet:
+on Windows choose "More info" then "Run anyway", and on a Mac right-click the app and choose Open the first time.
+
+## Running from source
+
+You need [Rust](https://rustup.rs), Node.js 22+ and the
+[Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) for your platform.
+
+```sh
+npm install
+npm run tauri dev      # run the desktop app with live reload
+npm run tauri build    # build an installer for this computer
+```
+
+To click through the screens without the desktop app, run `npm run dev` and open http://localhost:1420. The browser
+preview uses a built-in sample vault held in memory, so nothing is saved.
+
+## Tests
+
+```sh
+cargo test -p studyaid-core   # vault, notes, cards, scheduling and search
+npm run typecheck
+```
+
+## Project layout
+
+```text
+crates/studyaid-core/   the vault, file formats, spaced repetition and search (plain Rust, no UI)
+src-tauri/              the desktop shell: exposes the core to the UI as commands
+src/                    the React UI
+docs/DESIGN.md          design notes and roadmap
+docs/RELEASING.md       how to publish a version (and how auto-update works)
+```

@@ -1,0 +1,17 @@
+//! Core logic for StudyAid.
+//!
+//! Everything the app knows lives in a *vault*: an ordinary folder of plain
+//! files that stays readable without the app and opens cleanly in Obsidian.
+//! This crate has no UI or Tauri dependencies, so it can be tested on its own
+//! and reused by the mobile app later.
+
+pub mod cards;
+pub mod error;
+pub mod frontmatter;
+pub mod paths;
+pub mod search;
+pub mod srs;
+pub mod vault;
+
+pub use error::{Error, Result};
+pub use vault::Vault;

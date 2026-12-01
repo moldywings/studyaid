@@ -1,0 +1,138 @@
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { stripExt } from "../lib/paths";
+import type { DeckSummary, TreeNode } from "../lib/types";
+import { useDialogs } from "./Dialogs";
+import NoteView from "./NoteView";
+import CardList from "./CardList";
+import type { WorkspaceActions } from "./Workspace";
+
+function findNode(nodes: TreeNode[], path: string): TreeNode | null {
+  for (const n of nodes) {
+    if (n.path === path) return n;
+    const hit = findNode(n.children, path);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+const FILE_ICONS: Record<string, string> = { note: "📝", pdf: "📕", image: "🖼", other: "📄" };
+
+export default function TopicView({ topic, tree, actions }: { topic: string; tree: TreeNode[]; actions: WorkspaceActions }) {
+  const d = useDialogs();
+  const [summary, setSummary] = useState<DeckSummary | null>(null);
+  const [section, setSection] = useState<"overview" | "cards">("overview");
+  const node = findNode(tree, topic);
+
+  useEffect(() => {
+    api.deckSummary(topic).then(setSummary).catch(() => setSummary(null));
+  }, [topic, actions.version]);
+
+  if (!node) {
+    return <div className="empty-state muted">This topic no longer exists.</div>;
+  }
+
+  const subtopics = node.children.filter((c) => c.kind === "topic");
+  const files = node.children.filter((c) => c.kind !== "topic");
+  const crumbs = topic.split("/");
+  const toStudy = summary ? summary.due + Math.min(summary.new, 9999) : 0;
+
+  return (
+    <div className="topic-view">
+      <header className="topic-header">
+        <div className="breadcrumb">
+          {crumbs.slice(0, -1).map((p, i) => (
+            <span key={i}>
+              <button className="link" onClick={() => actions.open(crumbs.slice(0, i + 1).join("/"), { kind: "topic" })}>
+                {p}
+              </button>
+              <span className="crumb-sep">/</span>
+            </span>
+          ))}
+        </div>
+        <h1>{node.name}</h1>
+        <div className="topic-actions">
+          <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title="Review the flashcards in this topic and its subtopics">
+            Study{summary && toStudy > 0 ? ` (${summary.due} due, ${summary.new} new)` : ""}
+          </button>
+          <button onClick={() => actions.editCard({ topic })}>Add card</button>
+          <button onClick={() => actions.newNote(topic)}>New note</button>
+          <button onClick={() => actions.importInto(topic)}>Import</button>
+          <button onClick={() => actions.newTopic(topic)}>New topic</button>
+        </div>
+        <div className="segmented" role="tablist">
+          <button role="tab" aria-selected={section === "overview"} className={section === "overview" ? "is-active" : ""} onClick={() => setSection("overview")}>
+            Overview
+          </button>
+          <button role="tab" aria-selected={section === "cards"} className={section === "cards" ? "is-active" : ""} onClick={() => setSection("cards")}>
+            Flashcards{summary ? ` (${summary.total})` : ""}
+          </button>
+        </div>
+      </header>
+
+      {section === "overview" ? (
+        <div className="topic-body">
+          {node.note ? (
+            <NoteView key={node.note} path={node.note} actions={actions} embedded />
+          ) : (
+            <button
+              className="link"
+              onClick={async () => {
+                try {
+                  const p = await api.createNote(topic, node.name);
+                  actions.refresh();
+                  actions.open(p, { kind: "note" });
+                } catch (e) {
+                  d.toast(String(e instanceof Error ? e.message : e), true);
+                }
+              }}
+            >
+              Write an overview note for this topic
+            </button>
+          )}
+
+          {(subtopics.length > 0 || files.length > 0) && (
+            <div className="topic-contents">
+              {subtopics.length > 0 && (
+                <section>
+                  <h3>Topics</h3>
+                  <div className="tile-grid">
+                    {subtopics.map((s) => (
+                      <button key={s.path} className="tile" onClick={() => actions.open(s.path, { kind: "topic" })}>
+                        <span className="tile-title">{s.name}</span>
+                        <span className="muted small">
+                          {s.children.filter((c) => c.kind === "topic").length > 0 &&
+                            `${s.children.filter((c) => c.kind === "topic").length} topics · `}
+                          {s.children.filter((c) => c.kind !== "topic").length} items
+                          {s.cardCount > 0 && ` · ${s.cardCount} cards`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {files.length > 0 && (
+                <section>
+                  <h3>Material</h3>
+                  <ul className="file-list">
+                    {files.map((f) => (
+                      <li key={f.path}>
+                        <button className="file-row" onClick={(e) => actions.open(f.path, { newTab: e.ctrlKey || e.metaKey })}>
+                          <span>{FILE_ICONS[f.kind]}</span>
+                          <span>{f.kind === "note" ? stripExt(f.name) : f.name}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <CardList topic={topic} actions={actions} />
+      )}
+    </div>
+  );
+}
+

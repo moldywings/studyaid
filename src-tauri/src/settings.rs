@@ -1,0 +1,57 @@
+//! App-wide settings, kept in the system's app config folder (not in the
+//! vault, since they belong to this computer).
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub last_vault: Option<PathBuf>,
+    /// "dark", "light" or "system".
+    pub theme: String,
+    pub accent: String,
+    pub font_size: u32,
+    pub line_height: f32,
+    pub new_cards_per_session: usize,
+    /// Look for a new version of StudyAid when the app starts.
+    pub check_for_updates: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            last_vault: None,
+            theme: "dark".into(),
+            accent: "#8b6cef".into(),
+            font_size: 16,
+            line_height: 1.6,
+            new_cards_per_session: 20,
+            check_for_updates: true,
+        }
+    }
+}
+
+impl Settings {
+    fn file(app: &AppHandle) -> Option<PathBuf> {
+        app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+    }
+
+    pub fn load(app: &AppHandle) -> Settings {
+        Self::file(app)
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, app: &AppHandle) -> std::io::Result<()> {
+        let file = Self::file(app).ok_or_else(|| std::io::Error::other("no config folder"))?;
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        std::fs::write(file, text)
+    }
+}

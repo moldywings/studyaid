@@ -17,6 +17,9 @@ import SettingsView from "./SettingsView";
 import SearchModal from "./SearchModal";
 import Assistant from "./Assistant";
 import { ScanModal, type ScanRequest } from "./Scan";
+import AddLinkModal from "./AddLink";
+import { openExternal } from "../lib/external";
+import { setSeek, watchUrl } from "../lib/youtube";
 import { indexPdfs } from "../lib/searchable";
 import { importOffice, OFFICE_TYPES } from "../lib/office";
 import CardEditor, { type CardDraft } from "./CardEditor";
@@ -112,6 +115,10 @@ export interface WorkspaceActions {
   makeSearchable(path: string, onDone?: () => void): void;
   /** Makes a note (and, with LibreOffice, a PDF copy) from a PowerPoint or Word file. */
   convertOffice(path: string): Promise<void>;
+  /** Saves a web page, PDF link or YouTube video into a topic. */
+  addLink(topic: string): void;
+  /** Opens a video's note at a moment (or YouTube, if it isn't in the library). */
+  openVideo(id: string, seconds: number): Promise<void>;
   /** Opens or closes the assistant panel. */
   toggleAssistant(): void;
   refresh(): void;
@@ -184,6 +191,7 @@ export default function Workspace({
   const [readReq, setReadReq] = useState<string | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
+  const [linkTopic, setLinkTopic] = useState<string | null>(null);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -414,6 +422,21 @@ export default function Workspace({
     photosToPdf(topic, photos) {
       setScanReq({ kind: "photos", topic, photos });
     },
+    addLink(topic) {
+      setLinkTopic(topic);
+    },
+    async openVideo(id, seconds) {
+      const hits = await api.search(`v=${id}`).catch(() => []);
+      for (const h of hits.filter((h) => h.kind === "note")) {
+        const text = await api.readText(h.path).catch(() => "");
+        if (new RegExp(`^video:.*v=${id}`, "m").test(text)) {
+          setSeek(id, seconds);
+          open(h.path, { newTab: true });
+          return;
+        }
+      }
+      void openExternal(watchUrl(id, seconds));
+    },
     makeSearchable(path, onDone) {
       setScanReq({ kind: "pdf", path, onDone });
     },
@@ -639,6 +662,7 @@ export default function Workspace({
         onSetup={openAiSettings}
       />
       {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
+      {linkTopic !== null && <AddLinkModal topic={linkTopic} actions={actions} onClose={() => setLinkTopic(null)} />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
       {generateReq && (
         <GenerateCardsModal

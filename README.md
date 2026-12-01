@@ -20,6 +20,10 @@ the same folder in Obsidian, and everything stays readable even without the app.
   and add notes; they're saved in the PDF itself, so other PDF apps show them too, and a Highlights panel lists them
   and can copy them all into a note. With AI connected, "Annotate" highlights the key ideas, definitions and examples
   and writes a short summary of each section, all of which you can change.
+- **Web pages and videos:** "Add link" saves a web page as a note with its text, tables and pictures, so you can
+  read it, search it and make cards from it offline. A YouTube video is saved with its transcript, each paragraph
+  starting with a link to that moment; the video plays in the note (that part needs internet), and timestamp links
+  in any note or card jump to the moment. If YouTube has no captions for a video, paste its transcript instead.
 - **Flashcards:** write cards by hand (Markdown and math on both sides), one readable file per card. Study them with
   spaced repetition (Again / Hard / Good / Easy, keys 1 to 4). Cards you miss come back in the same session.
   "Practice all" goes through a topic's cards any time without touching their schedule.

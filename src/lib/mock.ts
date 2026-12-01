@@ -481,6 +481,18 @@ const commands: Record<string, (a: any) => unknown> = {
     files.set(path, bytes);
     return t;
   },
+  // The browser preview fetches directly, so it works with sites that allow
+  // it (the tests use a local server).
+  web_fetch: async ({ request }: { request: { url: string; method?: string; headers?: Record<string, string>; body?: string } }) => {
+    const res = await fetch(request.url, { method: request.method ?? "GET", headers: request.headers, body: request.body }).catch(() => null);
+    if (!res) fail("Couldn't reach the site. Check your internet connection.");
+    return { status: res!.status, url: res!.url, contentType: res!.headers.get("content-type") ?? "", text: await res!.text() };
+  },
+  web_fetch_bytes: async ({ url }: { url: string }) => {
+    const res = await fetch(url).catch(() => null);
+    if (!res || !res.ok) fail(`Couldn't load ${url}`);
+    return new Uint8Array(await res!.arrayBuffer());
+  },
   office_available: () => false,
   office_to_pdf: () => null,
   unread_pdfs: () => [...files.keys()].filter((f) => f.endsWith(".pdf") && !pdfText.has(f)),

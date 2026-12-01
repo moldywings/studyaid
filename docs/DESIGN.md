@@ -269,11 +269,34 @@ anything is sent, like every other AI request. Highlights also turn into practic
 Text selection in the reader uses PDF.js's end-of-content technique (`src/lib/textSelection.ts`), so in the
 desktop app's web view a drag or double-click selects only the words passed over, not the whole page.
 
+### Web pages and videos
+
+"Add link" on a topic (or "Add a web page or video…" in the sidebar menu) saves a link as a note in the topic
+(`src/lib/web.ts`). The desktop shell fetches it (`src-tauri/src/web.rs`: http and https only, a browser user
+agent, at most 25 MB), so pages that don't allow other sites to read them still work.
+
+- **A web page** goes through Mozilla's Readability (the reader mode in Firefox) to keep the article and drop menus,
+  ads and cookie banners, then through the same turndown setup as Word files. The note starts with `source:` and
+  `saved:` frontmatter and a "Saved from" line, keeps headings, lists, tables and links to other sites, and its
+  pictures are downloaded into `Attachments`, so it reads, searches and makes cards with no internet.
+- **A link to a PDF** saves the PDF itself and opens it with the offer to annotate it.
+- **A YouTube video** (`src/lib/youtube.ts`) becomes a note with `video:` frontmatter, the video as `![](link)`
+  (Obsidian embeds it the same way) and the transcript in paragraphs of about half a minute, each starting with a
+  timestamp link such as `[1:15](https://www.youtube.com/watch?v=…&t=75)`. Captions come from YouTube's player
+  data (made by people in your language first, then English, then automatic ones), in any of the three formats
+  YouTube serves. When a video has none, or YouTube won't share them, the dialog asks for the transcript copied from
+  YouTube's "Show transcript" panel instead.
+
+In a note, the video plays in YouTube's privacy-enhanced player (`youtube-nocookie.com`), with "Copy link to
+m:ss" for the moment it's at and "Open on YouTube". A timestamp link seeks the player when the video is on the same
+note, and anywhere else (a card, another note, a question) opens the video's note at that moment. Offline, the player
+is replaced by a notice and the transcript still works.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
 not rendered**, so a note pasted from the web can't run scripts inside the app (which has access to your files).
-Mermaid and plugin blocks such as Dataview are shown as labelled code for now. Web links open in the system browser.
+Mermaid and plugin blocks such as Dataview are shown as labelled code for now. Web links open in the system browser; YouTube links written as `![](…)` become a player.
 
 ## Roadmap
 
@@ -292,8 +315,8 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    templated problems with locally generated values, AI-written questions, quiz mode, exam mode (pick topics and
    count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
    past exams, kept apart from generated ones), the weak-areas view, and dragging topics to reorder or move them.
-4. **Assistant, import and annotation** (in progress): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import (done), PDF highlights and
-   notes (done), AI annotation (done), web pages and YouTube transcripts.
+4. **Assistant, import and annotation** (done): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import (done), PDF highlights and
+   notes (done), AI annotation (done), web pages and YouTube transcripts (done).
 5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains,
    a view of a topic with its prerequisites (major topics only), and "Review prerequisites", one exam combining the
    prerequisites' questions and exams (direct prerequisites or the whole chain).

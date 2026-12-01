@@ -8,6 +8,7 @@ import type StateInline from "markdown-it/lib/rules_inline/state_inline.mjs";
 import type StateBlock from "markdown-it/lib/rules_block/state_block.mjs";
 import footnote from "markdown-it-footnote";
 import katex from "katex";
+import { youtubeId, youtubeStart } from "./youtube";
 
 export interface Frontmatter {
   props: [string, string][];
@@ -198,6 +199,16 @@ const md = new MarkdownIt({ html: false, linkify: true, breaks: true, typographe
   .use(tags)
   .use(math)
   .use(footnote as unknown as (md: MarkdownIt) => void);
+
+// ![](YouTube link) embeds the video, as in Obsidian. Markdown.tsx turns the
+// placeholder into a player (or an offline notice).
+const defaultImage = md.renderer.rules.image!;
+md.renderer.rules.image = (tokens, idx, options, env, self) => {
+  const src = tokens[idx].attrGet("src") ?? "";
+  const id = youtubeId(src);
+  if (id) return `<span class="video-embed" data-video="${id}" data-start="${youtubeStart(src)}"></span>`;
+  return defaultImage(tokens, idx, options, env, self);
+};
 
 // Code blocks: Mermaid and plugin blocks (such as Dataview) are kept as text
 // for now, with a label so it's clear what they are.

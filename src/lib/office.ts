@@ -185,7 +185,7 @@ async function pptxToMarkdown(bytes: Uint8Array, save: SaveImage): Promise<{ mar
 // ---- Word ------------------------------------------------------------------
 
 async function docxToMarkdown(bytes: Uint8Array, save: SaveImage): Promise<{ markdown: string; pages: number; skipped: number }> {
-  const [{ default: mammoth }, { default: TurndownService }] = await Promise.all([import("mammoth"), import("turndown")]);
+  const { default: mammoth } = await import("mammoth");
   let skipped = 0;
   const result = await mammoth.convertToHtml(
     { arrayBuffer: bytes.slice().buffer },
@@ -201,6 +201,14 @@ async function docxToMarkdown(bytes: Uint8Array, save: SaveImage): Promise<{ mar
       }),
     },
   );
+  const markdown = await htmlToMarkdown(result.value);
+  return { markdown, pages: 1, skipped };
+}
+
+/** HTML to Markdown the way Obsidian writes it. Images whose src is
+ *  `studyaid-embed:<name>` become `![[name]]` embeds; other images are left out. */
+export async function htmlToMarkdown(html: string): Promise<string> {
+  const { default: TurndownService } = await import("turndown");
   const td = new TurndownService({ headingStyle: "atx", bulletListMarker: "-", codeBlockStyle: "fenced", emDelimiter: "*" });
   // "- item" rather than turndown's "-   item", as Obsidian writes lists.
   td.addRule("listItem", {
@@ -235,8 +243,7 @@ async function docxToMarkdown(bytes: Uint8Array, save: SaveImage): Promise<{ mar
       return `\n\n${[line(rows[0]), `|${" --- |".repeat(width)}`, ...rows.slice(1).map(line)].join("\n")}\n\n`;
     },
   });
-  const markdown = td.turndown(result.value).trim();
-  return { markdown, pages: 1, skipped };
+  return td.turndown(html).trim();
 }
 
 /** A Word file's text, for reading an uploaded exam. */

@@ -90,12 +90,12 @@ function PhotosModal({
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const chosen = rows.filter((r) => r.on).map((r) => r.path);
   const move = (i: number, by: number) =>

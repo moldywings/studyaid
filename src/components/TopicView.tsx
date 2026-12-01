@@ -83,6 +83,9 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
           <button onClick={() => actions.editCard({ topic })}>Add card</button>
           <button onClick={() => actions.newNote(topic)}>New note</button>
           <button onClick={() => actions.importInto(topic)}>Import</button>
+          <button onClick={() => actions.addLink(topic)} title="Save a web page, PDF link or YouTube video into this topic">
+            Add link
+          </button>
           <button onClick={() => actions.newTopic(topic)}>New topic</button>
         </div>
         <div className="segmented" role="tablist">

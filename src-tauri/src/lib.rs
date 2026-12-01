@@ -2,6 +2,7 @@
 
 mod ai;
 mod office;
+mod web;
 mod secrets;
 mod settings;
 
@@ -583,6 +584,8 @@ pub fn run() {
             restore_trashed,
             office::office_available,
             office::office_to_pdf,
+            web::web_fetch,
+            web::web_fetch_bytes,
             add_file,
             replace_file,
             write_file,

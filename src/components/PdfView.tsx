@@ -1077,6 +1077,7 @@ function AnnotateModal({
   const stop = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
+    alive.current = true;
     // Check the AI setup is current (it may have changed in Settings).
     actions.aiSpent();
     return () => {

@@ -90,6 +90,13 @@ export const api = {
 
   tree: () => call<TreeNode[]>("tree"),
   readText: (path: string) => call<string>("read_text", { path }),
+  /** Fetches a page or API answer from the web (for saving pages and videos). */
+  webFetch: (request: { url: string; method?: "GET" | "POST"; headers?: Record<string, string>; body?: string }) =>
+    call<{ status: number; url: string; contentType: string; text: string }>("web_fetch", { request }),
+  webFetchBytes: async (url: string): Promise<Uint8Array> => {
+    const data = await call<ArrayBuffer | number[] | Uint8Array>("web_fetch_bytes", { url });
+    return data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
+  },
   readBytes: async (path: string): Promise<Uint8Array> => {
     const data = await call<ArrayBuffer | number[] | Uint8Array>("read_bytes", { path });
     return data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);

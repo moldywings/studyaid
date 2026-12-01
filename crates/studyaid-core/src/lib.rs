@@ -8,9 +8,11 @@
 pub mod ai;
 pub mod cards;
 pub mod error;
+pub mod expr;
 pub mod frontmatter;
 pub mod known_vaults;
 pub mod paths;
+pub mod questions;
 pub mod search;
 pub mod srs;
 pub mod vault;

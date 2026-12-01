@@ -37,6 +37,14 @@ the same folder in Obsidian, and everything stays readable even without the app.
   and the ones you lost points on count as weak. With AI, a new exam can include fresh problems written like the
   ones on your past exams, with the numbers and details changed. A weak-areas view shows which topics and questions
   you miss most.
+- **Graph and prerequisites:** a graph of your topics like Obsidian's (<kbd>Ctrl</kbd>+<kbd>G</kbd>): dots float and
+  settle, and you can drag, pan, zoom and hover to see what's connected. Lines show links, prerequisites (arrows) and
+  related topics, and dashed lines suggest topics that talk about the same things (worked out on your computer, no
+  AI); link them or dismiss them. Color the graph by how well you know each topic, or zoom into one topic to see a
+  map of its key ideas (AI). Mark prerequisites (Calculus 1 before Calculus 2); they're saved as a property Obsidian
+  shows too, chain together, and loops are refused. See a topic's chain from foundations to advanced, take a "Review
+  prerequisites" exam (direct or the whole chain, past exam problems included), and get a hint when a weak topic's
+  prerequisites are weak too.
 - **Chats with other AIs:** studied with ChatGPT? Paste the chat (or its share link) into "Import chat". Your AI
   finds what you struggled with and what you got right, saves the chat as a note, and those points count in your
   weak areas, with cards or practice questions on them a click away.

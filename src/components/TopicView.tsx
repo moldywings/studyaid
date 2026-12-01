@@ -7,6 +7,7 @@ import NoteView from "./NoteView";
 import CardList from "./CardList";
 import { QuestionList } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
+import { TopicLinksBar } from "./PrereqView";
 
 function findNode(nodes: TreeNode[], path: string): TreeNode | null {
   for (const n of nodes) {
@@ -62,6 +63,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
           ))}
         </div>
         <h1>{node.name}</h1>
+        <TopicLinksBar topic={topic} tree={tree} actions={actions} />
         <div className="topic-actions">
           <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title="Review the flashcards in this topic and its subtopics">
             Study{summary && toStudy > 0 ? ` (${summary.due} due, ${summary.new} new)` : ""}

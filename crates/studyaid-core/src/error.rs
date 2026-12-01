@@ -18,6 +18,9 @@ pub enum Error {
     NotFound(String),
     #[error("could not read the properties block: {0}")]
     Frontmatter(String),
+    /// A change that was refused, with the reason in plain words.
+    #[error("{0}")]
+    Refused(String),
     #[error("could not read the card file {path}: {reason}")]
     BadCard { path: String, reason: String },
 }

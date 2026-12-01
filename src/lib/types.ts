@@ -311,6 +311,87 @@ export interface WeakAreas {
   items: WeakItem[];
 }
 
+// ---- Graph and prerequisites ----------------------------------------------
+
+/** "idea" dots are a topic's key ideas, added in the graph view. */
+export type GraphNodeKind = "topic" | "note" | "file" | "idea";
+
+export interface GraphNode {
+  /** The topic's or file's path. */
+  id: string;
+  name: string;
+  kind: GraphNodeKind;
+  /** The top-level subject it's in. */
+  subject: string;
+  /** The topic it's directly in. */
+  parent: string | null;
+  /** How much material it holds. */
+  size: number;
+}
+
+export type EdgeKind = "parent" | "link" | "related" | "prerequisite" | "suggested" | "idea";
+
+export interface GraphEdge {
+  /** For a prerequisite, the prerequisite; the target is the topic that needs it. */
+  source: string;
+  target: string;
+  kind: EdgeKind;
+  weight: number;
+  /** For a suggestion: words both topics use a lot. */
+  shared?: string[];
+  /** For a suggestion: how alike the topics are, 0 to 1. */
+  score?: number;
+  /** For a line between key ideas: how they connect. */
+  label?: string;
+}
+
+export interface Graph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export interface LinkRef {
+  /** The link as written. */
+  text: string;
+  /** The topic it points at, if it exists. */
+  topic: string | null;
+}
+
+export interface TopicLinks {
+  topic: string;
+  prerequisites: LinkRef[];
+  /** Prerequisites of the topics this one is in. */
+  inherited: { topic: string; from: string }[];
+  related: LinkRef[];
+  /** Topics that list this one (or a topic it's in) as a prerequisite. */
+  neededBy: string[];
+}
+
+export interface ChainStep {
+  topic: string;
+  /** 1 for a direct prerequisite. */
+  depth: number;
+  neededBy: string[];
+}
+
+export interface Idea {
+  name: string;
+  summary: string;
+}
+
+export interface IdeaLink {
+  from: string;
+  to: string;
+  /** Read as "from label to", like "comes before". */
+  label: string;
+}
+
+/** A topic's key ideas and how they connect (its `Key ideas.md` note). */
+export interface ConceptMap {
+  ideas: Idea[];
+  links: IdeaLink[];
+}
+
 // ---- Assistant ----------------------------------------------------------
 
 export type AssistantOp =

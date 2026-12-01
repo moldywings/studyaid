@@ -41,6 +41,10 @@ import type {
   ChatPoint,
   ExampleQuestion,
   ChatReview,
+  ChainStep,
+  ConceptMap,
+  Graph,
+  TopicLinks,
 } from "./types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -165,6 +169,19 @@ export const api = {
   setExamFiles: (path: string, paper: string[], key: string[]) => call<ExamSet>("set_exam_files", { path, paper, key }),
   setExamGraded: (path: string, graded: boolean) => call<ExamSet>("set_exam_graded", { path, graded }),
   examRuns: () => call<ExamRun[]>("exam_runs"),
+
+  graph: (withNotes: boolean) => call<Graph>("graph", { withNotes }),
+  topicLinks: (topic: string) => call<TopicLinks>("topic_links", { topic }),
+  /** Each entry is a topic's path, or a link kept as written. */
+  setPrerequisites: (topic: string, prerequisites: string[]) => call<TopicLinks>("set_prerequisites", { topic, prerequisites }),
+  prerequisiteChain: (topic: string, whole: boolean) => call<ChainStep[]>("prerequisite_chain", { topic, whole }),
+  addRelated: (topic: string, other: string) => call<TopicLinks>("add_related", { topic, other }),
+  removeRelated: (topic: string, other: string) => call<void>("remove_related", { topic, other }),
+  dismissLink: (a: string, b: string) => call<void>("dismiss_link", { a, b }),
+  /** A topic's notes, cards, questions and PDF text, for the AI. */
+  topicMaterial: (topic: string) => call<string>("topic_material", { topic }),
+  conceptMap: (topic: string) => call<ConceptMap | null>("concept_map", { topic }),
+  saveConceptMap: (topic: string, map: ConceptMap) => call<string>("save_concept_map", { topic, map }),
 };
 
 /** A seed for a fresh version of a question (whole numbers JavaScript can hold exactly). */
@@ -197,6 +214,9 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_exam", { owner, topics, paper, key, graded }),
   readExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null, graded = false) =>
     call<{ questions: ExamQuestion[]; costUsd: number }>("ai_read_exam", { owner, topics, paper, key, graded }),
+  estimateConcepts: (topic: string, material: string) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_concepts", { topic, material }),
+  concepts: (topic: string, material: string) => call<ConceptMap & { costUsd: number }>("ai_concepts", { topic, material }),
   estimateModeled: (examples: ExampleQuestion[], topics: string[], count: number) =>
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_modeled", { examples, topics, count }),
   modeledQuestions: (examples: ExampleQuestion[], topics: string[], count: number) =>

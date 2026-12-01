@@ -11,27 +11,30 @@ import katex from "katex";
 import { youtubeId, youtubeStart } from "./youtube";
 
 export interface Frontmatter {
-  props: [string, string][];
+  /** Each property with its values (a list has several). */
+  props: [string, string[]][];
   body: string;
 }
 
-/** Splits off the properties block. Values are shown as plain text. */
+const unquote = (s: string) => s.trim().replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1");
+
+/** Splits off the properties block. Values are kept as text. */
 export function splitFrontmatter(text: string): Frontmatter {
-  const m = /^﻿?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
   if (!m) return { props: [], body: text };
-  const props: [string, string][] = [];
-  let current: [string, string] | null = null;
+  const props: [string, string[]][] = [];
+  let current: [string, string[]] | null = null;
   for (const line of m[1].split(/\r?\n/)) {
-    const kv = /^([^\s:#][^:]*):\s*(.*)$/.exec(line);
+    const kv = /^([^\s:#-][^:]*):\s*(.*)$/.exec(line);
     if (kv) {
-      current = [kv[1].trim(), kv[2].trim()];
+      const v = kv[2].trim();
+      const list = /^\[(.*)\]$/.exec(v);
+      current = [kv[1].trim(), list ? list[1].split(",").map(unquote).filter(Boolean) : v ? [unquote(v)] : []];
       props.push(current);
-    } else if (current && /^\s+-\s*/.test(line)) {
-      const item = line.replace(/^\s+-\s*/, "").trim();
-      current[1] = current[1] ? `${current[1]}, ${item}` : item;
+    } else if (current && /^\s*-\s+/.test(line)) {
+      current[1].push(unquote(line.replace(/^\s*-\s+/, "")));
     }
   }
-  for (const p of props) p[1] = p[1].replace(/^\[(.*)\]$/, "$1").replace(/^"(.*)"$/, "$1");
   return { props, body: text.slice(m[0].length) };
 }
 

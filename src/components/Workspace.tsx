@@ -19,6 +19,8 @@ import Assistant from "./Assistant";
 import { ScanModal, type ScanRequest } from "./Scan";
 import AddLinkModal from "./AddLink";
 import ImportChatModal from "./ImportChat";
+import GraphView from "./GraphView";
+import PrereqView from "./PrereqView";
 import { openExternal } from "../lib/external";
 import { setSeek, watchUrl } from "../lib/youtube";
 import { indexPdfs } from "../lib/searchable";
@@ -39,10 +41,12 @@ export type TabKind =
   | "exams"
   | "examset"
   | "weak"
+  | "graph"
+  | "prereqs"
   | "settings";
 
 /** Tabs that stay open when you click something else, instead of being replaced. */
-const STICKY: TabKind[] = ["study", "practice", "quiz", "exam", "settings"];
+const STICKY: TabKind[] = ["study", "practice", "quiz", "exam", "settings", "graph", "prereqs"];
 
 export interface Tab {
   id: number;
@@ -52,6 +56,8 @@ export interface Tab {
   page?: number;
   /** Topics an exam starts with. */
   topics?: string[];
+  /** For an exam: review the prerequisites of this topic. */
+  review?: string;
   /** An uploaded exam to take. */
   set?: string;
   /** Questions to take again. */
@@ -65,6 +71,7 @@ export interface OpenOptions {
   kind?: TabKind;
   page?: number;
   topics?: string[];
+  review?: string;
   set?: string;
   questions?: string[];
   fresh?: boolean;
@@ -94,6 +101,12 @@ export interface WorkspaceActions {
   /** Have the AI read an uploaded exam's paper and key into questions. */
   readExam(set: string): void;
   weakAreas(): void;
+  /** The graph of topics, or only what's connected to one topic. */
+  graph(topic?: string): void;
+  /** A topic's prerequisites laid out from foundations to advanced. */
+  prereqView(topic: string): void;
+  /** An exam on a topic's prerequisites. */
+  reviewPrereqs(topic: string): void;
   generateQuestions(req: GenerateRequest): void;
   /** Call after an AI request so the spending bar updates. */
   aiSpent(): void;
@@ -159,6 +172,10 @@ function tabTitle(tab: Tab): string {
       return `📝 ${baseName(tab.path)}`;
     case "weak":
       return "Weak areas";
+    case "graph":
+      return tab.path ? `Graph: ${baseName(tab.path)}` : "Graph";
+    case "prereqs":
+      return `Before ${baseName(tab.path)}`;
     case "settings":
       return "Settings";
     case "note":
@@ -249,11 +266,11 @@ export default function Workspace({
     // Like Obsidian, a click replaces the current tab, except a study
     // session or settings, which stay open.
     if (!opts.newTab && current && !STICKY.includes(current.kind)) {
-      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions, fresh: opts.fresh } : t)));
+      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics, review: opts.review, set: opts.set, questions: opts.questions, fresh: opts.fresh } : t)));
       return;
     }
     const id = nextId.current++;
-    setTabs([...ts, { id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions, fresh: opts.fresh }]);
+    setTabs([...ts, { id, kind, path, page, topics: opts.topics, review: opts.review, set: opts.set, questions: opts.questions, fresh: opts.fresh }]);
     setActive(id);
   }, []);
 
@@ -354,6 +371,21 @@ export default function Workspace({
     },
     weakAreas() {
       open("", { kind: "weak", newTab: true });
+    },
+    graph(topic) {
+      refreshAi();
+      const existing = tabsRef.current.find((t) => t.kind === "graph");
+      if (existing) {
+        setTabs(tabsRef.current.map((t) => (t.id === existing.id ? { ...t, path: topic ?? "" } : t)));
+        setActive(existing.id);
+      } else open(topic ?? "", { kind: "graph", newTab: true });
+    },
+    prereqView(topic) {
+      open(topic, { kind: "prereqs", newTab: true });
+    },
+    reviewPrereqs(topic) {
+      refreshAi();
+      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, review: topic });
     },
     generateQuestions(req) {
       refreshAi();
@@ -554,6 +586,9 @@ export default function Workspace({
       } else if (k === "j") {
         e.preventDefault();
         actionsRef.current.toggleAssistant();
+      } else if (k === "g" && !e.shiftKey) {
+        e.preventDefault();
+        actionsRef.current.graph();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -691,6 +726,7 @@ export default function Workspace({
               key={body.id}
               tree={tree}
               initialTopics={body.topics ?? []}
+              review={body.review}
               defaultCount={settings.examQuestions ?? 20}
               set={body.set}
               questions={body.questions}
@@ -700,6 +736,8 @@ export default function Workspace({
           {body?.kind === "exams" && <ExamsHome key={body.id} tree={tree} actions={actions} />}
           {body?.kind === "examset" && <ExamSetView key={`${body.id}:${body.path}`} path={body.path} tree={tree} actions={actions} />}
           {body?.kind === "weak" && <WeakAreasView key={body.id} actions={actions} />}
+          {body?.kind === "graph" && <GraphView key={body.id} focus={body.path} actions={actions} />}
+          {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
           {body?.kind === "settings" && (
             <SettingsView settings={settings} onChange={onSettings} vault={vault} onAiChange={refreshAi} />
           )}

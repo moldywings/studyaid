@@ -142,6 +142,7 @@ impl Vault {
     pub(crate) fn topic_moved(&self, from: &str, to: &str) -> Result<()> {
         self.log_move(from, to)?;
         self.exam_covers_moved(from, to)?;
+        self.topic_links_moved(from, to)?;
         let mut order = self.load_order();
         if order.is_empty() {
             return Ok(());

@@ -75,9 +75,13 @@ struct Answer {
 }
 
 fn read_log(path: &std::path::Path, kind: &'static str, since: NaiveDate, out: &mut Vec<Answer>) {
-    let Ok(text) = fs::read_to_string(path) else { return };
+    let Ok(text) = fs::read_to_string(path) else {
+        return;
+    };
     for line in text.lines() {
-        let Ok(l) = serde_json::from_str::<LogLine>(line) else { continue };
+        let Ok(l) = serde_json::from_str::<LogLine>(line) else {
+            continue;
+        };
         if l.date < since {
             continue;
         }
@@ -109,8 +113,18 @@ impl Vault {
     pub fn weak_areas(&self, today: NaiveDate, days: u32, topic: Option<&str>) -> WeakAreas {
         let since = today - chrono::Duration::days(days as i64);
         let mut answers = Vec::new();
-        read_log(&self.app_dir().join("reviews.jsonl"), "card", since, &mut answers);
-        read_log(&self.app_dir().join("attempts.jsonl"), "question", since, &mut answers);
+        read_log(
+            &self.app_dir().join("reviews.jsonl"),
+            "card",
+            since,
+            &mut answers,
+        );
+        read_log(
+            &self.app_dir().join("attempts.jsonl"),
+            "question",
+            since,
+            &mut answers,
+        );
         if let Some(t) = topic.map(|t| t.trim_matches('/')).filter(|t| !t.is_empty()) {
             answers.retain(|a| a.topic == t || a.topic.starts_with(&format!("{t}/")));
         }
@@ -153,7 +167,13 @@ impl Vault {
             }
         }
 
-        let accuracy = |a: &Acc| if a.weight > 0.0 { a.right_weight / a.weight } else { 1.0 };
+        let accuracy = |a: &Acc| {
+            if a.weight > 0.0 {
+                a.right_weight / a.weight
+            } else {
+                1.0
+            }
+        };
         let mut topic_stats: Vec<TopicStat> = topics
             .into_iter()
             .filter(|(t, _)| self.abs(t).is_ok_and(|p| p.is_dir()))
@@ -182,7 +202,13 @@ impl Vault {
                     "card" => self.read_card(&path).ok().map(|c| c.front)?,
                     _ => self.read_question(&path).ok().map(|q| q.label())?,
                 };
-                let label: String = label.lines().next().unwrap_or("").chars().take(140).collect();
+                let label: String = label
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(140)
+                    .collect();
                 let wrong_weight = a.weight - a.right_weight;
                 Some((
                     wrong_weight + if a.last_right { 0.0 } else { 1.0 },
@@ -260,7 +286,13 @@ mod tests {
         v.log_practice(&card.path, Rating::Good, today).unwrap();
         v.log_practice(&card.path, Rating::Again, today).unwrap();
         for correct in [true, false, true, true] {
-            let a = Attempt { path: q.path.clone(), correct, score: None, mode: "quiz".into(), exam: None };
+            let a = Attempt {
+                path: q.path.clone(),
+                correct,
+                score: None,
+                mode: "quiz".into(),
+                exam: None,
+            };
             v.log_attempt(&a, today).unwrap();
         }
         let w = v.weak_areas(today, 90, None);
@@ -291,6 +323,13 @@ mod tests {
 
     #[test]
     fn recent_answers_count_more() {
-        assert!((weight(NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(), NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()) - 0.5).abs() < 1e-9);
+        assert!(
+            (weight(
+                NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()
+            ) - 0.5)
+                .abs()
+                < 1e-9
+        );
     }
 }

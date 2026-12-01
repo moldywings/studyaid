@@ -302,11 +302,22 @@ Kinds, and which fields each uses (leave the others empty: "" or [] or 0):
 Answer with JSON only, in exactly this shape:
 {"questions": [{"kind": "...", "prompt": "...", "choices": [{"text": "...", "correct": false}], "answer": "...", "explanation": "...", "variables": [], "conditions": [], "decimals": 0, "unit": ""}]}"#;
 
-pub fn questions_request(material: &str, topic: &str, count: u32, kinds: &[QuestionKind]) -> ChatRequest {
+pub fn questions_request(
+    material: &str,
+    topic: &str,
+    count: u32,
+    kinds: &[QuestionKind],
+) -> ChatRequest {
     let count = count.clamp(1, MAX_QUESTIONS);
     let mut kinds: Vec<&str> = kinds.iter().map(|k| k.id()).collect();
     if kinds.is_empty() {
-        kinds = vec!["multiple-choice", "true-false", "short-answer", "fill-blank", "template"];
+        kinds = vec![
+            "multiple-choice",
+            "true-false",
+            "short-answer",
+            "fill-blank",
+            "template",
+        ];
     }
     let template_note = if kinds.contains(&"template") {
         " Use \"template\" only for problems that involve calculating a number."
@@ -443,7 +454,11 @@ pub fn grade_request(answers: &[WrittenAnswer]) -> ChatRequest {
 }
 
 fn clean_grade(score: f64, correct: bool, feedback: String) -> Grade {
-    let score = if score.is_finite() { score.clamp(0.0, 1.0) } else { 0.0 };
+    let score = if score.is_finite() {
+        score.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     Grade {
         // Trust the score over the flag when they disagree.
         correct: Some((correct && score >= 0.5) || score >= 0.7),
@@ -468,7 +483,10 @@ pub fn parse_grades(text: &str, count: usize) -> Result<Vec<Grade>, String> {
     let answer: Answer = serde_json::from_str(strip_fence(text))
         .map_err(|e| format!("the answer wasn't valid grading JSON ({e})"))?;
     if answer.grades.len() != count {
-        return Err(format!("expected {count} grades but got {}", answer.grades.len()));
+        return Err(format!(
+            "expected {count} grades but got {}",
+            answer.grades.len()
+        ));
     }
     Ok(answer
         .grades
@@ -595,7 +613,14 @@ mod tests {
         ]}"#;
         let qs = parse_questions(text, 10).unwrap();
         let prompts: Vec<&str> = qs.iter().map(|q| q.prompt.as_str()).collect();
-        assert_eq!(prompts, vec!["Which is a vector?", "A car goes {{d}} km in {{t}} h. Speed?", "Cells divide by {{mitosis}}."]);
+        assert_eq!(
+            prompts,
+            vec![
+                "Which is a vector?",
+                "A car goes {{d}} km in {{t}} h. Speed?",
+                "Cells divide by {{mitosis}}."
+            ]
+        );
         // Fields that don't belong to a kind are cleared.
         assert!(qs[0].variables.is_empty() && qs[0].unit.is_none());
         assert_eq!(qs[1].decimals, Some(1));
@@ -603,7 +628,12 @@ mod tests {
         assert_eq!(parse_questions(text, 1).unwrap().len(), 1);
         assert!(parse_questions(r#"{"questions":[]}"#, 5).is_err());
 
-        let r = questions_request("Speed is distance over time.", "Motion", 50, &[QuestionKind::MultipleChoice]);
+        let r = questions_request(
+            "Speed is distance over time.",
+            "Motion",
+            50,
+            &[QuestionKind::MultipleChoice],
+        );
         assert!(r.user.contains("up to 20 practice questions"));
         assert!(r.user.contains("multiple-choice") && !r.user.contains("template"));
         assert_eq!(r.max_tokens, 2_000 + 600 * MAX_QUESTIONS);
@@ -612,8 +642,16 @@ mod tests {
     #[test]
     fn grades_are_read_and_kept_in_range() {
         let answers = vec![
-            WrittenAnswer { question: "Q1".into(), expected: "A1".into(), given: "a1".into() },
-            WrittenAnswer { question: "Q2".into(), expected: String::new(), given: "?".into() },
+            WrittenAnswer {
+                question: "Q1".into(),
+                expected: "A1".into(),
+                given: "a1".into(),
+            },
+            WrittenAnswer {
+                question: "Q2".into(),
+                expected: String::new(),
+                given: "?".into(),
+            },
         ];
         let r = grade_request(&answers);
         assert!(r.user.contains("<answer number=\"2\">") && r.user.contains("(none given)"));
@@ -622,18 +660,43 @@ mod tests {
         assert_eq!(g[0].score, 1.0);
         assert_eq!(g[0].correct, Some(true));
         assert_eq!(g[0].feedback, "Good.");
-        assert_eq!(g[1].correct, Some(true), "a high score counts even if the flag says no");
+        assert_eq!(
+            g[1].correct,
+            Some(true),
+            "a high score counts even if the flag says no"
+        );
         assert!(parse_grades(r#"{"grades":[]}"#, 2).is_err());
 
-        let img = Image { media_type: "image/jpeg".into(), data: "QUJD".into() };
+        let img = Image {
+            media_type: "image/jpeg".into(),
+            data: "QUJD".into(),
+        };
         let p = photo_grade_request("Solve x^2 = 4", "x = ±2", vec![img.clone(), img]);
         assert_eq!(p.images.len(), 2);
         assert!(p.user.contains("photos, in order"));
-        assert_eq!(input_estimate(&p), input_estimate(&ChatRequest { images: vec![], ..p.clone() }) + 2 * IMAGE_TOKENS);
-        let pg = parse_photo_grade(r#"{"transcription":"x = 2","score":0.5,"correct":true,"feedback":"Missed -2."}"#).unwrap();
+        assert_eq!(
+            input_estimate(&p),
+            input_estimate(&ChatRequest {
+                images: vec![],
+                ..p.clone()
+            }) + 2 * IMAGE_TOKENS
+        );
+        let pg = parse_photo_grade(
+            r#"{"transcription":"x = 2","score":0.5,"correct":true,"feedback":"Missed -2."}"#,
+        )
+        .unwrap();
         assert_eq!(pg.grade.correct, Some(true));
         assert_eq!(pg.transcription, "x = 2");
-        let too_many = ChatRequest { images: vec![Image { media_type: "image/png".into(), data: String::new() }; MAX_IMAGES + 1], ..Default::default() };
+        let too_many = ChatRequest {
+            images: vec![
+                Image {
+                    media_type: "image/png".into(),
+                    data: String::new()
+                };
+                MAX_IMAGES + 1
+            ],
+            ..Default::default()
+        };
         assert!(check_size(&too_many).is_err());
     }
 

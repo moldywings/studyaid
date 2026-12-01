@@ -11,9 +11,11 @@ use chrono::NaiveDate;
 use serde::Serialize;
 use studyaid_core::cards::{Card, CardInput, DeckSummary, ReviewPreview};
 use studyaid_core::known_vaults::{self, RecentVault};
+use studyaid_core::questions::{Attempt, Grade, Instance, Question, QuestionInput, Response};
 use studyaid_core::search::Hit;
 use studyaid_core::srs::Rating;
 use studyaid_core::vault::TreeNode;
+use studyaid_core::weak::WeakAreas;
 use studyaid_core::Vault;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -302,6 +304,43 @@ fn log_practice(state: State<AppState>, path: String, rating: Rating) -> CmdResu
 }
 
 #[tauri::command]
+fn list_questions(state: State<AppState>, topic: String, recursive: bool) -> CmdResult<Vec<Question>> {
+    with_vault(&state, |v| v.list_questions(&topic, recursive))
+}
+
+#[tauri::command]
+fn save_question(state: State<AppState>, input: QuestionInput) -> CmdResult<Question> {
+    with_vault(&state, |v| v.save_question(&input, today()))
+}
+
+#[tauri::command]
+fn question_instance(state: State<AppState>, path: String, seed: u64) -> CmdResult<Instance> {
+    let q = with_vault(&state, |v| v.read_question(&path))?;
+    q.instance(seed)
+}
+
+#[tauri::command]
+fn grade_answer(state: State<AppState>, path: String, seed: u64, response: Response) -> CmdResult<Grade> {
+    let q = with_vault(&state, |v| v.read_question(&path))?;
+    q.grade(seed, &response)
+}
+
+#[tauri::command]
+fn log_attempt(state: State<AppState>, attempt: Attempt) -> CmdResult<()> {
+    with_vault(&state, |v| v.log_attempt(&attempt, today()))
+}
+
+#[tauri::command]
+fn exam_questions(state: State<AppState>, topics: Vec<String>, count: usize, seed: u64) -> CmdResult<Vec<Question>> {
+    with_vault(&state, |v| v.exam_questions(&topics, count, seed))
+}
+
+#[tauri::command]
+fn weak_areas(state: State<AppState>, days: u32, topic: Option<String>) -> CmdResult<WeakAreas> {
+    with_vault(&state, |v| Ok(v.weak_areas(today(), days, topic.as_deref())))
+}
+
+#[tauri::command]
 fn review_preview(state: State<AppState>, path: String) -> CmdResult<ReviewPreview> {
     with_vault(&state, |v| v.review_preview(&path, today()))
 }
@@ -345,7 +384,11 @@ pub fn run() {
             ai::ai_test,
             ai::ai_resume,
             ai::ai_estimate_cards,
+            ai::ai_estimate_questions,
             ai::ai_generate_cards,
+            ai::ai_generate_questions,
+            ai::ai_grade_written,
+            ai::ai_grade_photo,
             ai::ai_explain,
             open_vault,
             close_vault,
@@ -365,6 +408,13 @@ pub fn run() {
             search,
             list_cards,
             save_card,
+            list_questions,
+            save_question,
+            question_instance,
+            grade_answer,
+            log_attempt,
+            exam_questions,
+            weak_areas,
             review_card,
             review_preview,
             log_practice,

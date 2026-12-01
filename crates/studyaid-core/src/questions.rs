@@ -72,14 +72,21 @@ impl QuestionKind {
     }
 
     pub fn from_id(s: &str) -> Option<QuestionKind> {
-        Some(match s.trim().to_ascii_lowercase().replace([' ', '_'], "-").as_str() {
-            "multiple-choice" | "mc" | "choice" => QuestionKind::MultipleChoice,
-            "true-false" | "tf" | "true-or-false" => QuestionKind::TrueFalse,
-            "short-answer" | "short" | "written" => QuestionKind::ShortAnswer,
-            "fill-blank" | "fill-in-the-blank" | "cloze" => QuestionKind::FillBlank,
-            "template" | "templated" | "problem" => QuestionKind::Template,
-            _ => return None,
-        })
+        Some(
+            match s
+                .trim()
+                .to_ascii_lowercase()
+                .replace([' ', '_'], "-")
+                .as_str()
+            {
+                "multiple-choice" | "mc" | "choice" => QuestionKind::MultipleChoice,
+                "true-false" | "tf" | "true-or-false" => QuestionKind::TrueFalse,
+                "short-answer" | "short" | "written" => QuestionKind::ShortAnswer,
+                "fill-blank" | "fill-in-the-blank" | "cloze" => QuestionKind::FillBlank,
+                "template" | "templated" | "problem" => QuestionKind::Template,
+                _ => return None,
+            },
+        )
     }
 
     /// Whether the app can mark it without AI.
@@ -145,7 +152,13 @@ pub struct QuestionInput {
 
 pub const DEFAULT_DECIMALS: u32 = 2;
 
-const SECTIONS: &[&str] = &["choices", "answer", "explanation", "variables", "conditions"];
+const SECTIONS: &[&str] = &[
+    "choices",
+    "answer",
+    "explanation",
+    "variables",
+    "conditions",
+];
 
 fn bad(msg: impl Into<String>) -> Error {
     Error::InvalidName(msg.into())
@@ -217,7 +230,10 @@ fn parse_choices(text: &str) -> Vec<Choice> {
             continue;
         };
         let rest = rest.trim_start();
-        let (correct, text) = if let Some(r) = rest.strip_prefix("[x]").or_else(|| rest.strip_prefix("[X]")) {
+        let (correct, text) = if let Some(r) = rest
+            .strip_prefix("[x]")
+            .or_else(|| rest.strip_prefix("[X]"))
+        {
             (true, r)
         } else if let Some(r) = rest.strip_prefix("[ ]") {
             (false, r)
@@ -313,7 +329,11 @@ impl Question {
 
     /// A one-line label for lists.
     pub fn label(&self) -> String {
-        let first = self.prompt.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+        let first = self
+            .prompt
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("");
         let t: String = first.chars().take(120).collect();
         t.trim().to_string()
     }
@@ -334,7 +354,10 @@ impl Question {
         match self.kind {
             QuestionKind::MultipleChoice => {
                 let order = self.choice_order(&mut rng);
-                inst.choices = order.iter().map(|&i| self.choices[i].text.clone()).collect();
+                inst.choices = order
+                    .iter()
+                    .map(|&i| self.choices[i].text.clone())
+                    .collect();
                 inst.multiple = self.choices.iter().filter(|c| c.correct).count() > 1;
             }
             QuestionKind::TrueFalse => {
@@ -426,7 +449,9 @@ impl Question {
                     .collect();
                 picked.sort_unstable();
                 picked.dedup();
-                let right: Vec<usize> = (0..self.choices.len()).filter(|&i| self.choices[i].correct).collect();
+                let right: Vec<usize> = (0..self.choices.len())
+                    .filter(|&i| self.choices[i].correct)
+                    .collect();
                 Some(!picked.is_empty() && picked == right)
             }
             QuestionKind::TrueFalse => {
@@ -453,10 +478,12 @@ impl Question {
                 let t = self.template()?;
                 let vars = t.sample(&mut rng)?;
                 let want = t.answer.eval(&vars)?;
-                Some(match expr::read_answer(&strip_unit(&response.text, self.unit.as_deref())) {
-                    Ok(given) => numbers_match(given, want, self.decimals),
-                    Err(_) => false,
-                })
+                Some(
+                    match expr::read_answer(&strip_unit(&response.text, self.unit.as_deref())) {
+                        Ok(given) => numbers_match(given, want, self.decimals),
+                        Err(_) => false,
+                    },
+                )
             }
             QuestionKind::ShortAnswer => None,
         };
@@ -479,7 +506,13 @@ impl Question {
         }
         match self.kind {
             QuestionKind::MultipleChoice => {
-                if self.choices.iter().filter(|c| !c.text.trim().is_empty()).count() < 2 {
+                if self
+                    .choices
+                    .iter()
+                    .filter(|c| !c.text.trim().is_empty())
+                    .count()
+                    < 2
+                {
                     return Err("A multiple choice question needs at least two choices.".into());
                 }
                 if !self.choices.iter().any(|c| c.correct) {
@@ -559,7 +592,9 @@ pub fn blanks(prompt: &str) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     let mut rest = prompt;
     while let Some(start) = rest.find("{{") {
-        let Some(len) = rest[start + 2..].find("}}") else { break };
+        let Some(len) = rest[start + 2..].find("}}") else {
+            break;
+        };
         let inner = &rest[start + 2..start + 2 + len];
         let alts: Vec<String> = inner
             .split('|')
@@ -579,7 +614,9 @@ fn number_blanks(prompt: &str) -> (String, usize) {
     let mut n = 0;
     let mut rest = prompt;
     while let Some(start) = rest.find("{{") {
-        let Some(len) = rest[start + 2..].find("}}") else { break };
+        let Some(len) = rest[start + 2..].find("}}") else {
+            break;
+        };
         n += 1;
         out.push_str(&rest[..start]);
         out.push_str(&format!("**({n})** \\_\\_\\_\\_\\_"));
@@ -635,11 +672,16 @@ pub fn numbers_match(given: f64, want: f64, decimals: u32) -> bool {
 }
 
 /// Replaces `{{expression}}` with its value.
-fn fill_placeholders(text: &str, vars: &HashMap<String, f64>) -> std::result::Result<String, String> {
+fn fill_placeholders(
+    text: &str,
+    vars: &HashMap<String, f64>,
+) -> std::result::Result<String, String> {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
-        let Some(len) = rest[start + 2..].find("}}") else { break };
+        let Some(len) = rest[start + 2..].find("}}") else {
+            break;
+        };
         out.push_str(&rest[..start]);
         let inner = &rest[start + 2..start + 2 + len];
         let v = expr::eval(inner, vars).map_err(|e| format!("In {{{{{inner}}}}}: {e}"))?;
@@ -665,13 +707,18 @@ struct Template {
 }
 
 fn decimals_in(s: &str) -> u32 {
-    s.trim().split_once('.').map(|(_, f)| f.len() as u32).unwrap_or(0)
+    s.trim()
+        .split_once('.')
+        .map(|(_, f)| f.len() as u32)
+        .unwrap_or(0)
 }
 
 fn parse_var(line: &str) -> std::result::Result<(String, VarSpec), String> {
     let valid_name = |n: &str| {
         !n.is_empty()
-            && n.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && n.chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
             && n.chars().all(|c| c.is_alphanumeric() || c == '_')
     };
     // `v = d / t` is worked out from the others.
@@ -686,7 +733,9 @@ fn parse_var(line: &str) -> std::result::Result<(String, VarSpec), String> {
         return Ok((name.to_string(), VarSpec::Formula(f)));
     }
     let Some(c) = colon else {
-        return Err(format!("Write \"{line}\" as name: 1 to 10, or name = formula"));
+        return Err(format!(
+            "Write \"{line}\" as name: 1 to 10, or name = formula"
+        ));
     };
     let name = line[..c].trim();
     if !valid_name(name) {
@@ -737,7 +786,11 @@ fn parse_var(line: &str) -> std::result::Result<(String, VarSpec), String> {
 }
 
 impl Template {
-    fn parse(vars: &[String], conditions: &[String], answer: &str) -> std::result::Result<Template, String> {
+    fn parse(
+        vars: &[String],
+        conditions: &[String],
+        answer: &str,
+    ) -> std::result::Result<Template, String> {
         let vars = vars
             .iter()
             .filter(|l| !l.trim().is_empty())
@@ -759,7 +812,8 @@ impl Template {
 
     /// Picks values that meet every condition and give a usable answer.
     fn sample(&self, rng: &mut Rng) -> std::result::Result<HashMap<String, f64>, String> {
-        let mut last_err = String::from("No values met the conditions. Widen the ranges or relax a condition.");
+        let mut last_err =
+            String::from("No values met the conditions. Widen the ranges or relax a condition.");
         for _ in 0..500 {
             let mut vals = HashMap::new();
             let mut ok = true;
@@ -962,7 +1016,9 @@ impl Vault {
                 continue;
             }
             let Some(rel) = self.rel(p) else { continue };
-            let Ok(text) = fs::read_to_string(p) else { continue };
+            let Ok(text) = fs::read_to_string(p) else {
+                continue;
+            };
             if let Ok(q) = Question::from_markdown(&rel, &text) {
                 out.push(q);
             }
@@ -1017,7 +1073,10 @@ impl Vault {
             _ => doc.remove("source"),
         }
         if input.kind == QuestionKind::Template {
-            doc.set("decimals", input.decimals.unwrap_or(DEFAULT_DECIMALS).min(10) as u64);
+            doc.set(
+                "decimals",
+                input.decimals.unwrap_or(DEFAULT_DECIMALS).min(10) as u64,
+            );
             match input.unit.as_deref().map(str::trim) {
                 Some(u) if !u.is_empty() => doc.set("unit", u.to_string()),
                 _ => doc.remove("unit"),
@@ -1057,13 +1116,22 @@ impl Vault {
         if let Some(dir) = log.parent() {
             fs::create_dir_all(dir).at(dir)?;
         }
-        let mut f = fs::OpenOptions::new().create(true).append(true).open(&log).at(&log)?;
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .at(&log)?;
         writeln!(f, "{line}").at(&log)
     }
 
     /// Picks questions for an exam: shuffled, and spread evenly over the
     /// chosen topics (each topic includes its subtopics).
-    pub fn exam_questions(&self, topics: &[String], count: usize, seed: u64) -> Result<Vec<Question>> {
+    pub fn exam_questions(
+        &self,
+        topics: &[String],
+        count: usize,
+        seed: u64,
+    ) -> Result<Vec<Question>> {
         let mut rng = Rng::new(seed);
         let mut seen = std::collections::HashSet::new();
         let mut pools: Vec<Vec<Question>> = Vec::new();
@@ -1130,11 +1198,24 @@ mod tests {
     #[test]
     fn multiple_choice_round_trip_and_grading() {
         let (_d, v, today) = setup();
-        let mut i = input("Physics", QuestionKind::MultipleChoice, "Which is a vector?");
+        let mut i = input(
+            "Physics",
+            QuestionKind::MultipleChoice,
+            "Which is a vector?",
+        );
         i.choices = vec![
-            Choice { text: "Speed".into(), correct: false },
-            Choice { text: "Velocity".into(), correct: true },
-            Choice { text: "Mass".into(), correct: false },
+            Choice {
+                text: "Speed".into(),
+                correct: false,
+            },
+            Choice {
+                text: "Velocity".into(),
+                correct: true,
+            },
+            Choice {
+                text: "Mass".into(),
+                correct: false,
+            },
         ];
         i.explanation = "Velocity has a direction.".into();
         let q = v.save_question(&i, today).unwrap();
@@ -1150,32 +1231,58 @@ mod tests {
             let inst = q.instance(seed).unwrap();
             let right = inst.choices.iter().position(|c| c == "Velocity").unwrap();
             let wrong = (right + 1) % 3;
-            let r = |c: usize| Response { choices: vec![c], ..Default::default() };
+            let r = |c: usize| Response {
+                choices: vec![c],
+                ..Default::default()
+            };
             assert_eq!(q.grade(seed, &r(right)).unwrap().correct, Some(true));
             assert_eq!(q.grade(seed, &r(wrong)).unwrap().correct, Some(false));
-            assert_eq!(q.grade(seed, &Response::default()).unwrap().correct, Some(false));
+            assert_eq!(
+                q.grade(seed, &Response::default()).unwrap().correct,
+                Some(false)
+            );
         }
         assert_eq!(q.expected(0).unwrap(), "Velocity");
         // Different seeds give different orders at least sometimes.
-        let orders: std::collections::HashSet<_> = (0..10).map(|s| q.instance(s).unwrap().choices).collect();
+        let orders: std::collections::HashSet<_> =
+            (0..10).map(|s| q.instance(s).unwrap().choices).collect();
         assert!(orders.len() > 1);
     }
 
     #[test]
     fn select_all_that_apply() {
         let (_d, v, today) = setup();
-        let mut i = input("Physics", QuestionKind::MultipleChoice, "Which are scalars?");
+        let mut i = input(
+            "Physics",
+            QuestionKind::MultipleChoice,
+            "Which are scalars?",
+        );
         i.choices = vec![
-            Choice { text: "Speed".into(), correct: true },
-            Choice { text: "Velocity".into(), correct: false },
-            Choice { text: "Mass".into(), correct: true },
+            Choice {
+                text: "Speed".into(),
+                correct: true,
+            },
+            Choice {
+                text: "Velocity".into(),
+                correct: false,
+            },
+            Choice {
+                text: "Mass".into(),
+                correct: true,
+            },
         ];
         let q = v.save_question(&i, today).unwrap();
         let inst = q.instance(3).unwrap();
         assert!(inst.multiple);
         let pos = |t: &str| inst.choices.iter().position(|c| c == t).unwrap();
-        let both = Response { choices: vec![pos("Mass"), pos("Speed")], ..Default::default() };
-        let one = Response { choices: vec![pos("Mass")], ..Default::default() };
+        let both = Response {
+            choices: vec![pos("Mass"), pos("Speed")],
+            ..Default::default()
+        };
+        let one = Response {
+            choices: vec![pos("Mass")],
+            ..Default::default()
+        };
         assert_eq!(q.grade(3, &both).unwrap().correct, Some(true));
         assert_eq!(q.grade(3, &one).unwrap().correct, Some(false));
     }
@@ -1183,28 +1290,58 @@ mod tests {
     #[test]
     fn true_false_fill_blank_and_short_answer() {
         let (_d, v, today) = setup();
-        let mut tf = input("Physics", QuestionKind::TrueFalse, "Light travels faster than sound.");
+        let mut tf = input(
+            "Physics",
+            QuestionKind::TrueFalse,
+            "Light travels faster than sound.",
+        );
         tf.answer = "true".into();
         let tf = v.save_question(&tf, today).unwrap();
         assert!(v.read_text(&tf.path).unwrap().contains("## Answer\nTrue"));
-        let pick = |c: usize| Response { choices: vec![c], ..Default::default() };
+        let pick = |c: usize| Response {
+            choices: vec![c],
+            ..Default::default()
+        };
         assert_eq!(tf.grade(0, &pick(0)).unwrap().correct, Some(true));
         assert_eq!(tf.grade(0, &pick(1)).unwrap().correct, Some(false));
 
-        let fb = input("Physics", QuestionKind::FillBlank, "Force equals {{mass}} times {{acceleration|accel}}.");
+        let fb = input(
+            "Physics",
+            QuestionKind::FillBlank,
+            "Force equals {{mass}} times {{acceleration|accel}}.",
+        );
         let fb = v.save_question(&fb, today).unwrap();
         let inst = fb.instance(0).unwrap();
         assert_eq!(inst.blanks, 2);
         assert!(inst.prompt.contains("**(1)**") && !inst.prompt.contains("{{"));
-        let fill = |a: &str, b: &str| Response { blanks: vec![a.into(), b.into()], ..Default::default() };
-        assert_eq!(fb.grade(0, &fill(" The Mass ", "accel.")).unwrap().correct, Some(true));
-        assert_eq!(fb.grade(0, &fill("weight", "acceleration")).unwrap().correct, Some(false));
+        let fill = |a: &str, b: &str| Response {
+            blanks: vec![a.into(), b.into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            fb.grade(0, &fill(" The Mass ", "accel.")).unwrap().correct,
+            Some(true)
+        );
+        assert_eq!(
+            fb.grade(0, &fill("weight", "acceleration"))
+                .unwrap()
+                .correct,
+            Some(false)
+        );
         assert_eq!(fb.expected(0).unwrap(), "mass; acceleration");
 
         let mut sa = input("Physics", QuestionKind::ShortAnswer, "Explain inertia.");
         sa.answer = "An object's resistance to changes in motion.".into();
         let sa = v.save_question(&sa, today).unwrap();
-        let g = sa.grade(0, &Response { text: "it resists".into(), ..Default::default() }).unwrap();
+        let g = sa
+            .grade(
+                0,
+                &Response {
+                    text: "it resists".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         assert_eq!(g.correct, None);
         assert_eq!(g.expected, "An object's resistance to changes in motion.");
     }
@@ -1217,14 +1354,20 @@ mod tests {
             QuestionKind::Template,
             "A car travels {{d}} km in {{t}} hours. What is its average speed? (Twice that is {{2*d/t}}.)",
         );
-        i.variables = vec!["d: 50 to 300 step 10".into(), "t: one of 2, 4, 5".into(), "v = d / t".into()];
+        i.variables = vec![
+            "d: 50 to 300 step 10".into(),
+            "t: one of 2, 4, 5".into(),
+            "v = d / t".into(),
+        ];
         i.conditions = vec!["v < 100".into()];
         i.answer = "v".into();
         i.unit = Some("km/h".into());
         i.explanation = "Speed is {{d}} / {{t}} = {{v}} km/h.".into();
         let q = v.save_question(&i, today).unwrap();
         let text = v.read_text(&q.path).unwrap();
-        assert!(text.contains("## Variables\n- d: 50 to 300 step 10\n- t: one of 2, 4, 5\n- v = d / t"));
+        assert!(
+            text.contains("## Variables\n- d: 50 to 300 step 10\n- t: one of 2, 4, 5\n- v = d / t")
+        );
         assert!(text.contains("## Conditions\n- v < 100"));
         assert!(text.contains("unit: km/h"));
 
@@ -1241,9 +1384,22 @@ mod tests {
                 .collect();
             let (d, t) = (nums[0], nums[1]);
             assert!(d / t < 100.0, "condition holds");
-            assert_eq!(inst.explanation, format!("Speed is {} / {} = {} km/h.", d, t, format_number(d / t, 6)));
+            assert_eq!(
+                inst.explanation,
+                format!("Speed is {} / {} = {} km/h.", d, t, format_number(d / t, 6))
+            );
             let right = format_number(d / t, 2);
-            let ok = |s: &str| q.grade(seed, &Response { text: s.into(), ..Default::default() }).unwrap().correct;
+            let ok = |s: &str| {
+                q.grade(
+                    seed,
+                    &Response {
+                        text: s.into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap()
+                .correct
+            };
             assert_eq!(ok(&right), Some(true), "{right}");
             assert_eq!(ok(&format!("{right} km/h")), Some(true));
             assert_eq!(ok(&format!("{d}/{t}")), Some(true));
@@ -1267,11 +1423,28 @@ mod tests {
         assert_eq!(q.decimals, 1);
         for seed in 0..20 {
             let inst = q.instance(seed).unwrap();
-            let r: f64 = inst.prompt.split("radius ").nth(1).unwrap().trim_end_matches('?').parse().unwrap();
+            let r: f64 = inst
+                .prompt
+                .split("radius ")
+                .nth(1)
+                .unwrap()
+                .trim_end_matches('?')
+                .parse()
+                .unwrap();
             assert!((0.5..=2.5).contains(&r));
             assert_eq!((r * 10.0).round() / 10.0, r, "steps of 0.1");
             let a = std::f64::consts::PI * r * r;
-            let g = |s: String| q.grade(seed, &Response { text: s, ..Default::default() }).unwrap().correct;
+            let g = |s: String| {
+                q.grade(
+                    seed,
+                    &Response {
+                        text: s,
+                        ..Default::default()
+                    },
+                )
+                .unwrap()
+                .correct
+            };
             assert_eq!(g(format!("{:.1}", a)), Some(true));
             assert_eq!(g(format!("{:.1}", a + 0.2)), Some(false));
         }
@@ -1305,14 +1478,35 @@ mod tests {
     fn other_validation() {
         let (_d, v, today) = setup();
         let mut mc = input("Physics", QuestionKind::MultipleChoice, "Pick one");
-        mc.choices = vec![Choice { text: "A".into(), correct: false }, Choice { text: "B".into(), correct: false }];
-        assert!(v.save_question(&mc, today).unwrap_err().to_string().contains("Tick the right choice"));
+        mc.choices = vec![
+            Choice {
+                text: "A".into(),
+                correct: false,
+            },
+            Choice {
+                text: "B".into(),
+                correct: false,
+            },
+        ];
+        assert!(v
+            .save_question(&mc, today)
+            .unwrap_err()
+            .to_string()
+            .contains("Tick the right choice"));
         let fb = input("Physics", QuestionKind::FillBlank, "No blanks here");
-        assert!(v.save_question(&fb, today).unwrap_err().to_string().contains("double braces"));
+        assert!(v
+            .save_question(&fb, today)
+            .unwrap_err()
+            .to_string()
+            .contains("double braces"));
         let tf = input("Physics", QuestionKind::TrueFalse, "Maybe?");
         assert!(v.save_question(&tf, today).is_err());
-        assert!(v.save_question(&input("Physics", QuestionKind::ShortAnswer, "  "), today).is_err());
-        assert!(v.save_question(&input("Nowhere", QuestionKind::ShortAnswer, "Q"), today).is_err());
+        assert!(v
+            .save_question(&input("Physics", QuestionKind::ShortAnswer, "  "), today)
+            .is_err());
+        assert!(v
+            .save_question(&input("Nowhere", QuestionKind::ShortAnswer, "Q"), today)
+            .is_err());
         // Nothing was written for the refused ones.
         assert!(v.list_questions("Physics", true).unwrap().is_empty());
     }
@@ -1323,7 +1517,10 @@ mod tests {
         let mut i = input("Physics", QuestionKind::ShortAnswer, "What is work?");
         i.answer = "Force times distance.".into();
         let q = v.save_question(&i, today).unwrap();
-        let text = v.read_text(&q.path).unwrap().replace("type: question", "type: question\ndifficulty: hard");
+        let text = v
+            .read_text(&q.path)
+            .unwrap()
+            .replace("type: question", "type: question\ndifficulty: hard");
         v.write_note(&q.path, &text).unwrap();
         i.path = Some(q.path.clone());
         i.answer = "Force times displacement.".into();
@@ -1346,11 +1543,14 @@ mod tests {
         .unwrap();
         assert_eq!(q.kind, QuestionKind::ShortAnswer);
         assert!(q.answer.starts_with("The cell's energy currency."));
-        let q = Question::from_markdown("Bio/Questions/b.md", "Cells divide by {{mitosis}}.").unwrap();
+        let q =
+            Question::from_markdown("Bio/Questions/b.md", "Cells divide by {{mitosis}}.").unwrap();
         assert_eq!(q.kind, QuestionKind::FillBlank);
-        let q = Question::from_markdown("Bio/Questions/c.md", "Water is wet.\n\n## Answer\nTrue").unwrap();
+        let q = Question::from_markdown("Bio/Questions/c.md", "Water is wet.\n\n## Answer\nTrue")
+            .unwrap();
         assert_eq!(q.kind, QuestionKind::TrueFalse);
-        let q = Question::from_markdown("Bio/Questions/d.md", "Pick\n\n## Choices\n* [x] A\n* B\n").unwrap();
+        let q = Question::from_markdown("Bio/Questions/d.md", "Pick\n\n## Choices\n* [x] A\n* B\n")
+            .unwrap();
         assert_eq!(q.kind, QuestionKind::MultipleChoice);
         assert_eq!(q.choices.len(), 2);
         assert!(q.choices[0].correct && !q.choices[1].correct);
@@ -1362,13 +1562,20 @@ mod tests {
         let (_d, v, today) = setup();
         v.create_topic("", "Chemistry").unwrap();
         for n in 0..6 {
-            let mut a = input("Physics/Motion", QuestionKind::ShortAnswer, &format!("Physics {n}"));
+            let mut a = input(
+                "Physics/Motion",
+                QuestionKind::ShortAnswer,
+                &format!("Physics {n}"),
+            );
             a.answer = "x".into();
             v.save_question(&a, today).unwrap();
         }
         for n in 0..2 {
-            v.save_question(&input("Chemistry", QuestionKind::ShortAnswer, &format!("Chem {n}")), today)
-                .unwrap();
+            v.save_question(
+                &input("Chemistry", QuestionKind::ShortAnswer, &format!("Chem {n}")),
+                today,
+            )
+            .unwrap();
         }
         let picked = v
             .exam_questions(&["Physics".into(), "Chemistry".into()], 4, 42)
@@ -1377,12 +1584,26 @@ mod tests {
         assert_eq!(picked.iter().filter(|q| q.topic == "Chemistry").count(), 2);
         // Asking for more than exist gives everything once.
         let all = v
-            .exam_questions(&["Physics".into(), "Physics/Motion".into(), "Chemistry".into()], 50, 1)
+            .exam_questions(
+                &[
+                    "Physics".into(),
+                    "Physics/Motion".into(),
+                    "Chemistry".into(),
+                ],
+                50,
+                1,
+            )
             .unwrap();
         assert_eq!(all.len(), 8);
 
         v.log_attempt(
-            &Attempt { path: picked[0].path.clone(), correct: false, score: None, mode: "exam".into(), exam: Some("e1".into()) },
+            &Attempt {
+                path: picked[0].path.clone(),
+                correct: false,
+                score: None,
+                mode: "exam".into(),
+                exam: Some("e1".into()),
+            },
             today,
         )
         .unwrap();

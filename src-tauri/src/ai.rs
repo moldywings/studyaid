@@ -14,9 +14,12 @@ use studyaid_core::ai::pricing::{
 };
 use studyaid_core::ai::provider::{
     build_chat, build_list_models, describe_error, is_retryable, parse_chat, parse_models,
-    ChatRequest, ChatResponse, Finish, HttpRequest, ModelInfo, ProviderKind,
+    ChatRequest, ChatResponse, Finish, HttpRequest, Image, ModelInfo, ProviderKind,
 };
-use studyaid_core::ai::tasks::{self, ExplainStyle, GeneratedCard, Tier};
+use studyaid_core::ai::tasks::{
+    self, ExplainStyle, GeneratedCard, GeneratedQuestion, PhotoGrade, Tier, WrittenAnswer,
+};
+use studyaid_core::questions::{Grade, QuestionKind};
 use tauri::{AppHandle, Manager, State};
 
 use crate::secrets::{self, KeyStorage};
@@ -464,18 +467,41 @@ pub fn ai_estimate_cards(
     topic: String,
     count: u32,
 ) -> CmdResult<Estimate> {
-    let ai = Settings::load(&app).ai;
-    let req = tasks::cards_request(&material, &topic, count);
-    tasks::check_size(&req)?;
-    let r = route(&ai, Tier::Fast)?;
+    estimate(
+        &app,
+        &tasks::cards_request(&material, &topic, count),
+        Tier::Fast,
+    )
+}
+
+#[tauri::command]
+pub fn ai_estimate_questions(
+    app: AppHandle,
+    material: String,
+    topic: String,
+    count: u32,
+    kinds: Vec<QuestionKind>,
+) -> CmdResult<Estimate> {
+    estimate(
+        &app,
+        &tasks::questions_request(&material, &topic, count, &kinds),
+        Tier::Fast,
+    )
+}
+
+/// The most a request could cost, and what's left to spend.
+fn estimate(app: &AppHandle, req: &ChatRequest, tier: Tier) -> CmdResult<Estimate> {
+    let ai = Settings::load(app).ai;
+    tasks::check_size(req)?;
+    let r = route(&ai, tier)?;
     let price = r
         .price
         .ok_or(format!("Enter the price of {} in Settings first.", r.model))?;
     let max = price.cost(
-        tasks::input_estimate(&req),
+        tasks::input_estimate(req),
         r.kind.output_allowance(req.max_tokens),
     );
-    let spent = ledger(&app)?.spent(today());
+    let spent = ledger(app)?.spent(today());
     let l = limits(&ai);
     let mut remaining = l.monthly_cap.saturating_sub(spent.month);
     if let Some(d) = l.daily_limit {
@@ -540,6 +566,122 @@ pub async fn ai_explain(
     .await?;
     Ok(ExplainResult {
         text,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionsResult {
+    questions: Vec<GeneratedQuestion>,
+    cost_usd: f64,
+}
+
+#[tauri::command]
+pub async fn ai_generate_questions(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    material: String,
+    topic: String,
+    count: u32,
+    kinds: Vec<QuestionKind>,
+) -> CmdResult<QuestionsResult> {
+    let req = tasks::questions_request(&material, &topic, count, &kinds);
+    let (questions, cost) = run(&app, &state, "questions", Tier::Fast, req, None, |r| {
+        tasks::parse_questions(&r.text, count)
+    })
+    .await?;
+    Ok(QuestionsResult {
+        questions,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+/// Written answers per grading request; more are sent in several requests.
+const GRADE_BATCH: usize = 10;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GradesResult {
+    grades: Vec<Grade>,
+    cost_usd: f64,
+}
+
+/// Grades written answers with the stronger model, a batch at a time.
+#[tauri::command]
+pub async fn ai_grade_written(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    answers: Vec<WrittenAnswer>,
+) -> CmdResult<GradesResult> {
+    let mut grades = Vec::with_capacity(answers.len());
+    let mut total = 0;
+    for chunk in answers.chunks(GRADE_BATCH) {
+        let req = tasks::grade_request(chunk);
+        let n = chunk.len();
+        let (g, cost) = run(&app, &state, "grade", Tier::Smart, req, None, |r| {
+            tasks::parse_grades(&r.text, n)
+        })
+        .await?;
+        grades.extend(g);
+        total += cost;
+    }
+    Ok(GradesResult {
+        grades,
+        cost_usd: micros_to_dollars(total),
+    })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoInput {
+    media_type: String,
+    /// Base64, without a `data:` prefix.
+    data: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoResult {
+    #[serde(flatten)]
+    grade: PhotoGrade,
+    cost_usd: f64,
+}
+
+/// Grades handwritten working from photos with the stronger model.
+#[tauri::command]
+pub async fn ai_grade_photo(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    question: String,
+    expected: String,
+    photos: Vec<PhotoInput>,
+) -> CmdResult<PhotoResult> {
+    if photos.is_empty() {
+        return Err("Add a photo of your working first.".into());
+    }
+    let images = photos
+        .into_iter()
+        .map(|p| {
+            let ok = ["image/jpeg", "image/png", "image/webp", "image/gif"]
+                .contains(&p.media_type.as_str());
+            if ok {
+                Ok(Image {
+                    media_type: p.media_type,
+                    data: p.data,
+                })
+            } else {
+                Err("Use a JPEG, PNG or WebP photo.".to_string())
+            }
+        })
+        .collect::<CmdResult<Vec<_>>>()?;
+    let req = tasks::photo_grade_request(&question, &expected, images);
+    let (grade, cost) = run(&app, &state, "photo-grade", Tier::Smart, req, None, |r| {
+        tasks::parse_photo_grade(&r.text)
+    })
+    .await?;
+    Ok(PhotoResult {
+        grade,
         cost_usd: micros_to_dollars(cost),
     })
 }

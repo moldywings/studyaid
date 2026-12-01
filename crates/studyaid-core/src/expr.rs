@@ -29,7 +29,8 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
             i += 1;
             continue;
         }
-        if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
+        if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
+        {
             let start = i;
             while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
                 i += 1;
@@ -49,7 +50,9 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                 }
             }
             let text: String = chars[start..i].iter().collect();
-            let n: f64 = text.parse().map_err(|_| format!("\"{text}\" isn't a number"))?;
+            let n: f64 = text
+                .parse()
+                .map_err(|_| format!("\"{text}\" isn't a number"))?;
             out.push(Tok::Num(n));
             continue;
         }
@@ -406,7 +409,10 @@ impl Expr {
                 }
             }
             Expr::Call(name, args) => {
-                let vals = args.iter().map(|a| a.eval(vars)).collect::<Result<Vec<_>, _>>()?;
+                let vals = args
+                    .iter()
+                    .map(|a| a.eval(vars))
+                    .collect::<Result<Vec<_>, _>>()?;
                 call(name, &vals)?
             }
         })
@@ -534,7 +540,9 @@ mod tests {
     fn errors_are_readable() {
         let none = HashMap::new();
         assert!(eval("2 +", &none).unwrap_err().contains("ends too early"));
-        assert!(eval("foo(2)", &none).unwrap_err().contains("unknown function"));
+        assert!(eval("foo(2)", &none)
+            .unwrap_err()
+            .contains("unknown function"));
         assert!(eval("x + 1", &none).unwrap_err().contains("unknown name"));
         assert!(eval("(1 + 2", &none).unwrap_err().contains("missing"));
         assert!(eval("2 $ 3", &none).is_err());

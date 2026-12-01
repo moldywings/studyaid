@@ -577,24 +577,40 @@ mod tests {
     #[test]
     fn images_go_with_the_text_for_every_provider() {
         let mut r = req(false);
-        r.images = vec![Image { media_type: "image/jpeg".into(), data: "QUJD".into() }];
-        let a = build_chat(ProviderKind::Anthropic, "", "k", "claude-sonnet-5-5", &r).body.unwrap();
+        r.images = vec![Image {
+            media_type: "image/jpeg".into(),
+            data: "QUJD".into(),
+        }];
+        let a = build_chat(ProviderKind::Anthropic, "", "k", "claude-sonnet-5-5", &r)
+            .body
+            .unwrap();
         let content = &a["messages"][0]["content"];
         assert_eq!(content[0]["source"]["data"], "QUJD");
         assert_eq!(content[0]["source"]["media_type"], "image/jpeg");
         assert_eq!(content[1]["text"], "hello");
-        for kind in [ProviderKind::OpenAi, ProviderKind::OpenRouter, ProviderKind::Ollama] {
+        for kind in [
+            ProviderKind::OpenAi,
+            ProviderKind::OpenRouter,
+            ProviderKind::Ollama,
+        ] {
             let o = build_chat(kind, "", "k", "m", &r).body.unwrap();
             let content = &o["messages"][1]["content"];
             assert_eq!(content[0]["text"], "hello");
-            assert_eq!(content[1]["image_url"]["url"], "data:image/jpeg;base64,QUJD");
+            assert_eq!(
+                content[1]["image_url"]["url"],
+                "data:image/jpeg;base64,QUJD"
+            );
         }
-        let g = build_chat(ProviderKind::Gemini, "", "k", "gemini-x", &r).body.unwrap();
+        let g = build_chat(ProviderKind::Gemini, "", "k", "gemini-x", &r)
+            .body
+            .unwrap();
         let parts = &g["contents"][0]["parts"];
         assert_eq!(parts[0]["inlineData"]["data"], "QUJD");
         assert_eq!(parts[1]["text"], "hello");
         // Without images the content stays a plain string.
-        let plain = build_chat(ProviderKind::OpenAi, "", "k", "m", &req(false)).body.unwrap();
+        let plain = build_chat(ProviderKind::OpenAi, "", "k", "m", &req(false))
+            .body
+            .unwrap();
         assert_eq!(plain["messages"][1]["content"], "hello");
     }
 

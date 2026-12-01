@@ -173,6 +173,8 @@ function children(dir: string): TreeNode[] {
 const order = new Map<string, string[]>();
 const trashed = new Map<string, { path: string; dirs: string[]; files: Map<string, string | Uint8Array> }>();
 let trashCount = 1;
+/** PDF text saved for search, by path. */
+const pdfText = new Map<string, string[]>();
 
 /** Moves a folder (and everything in it) or a file, keeping saved orders in step. */
 function moveTree(from: string, to: string) {
@@ -450,6 +452,28 @@ const commands: Record<string, (a: any) => unknown> = {
     trashed.set(t, { path, ...stash });
     return t;
   },
+  add_file: ({ topic, name, bytes }: { topic: string; name: string; bytes: Uint8Array }) => {
+    if (!topic || !dirs.has(topic)) fail(`${topic} was not found`);
+    let path = join(topic, name);
+    const dot = name.lastIndexOf(".");
+    for (let n = 2; files.has(path); n++) path = join(topic, `${name.slice(0, dot)} (${n})${name.slice(dot)}`);
+    put(path, bytes);
+    return path;
+  },
+  replace_file: ({ path, bytes }: { path: string; bytes: Uint8Array }) => {
+    const old = files.get(path);
+    if (old === undefined) fail(`${path} was not found`);
+    const t = `.studyaid/trash/${trashCount++}/${path}`;
+    trashed.set(t, { path, dirs: [], files: new Map([[path, old!]]) });
+    files.set(path, bytes);
+    pdfText.delete(path);
+    return t;
+  },
+  unread_pdfs: () => [...files.keys()].filter((f) => f.endsWith(".pdf") && !pdfText.has(f)),
+  save_pdf_text: ({ path, pages }: { path: string; pages: string[] }) => {
+    if (!files.has(path)) fail(`${path} was not found`);
+    pdfText.set(path, pages);
+  },
   restore_trashed: ({ trashed: t, to }: { trashed: string; to: string }) => {
     const item = trashed.get(t);
     if (!item) fail(`${t} was not found`);
@@ -486,9 +510,11 @@ const commands: Record<string, (a: any) => unknown> = {
     if (!terms.length) return [];
     const hits: Hit[] = [];
     for (const [path, content] of files) {
-      const text = typeof content === "string" ? content.replace(/^---\n[\s\S]*?\n---\n/, "") : "";
+      const pages = pdfText.get(path);
+      const text = typeof content === "string" ? content.replace(/^---\n[\s\S]*?\n---\n/, "") : (pages ?? []).join("\n\n");
       const hay = `${path}\n${text}`.toLowerCase();
       if (!terms.every((t) => hay.includes(t))) continue;
+      const pageAt = pages?.findIndex((p) => terms.some((t) => p.toLowerCase().includes(t)));
       const isCard = base(parent(path)) === "Cards";
       const at = text.toLowerCase().indexOf(terms[0]);
       hits.push({
@@ -497,6 +523,7 @@ const commands: Record<string, (a: any) => unknown> = {
         kind: isCard ? "card" : path.endsWith(".md") ? "note" : "file",
         snippet: at < 0 ? "" : text.replace(/\n---\n/, "  ·  ").slice(Math.max(0, at - 50), at + 70).replace(/\s+/g, " "),
         score: terms.reduce((n, t) => n + hay.split(t).length - 1, 0),
+        ...(pageAt !== undefined && pageAt >= 0 ? { page: pageAt + 1 } : {}),
       });
     }
     return hits.sort((a, b) => b.score - a.score);

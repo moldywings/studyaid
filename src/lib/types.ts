@@ -51,6 +51,8 @@ export interface Hit {
   kind: "note" | "card" | "file";
   snippet: string;
   score: number;
+  /** For a PDF, the page with the match. */
+  page?: number;
 }
 
 export interface Settings {

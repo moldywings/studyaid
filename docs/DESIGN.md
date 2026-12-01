@@ -202,6 +202,28 @@ their siblings), orders and note text are restored, and trashed items come back 
 follow moved items. Steps that only open something run straight away. A chat whose messages could cost more than
 $0.10 each asks once.
 
+### Searchable PDFs (OCR)
+
+Photos and scanned pages are read on the computer with Tesseract (tesseract.js, WebAssembly, in the app window). The
+engine and the English model ship with the app (copied to `public/tesseract/` by `vite.config.ts`), so it works
+offline and costs nothing. `src/lib/searchable.ts`:
+
+- **Photos to a PDF** (topic page, or a topic's or photo's menu in the sidebar): each photo, scaled to at most 2,400
+  pixels, is read and becomes a page (pdf-lib): the photo as JPEG, with every word laid over it as invisible text
+  sized to its box along the line's baseline. Saved with `add_file` (never overwriting); the photos are kept unless
+  you choose to trash them.
+- **Scanned PDFs**: the reader counts pages with almost no text and offers "Read the text"; so does a PDF's menu.
+  Those pages are rendered, read, and get the same invisible text, placed with PDF.js's page coordinates (so
+  rotated and cropped pages line up). The rest of the PDF is untouched. `replace_file` keeps the original in the
+  trash; page links and card sources keep working since the file keeps its name.
+
+Text that can't be written in the PDF's built-in font (outside Latin-1) becomes `?` in the hidden layer.
+
+**PDF text in search.** The app reads each PDF's text with PDF.js in the background (after the library loads) and
+saves it in `.studyaid/pdf-text/<size>-<modified>.json`. Naming by size and time rather than path means moves and
+renames keep it, and a changed PDF is read again; text for PDFs that are gone is cleared out. Search looks through
+it and opens a PDF at the page that matched.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
@@ -225,7 +247,7 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    templated problems with locally generated values, AI-written questions, quiz mode, exam mode (pick topics and
    count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
    past exams, kept apart from generated ones), the weak-areas view, and dragging topics to reorder or move them.
-4. **Assistant, import and annotation** (in progress): the assistant chat panel (done), photos to searchable PDFs (local OCR), PowerPoint and Word import, PDF highlights and
+4. **Assistant, import and annotation** (in progress): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import, PDF highlights and
    notes, AI annotation, web pages and YouTube transcripts.
 5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains,
    a view of a topic with its prerequisites (major topics only), and "Review prerequisites", one exam combining the

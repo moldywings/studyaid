@@ -54,7 +54,7 @@ export default function SearchModal({ onClose, actions }: { onClose: () => void;
         })
         .catch(() => {});
     } else {
-      actions.open(hit.path, { newTab });
+      actions.open(hit.path, { newTab, page: hit.page });
     }
   };
 
@@ -92,7 +92,10 @@ export default function SearchModal({ onClose, actions }: { onClose: () => void;
               >
                 <div className="search-hit-head">
                   <span className="pill">{KIND_LABEL[h.kind]}</span>
-                  <span className="search-hit-title">{h.title}</span>
+                  <span className="search-hit-title">
+                    {h.title}
+                    {h.page ? <span className="muted"> · page {h.page}</span> : null}
+                  </span>
                   <span className="muted small search-hit-path">{h.kind === "card" ? topicOfCard(h.path) : parentOf(h.path)}</span>
                 </div>
                 {h.snippet && <div className="muted small search-snippet">{h.snippet}</div>}

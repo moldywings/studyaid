@@ -7,6 +7,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import "../pdf-text-layer.css";
 import { api } from "../lib/api";
 import { openPdf, pdfjs } from "../lib/pdf";
+import { MIN_PAGE_TEXT } from "../lib/searchable";
 import { baseName, parentOf } from "../lib/paths";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
@@ -30,6 +31,10 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
   const [page, setPage] = useState(initialPage ?? 1);
   const [selection, setSelection] = useState<Selection | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  /** Scanned pages (no text to select or search), once counted. */
+  const [scanned, setScanned] = useState(0);
+  const [scanHidden, setScanHidden] = useState(false);
+  const [reload, setReload] = useState(0);
   const scale = zoom === "fit" ? fitScale : zoom;
 
   useEffect(() => {
@@ -45,6 +50,15 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
         const first = await loaded.getPage(1);
         setBaseWidth(first.getViewport({ scale: 1 }).width);
         setDoc(loaded);
+        // Count the scanned pages, to offer reading them.
+        let n = 0;
+        for (let i = 1; i <= loaded.numPages && !cancelled; i++) {
+          const pg = await loaded.getPage(i);
+          const content = await pg.getTextContent();
+          const chars = content.items.map((it) => ("str" in it ? it.str : "")).join("").replace(/\s/g, "").length;
+          if (chars < MIN_PAGE_TEXT) n++;
+        }
+        if (!cancelled) setScanned(n);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       }
@@ -53,7 +67,7 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
       cancelled = true;
       void task?.destroy();
     };
-  }, [path]);
+  }, [path, reload]);
 
   // Fit to width, and keep fitting when the window is resized.
   useEffect(() => {
@@ -227,6 +241,29 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
           </button>
         </div>
       </div>
+      {scanned > 0 && !scanHidden && (
+        <div className="pdf-scan-banner">
+          <span>
+            {scanned === doc?.numPages ? "This PDF is scanned" : `${scanned} page${scanned === 1 ? " is" : "s are"} scanned`}, so the text can't be
+            selected or searched.
+          </span>
+          <button
+            className="small primary"
+            onClick={() =>
+              actions.makeSearchable(path, () => {
+                setScanned(0);
+                setDoc(null);
+                setReload((r) => r + 1);
+              })
+            }
+          >
+            Read the text
+          </button>
+          <button className="icon-button" title="Hide" aria-label="Hide" onClick={() => setScanHidden(true)}>
+            ×
+          </button>
+        </div>
+      )}
       <div className="pdf-scroller" ref={scroller} onScroll={onScroll} onMouseUp={onMouseUp}>
         {doc &&
           Array.from({ length: doc.numPages }, (_, i) => (

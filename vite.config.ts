@@ -10,6 +10,22 @@ for (const dir of ["wasm", "cmaps", "standard_fonts", "iccs"]) {
   if (existsSync(from)) cpSync(from, `public/pdfjs/${dir}`, { recursive: true });
 }
 
+// Reading text from photos and scans (OCR) happens on the computer, with
+// Tesseract: its worker, its engine (three builds; the fastest the computer
+// supports is used) and the English model. Copy them where the app can load
+// them, so it works offline.
+const tesseract: [string, string][] = [
+  ["node_modules/tesseract.js/dist/worker.min.js", "worker.min.js"],
+  ...["", "-simd", "-relaxedsimd"].map((v): [string, string] => [
+    `node_modules/tesseract.js-core/tesseract-core${v}-lstm.wasm.js`,
+    `tesseract-core${v}-lstm.wasm.js`,
+  ]),
+  ["node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz", "eng.traineddata.gz"],
+];
+for (const [from, to] of tesseract) {
+  if (existsSync(from)) cpSync(from, `public/tesseract/${to}`);
+}
+
 const host = process.env.TAURI_DEV_HOST;
 
 // https://v2.tauri.app/start/frontend/vite/

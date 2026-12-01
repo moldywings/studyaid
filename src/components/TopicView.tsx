@@ -165,7 +165,14 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
               )}
               {files.length > 0 && (
                 <section>
-                  <h3>Material</h3>
+                  <div className="section-head">
+                    <h3>Material</h3>
+                    {files.some((f) => f.kind === "image") && (
+                      <button className="small" onClick={() => actions.photosToPdf(topic)}>
+                        Photos to a searchable PDF
+                      </button>
+                    )}
+                  </div>
                   <ul className="file-list">
                     {files.map((f) => (
                       <li key={f.path}>

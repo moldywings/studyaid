@@ -316,7 +316,7 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
             <div>
               <div className="setting-name">Models</div>
               <div className="setting-desc">
-                A cheaper model for cards, questions and explanations, and a stronger one for grading answers and reading uploaded exams.
+                A cheaper model for cards, questions and explanations, and a stronger one for grading answers, reading uploaded exams and the assistant.
               </div>
             </div>
             <button disabled={!!busy || (info.needsKey && !status.keyStorage && provider !== "openrouter")} onClick={loadModels}>
@@ -332,7 +332,7 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
               {draft.fastModel && <span className="muted small">{priceText(status.fastPrice)}</span>}
             </label>
             <label className="field">
-              <span>For grading and reading exams</span>
+              <span>For grading, exams and the assistant</span>
               <select value={draft.smartModel} onChange={(e) => pickModel("smartModel", e.target.value)}>
                 {modelOptions(draft.smartModel)}
               </select>

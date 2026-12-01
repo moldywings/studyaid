@@ -61,6 +61,22 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   }
 }
 
+/** Sends file bytes as they are (not as JSON), with small text values as
+ *  headers. */
+async function callRaw<T>(cmd: string, bytes: Uint8Array, values: Record<string, string>): Promise<T> {
+  try {
+    if (inTauri) {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const headers = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, encodeURIComponent(v)]));
+      return await invoke<T>(cmd, bytes, { headers });
+    }
+    const { mockInvoke } = await import("./mock");
+    return await mockInvoke<T>(cmd, { ...values, bytes });
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+  }
+}
+
 export const api = {
   startup: () => call<Startup>("startup"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
@@ -86,6 +102,13 @@ export const api = {
   trash: (path: string) => call<string>("trash_entry", { path }),
   /** Puts something back from the trash. */
   restoreTrashed: (trashed: string, to: string) => call<string>("restore_trashed", { trashed, to }),
+  /** Saves a file the app made into a topic (never overwriting). Resolves to its path. */
+  addFile: (topic: string, name: string, bytes: Uint8Array) => callRaw<string>("add_file", bytes, { topic, name }),
+  /** Replaces a file, keeping the old version in the trash. Resolves to where the old one went. */
+  replaceFile: (path: string, bytes: Uint8Array) => callRaw<string>("replace_file", bytes, { path }),
+  /** PDFs whose text search doesn't have yet. */
+  unreadPdfs: () => call<string[]>("unread_pdfs"),
+  savePdfText: (path: string, pages: string[]) => call<void>("save_pdf_text", { path, pages }),
   /** Sets the sidebar order of the topics inside `parent` ("" for subjects). */
   setOrder: (parent: string, names: string[]) => call<void>("set_order", { parent, names }),
   importFiles: (topic: string, files: string[]) => call<string[]>("import_files", { topic, files }),

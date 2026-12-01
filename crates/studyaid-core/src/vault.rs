@@ -363,6 +363,46 @@ impl Vault {
         Ok(self.rel(&target).unwrap_or_default())
     }
 
+    /// Saves a file the app made (such as a PDF from photos) into a topic.
+    /// Like an import, it never overwrites: a taken name gets a number.
+    pub fn add_file(&self, topic: &str, name: &str, data: &[u8]) -> Result<String> {
+        let dir = self.abs(topic)?;
+        if topic.trim_matches('/').is_empty() || !dir.is_dir() {
+            return Err(Error::NotFound(topic.to_string()));
+        }
+        let name = sanitize_file_name(name);
+        if extension(&name) == "md" {
+            return Err(Error::InvalidName("notes are saved as notes".into()));
+        }
+        let target = unique_path(&dir, &name);
+        write_atomic(&target, data)?;
+        Ok(self.rel(&target).unwrap_or_default())
+    }
+
+    /// Replaces a file with a new version (such as a PDF made searchable),
+    /// keeping the old one in the trash. Returns where the old one went.
+    pub fn replace_file(&self, rel: &str, data: &[u8]) -> Result<String> {
+        let p = self.abs(rel)?;
+        if !p.is_file() {
+            return Err(Error::NotFound(rel.to_string()));
+        }
+        if extension(rel) == "md" || rel.starts_with(&format!("{APP_DIR}/")) {
+            return Err(Error::InvalidPath(rel.to_string()));
+        }
+        // Write the new version beside it first, so nothing is lost if that fails.
+        let fresh = p.with_file_name(format!(".{}.new", uuid::Uuid::new_v4().simple()));
+        fs::write(&fresh, data).at(&fresh)?;
+        let old = match self.trash(rel) {
+            Ok(t) => t,
+            Err(e) => {
+                let _ = fs::remove_file(&fresh);
+                return Err(e);
+            }
+        };
+        fs::rename(&fresh, &p).at(&p)?;
+        Ok(old)
+    }
+
     // ---- Links ----------------------------------------------------------
 
     /// Finds what an Obsidian `[[link]]` points at, the way Obsidian does: an
@@ -647,6 +687,21 @@ mod tests {
         assert!(v.restore_trashed(&t, "History/Rome").is_err());
         assert!(v.restore_trashed("History", "Elsewhere").is_err());
         assert!(v.restore_trashed(&t, "").is_err());
+    }
+
+    #[test]
+    fn added_and_replaced_files() {
+        let (_d, v) = vault();
+        v.create_topic("", "Physics").unwrap();
+        assert_eq!(v.add_file("Physics", "scan.pdf", b"one").unwrap(), "Physics/scan.pdf");
+        assert_eq!(v.add_file("Physics", "scan.pdf", b"two").unwrap(), "Physics/scan (2).pdf");
+        assert!(v.add_file("", "x.pdf", b"").is_err());
+        assert!(v.add_file("Physics", "x.md", b"").is_err());
+        let old = v.replace_file("Physics/scan.pdf", b"three").unwrap();
+        assert_eq!(v.read_bytes("Physics/scan.pdf").unwrap(), b"three");
+        assert_eq!(v.read_bytes(&old).unwrap(), b"one");
+        assert!(v.replace_file("Physics/Physics.md", b"").is_err());
+        assert!(v.replace_file("Physics/none.pdf", b"").is_err());
     }
 
     #[test]

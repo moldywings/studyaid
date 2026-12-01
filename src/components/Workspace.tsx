@@ -16,6 +16,8 @@ import StudyView from "./StudyView";
 import SettingsView from "./SettingsView";
 import SearchModal from "./SearchModal";
 import Assistant from "./Assistant";
+import { ScanModal, type ScanRequest } from "./Scan";
+import { indexPdfs } from "../lib/searchable";
 import CardEditor, { type CardDraft } from "./CardEditor";
 
 export type TabKind =
@@ -100,6 +102,10 @@ export interface WorkspaceActions {
   /** Keeps open tabs pointing at things that were moved or renamed, and
    *  closes tabs for things moved to the trash. */
   pathsChanged(moves: { from: string; to: string }[], trashed: string[]): void;
+  /** Makes a searchable PDF from photos in a topic (all of them, or these). */
+  photosToPdf(topic: string, photos?: string[]): void;
+  /** Reads the scanned pages of a PDF so their text can be selected and searched. */
+  makeSearchable(path: string, onDone?: () => void): void;
   /** Opens or closes the assistant panel. */
   toggleAssistant(): void;
   refresh(): void;
@@ -171,6 +177,7 @@ export default function Workspace({
   const [uploadReq, setUploadReq] = useState<{ topic: string } | null>(null);
   const [readReq, setReadReq] = useState<string | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -178,7 +185,11 @@ export default function Workspace({
   const refresh = useCallback(() => {
     api
       .tree()
-      .then(setTree)
+      .then((t) => {
+        setTree(t);
+        // Keep search's copy of PDF text up to date, in the background.
+        void indexPdfs();
+      })
       .catch((e) => d.toast(String(e.message ?? e), true));
     setVersion((v) => v + 1);
   }, [d]);
@@ -390,6 +401,12 @@ export default function Workspace({
         if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
       }
     },
+    photosToPdf(topic, photos) {
+      setScanReq({ kind: "photos", topic, photos });
+    },
+    makeSearchable(path, onDone) {
+      setScanReq({ kind: "pdf", path, onDone });
+    },
     toggleAssistant() {
       refreshAi();
       setAssistantOpen((v) => !v);
@@ -592,6 +609,7 @@ export default function Workspace({
         onClose={() => setAssistantOpen(false)}
         onSetup={openAiSettings}
       />
+      {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
       {generateReq && (
         <GenerateCardsModal

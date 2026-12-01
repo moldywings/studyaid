@@ -262,6 +262,61 @@ fn trash_entry(state: State<AppState>, path: String) -> CmdResult<String> {
     with_vault(&state, |v| v.trash(&path))
 }
 
+/// A text value sent as a header with raw file bytes (percent-encoded, as
+/// headers can only hold plain ASCII).
+fn header(request: &tauri::ipc::Request<'_>, key: &str) -> CmdResult<String> {
+    let raw = request
+        .headers()
+        .get(key)
+        .and_then(|v| v.to_str().ok())
+        .ok_or(format!("missing {key}"))?;
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(err)?;
+            out.push(u8::from_str_radix(hex, 16).map_err(err)?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(err)
+}
+
+fn body<'a>(request: &'a tauri::ipc::Request<'_>) -> CmdResult<&'a [u8]> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(data) => Ok(data),
+        _ => Err("expected the file's bytes".into()),
+    }
+}
+
+#[tauri::command]
+fn add_file(state: State<AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<String> {
+    let (topic, name) = (header(&request, "topic")?, header(&request, "name")?);
+    let data = body(&request)?;
+    with_vault(&state, |v| v.add_file(&topic, &name, data))
+}
+
+#[tauri::command]
+fn replace_file(state: State<AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<String> {
+    let path = header(&request, "path")?;
+    let data = body(&request)?;
+    with_vault(&state, |v| v.replace_file(&path, data))
+}
+
+#[tauri::command]
+fn unread_pdfs(state: State<AppState>) -> CmdResult<Vec<String>> {
+    with_vault(&state, |v| Ok(v.unread_pdfs()))
+}
+
+#[tauri::command]
+fn save_pdf_text(state: State<AppState>, path: String, pages: Vec<String>) -> CmdResult<()> {
+    with_vault(&state, |v| v.save_pdf_text(&path, pages))
+}
+
 #[tauri::command]
 fn restore_trashed(state: State<AppState>, trashed: String, to: String) -> CmdResult<String> {
     with_vault(&state, |v| v.restore_trashed(&trashed, &to))
@@ -515,6 +570,10 @@ pub fn run() {
             move_entry,
             trash_entry,
             restore_trashed,
+            add_file,
+            replace_file,
+            unread_pdfs,
+            save_pdf_text,
             set_order,
             import_files,
             resolve_link,

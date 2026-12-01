@@ -1,0 +1,22 @@
+[package]
+name = "studyaid"
+description = "StudyAid desktop app"
+version.workspace = true
+edition.workspace = true
+default-run = "studyaid"
+
+[lib]
+name = "studyaid_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+studyaid-core = { path = "../crates/studyaid-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true

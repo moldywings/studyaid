@@ -1,0 +1,157 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { splitFrontmatter } from "../lib/markdown";
+import { baseName, parentOf, stripExt } from "../lib/paths";
+import Markdown from "./Markdown";
+import { useDialogs } from "./Dialogs";
+import type { WorkspaceActions } from "./Workspace";
+
+const SAVE_DELAY = 600;
+
+export default function NoteView({
+  path,
+  actions,
+  embedded = false,
+}: {
+  path: string;
+  actions: WorkspaceActions;
+  /** Shown inside a topic page rather than in its own tab. */
+  embedded?: boolean;
+}) {
+  const d = useDialogs();
+  const [text, setText] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [status, setStatus] = useState<"saved" | "saving" | "unsaved">("saved");
+  const pending = useRef<string | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+
+  const flush = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    const value = pending.current;
+    if (value === null) return;
+    pending.current = null;
+    setStatus("saving");
+    try {
+      await api.writeNote(path, value);
+      setStatus(pending.current === null ? "saved" : "unsaved");
+    } catch (e) {
+      pending.current = value;
+      setStatus("unsaved");
+      d.toast(`Couldn't save: ${e instanceof Error ? e.message : e}`, true);
+    }
+  }, [path, d]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .readText(path)
+      .then((t) => {
+        if (cancelled) return;
+        setText(t);
+        // A brand-new note opens ready to type.
+        if (t.trim() === `# ${stripExt(baseName(path))}` || !t.trim()) setEditing(true);
+      })
+      .catch((e) => d.toast(String(e.message ?? e), true));
+    return () => {
+      cancelled = true;
+    };
+  }, [path, d]);
+
+  // Save on the way out.
+  useEffect(() => () => void flush(), [flush]);
+
+  useEffect(() => {
+    if (editing) textarea.current?.focus();
+  }, [editing]);
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
+      e.preventDefault();
+      if (editing) void flush();
+      setEditing((v) => !v);
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      void flush();
+    }
+  };
+
+  if (text === null) return <div className="note-view loading" />;
+
+  const { props, body: fullBody } = splitFrontmatter(text);
+  // On a topic page the topic's name is already the page title.
+  const title = `# ${stripExt(baseName(path))}`;
+  const body = embedded && fullBody.trimStart().startsWith(`${title}\n`) ? fullBody.trimStart().slice(title.length) : fullBody;
+
+  return (
+    <div className={`note-view${embedded ? " is-embedded" : ""}`} onKeyDown={onKey} tabIndex={-1}>
+      <div className="view-header">
+        {!embedded && (
+          <div className="breadcrumb">
+            {parentOf(path)
+              .split("/")
+              .filter(Boolean)
+              .map((p, i, all) => (
+                <span key={i}>
+                  <button className="link" onClick={() => actions.open(all.slice(0, i + 1).join("/"), { kind: "topic" })}>
+                    {p}
+                  </button>
+                  <span className="crumb-sep">/</span>
+                </span>
+              ))}
+            <span>{stripExt(baseName(path))}</span>
+          </div>
+        )}
+        <div className="view-actions">
+          <span className={`save-status is-${status}`}>{status === "saved" ? "" : status === "saving" ? "Saving…" : "Unsaved"}</span>
+          <button
+            className="toggle"
+            title="Switch between reading and editing (Ctrl+E)"
+            onClick={() => {
+              if (editing) void flush();
+              setEditing((v) => !v);
+            }}
+          >
+            {editing ? "Done" : "Edit"}
+          </button>
+        </div>
+      </div>
+      {editing ? (
+        <textarea
+          ref={textarea}
+          className="note-editor"
+          value={text}
+          spellCheck
+          onChange={(e) => {
+            setText(e.target.value);
+            pending.current = e.target.value;
+            setStatus("unsaved");
+            window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(flush, SAVE_DELAY);
+          }}
+          onBlur={() => void flush()}
+        />
+      ) : (
+        <div className="note-reading" onDoubleClick={() => setEditing(true)}>
+          {props.length > 0 && (
+            <dl className="properties">
+              {props.map(([k, v]) => (
+                <div key={k} className="property">
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {body.trim() ? (
+            <Markdown text={body} sourcePath={path} actions={actions} />
+          ) : (
+            <p className="muted placeholder" onClick={() => setEditing(true)}>
+              Empty note. Click Edit or press Ctrl+E to start writing.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

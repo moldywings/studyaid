@@ -1,0 +1,90 @@
+// One place for every call into the Rust side. When the UI runs in a normal
+// browser (for development or a quick demo) the calls go to an in-memory
+// sample vault instead, so the screens can be tried without the desktop app.
+
+import type {
+  Card,
+  CardInput,
+  DeckSummary,
+  Hit,
+  Rating,
+  Settings,
+  Startup,
+  TreeNode,
+  VaultInfo,
+} from "./types";
+
+export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+
+let invokeImpl: Promise<Invoke> | null = null;
+
+function backend(): Promise<Invoke> {
+  if (!invokeImpl) {
+    invokeImpl = inTauri
+      ? import("@tauri-apps/api/core").then((m) => m.invoke as Invoke)
+      : import("./mock").then((m) => m.mockInvoke as Invoke);
+  }
+  return invokeImpl;
+}
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const invoke = await backend();
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+  }
+}
+
+export const api = {
+  startup: () => call<Startup>("startup"),
+  saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  openVault: (path: string, create: boolean) => call<VaultInfo>("open_vault", { path, create }),
+  closeVault: () => call<void>("close_vault"),
+
+  tree: () => call<TreeNode[]>("tree"),
+  readText: (path: string) => call<string>("read_text", { path }),
+  readBytes: async (path: string): Promise<Uint8Array> => {
+    const data = await call<ArrayBuffer | number[] | Uint8Array>("read_bytes", { path });
+    return data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
+  },
+  writeNote: (path: string, content: string) => call<void>("write_note", { path, content }),
+  createTopic: (parent: string, name: string) => call<string>("create_topic", { parent, name }),
+  createNote: (topic: string, name: string) => call<string>("create_note", { topic, name }),
+  rename: (path: string, newName: string) => call<string>("rename_entry", { path, newName }),
+  trash: (path: string) => call<string>("trash_entry", { path }),
+  importFiles: (topic: string, files: string[]) => call<string[]>("import_files", { topic, files }),
+  resolveLink: (target: string, from: string) => call<string | null>("resolve_link", { target, from }),
+  openInSystem: (path: string) => call<void>("open_in_system", { path }),
+  search: (query: string) => call<Hit[]>("search", { query }),
+
+  listCards: (topic: string, recursive: boolean) => call<Card[]>("list_cards", { topic, recursive }),
+  saveCard: (input: CardInput) => call<Card>("save_card", { input }),
+  reviewCard: (path: string, rating: Rating) => call<Card>("review_card", { path, rating }),
+  reviewPreview: (path: string) => call<Record<Rating, number>>("review_preview", { path }),
+  studyQueue: (topic: string, newLimit: number) => call<Card[]>("study_queue", { topic, newLimit }),
+  deckSummary: (topic: string) => call<DeckSummary>("deck_summary", { topic }),
+};
+
+/** Native folder and file pickers (desktop only). */
+export const dialogs = {
+  async pickFolder(title: string): Promise<string | null> {
+    if (!inTauri) return null;
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const r = await open({ directory: true, multiple: false, title });
+    return typeof r === "string" ? r : null;
+  },
+  async pickFiles(title: string, extensions: string[]): Promise<string[]> {
+    if (!inTauri) return [];
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const r = await open({
+      multiple: true,
+      title,
+      filters: [{ name: "Study material", extensions }],
+    });
+    if (!r) return [];
+    return Array.isArray(r) ? r : [r];
+  },
+};

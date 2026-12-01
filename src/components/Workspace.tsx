@@ -1,0 +1,432 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, dialogs, inTauri } from "../lib/api";
+import { baseName, extOf, isInside, movePath, parentOf, stripExt } from "../lib/paths";
+import type { Settings, TreeNode, VaultInfo } from "../lib/types";
+import { useDialogs } from "./Dialogs";
+import Sidebar from "./Sidebar";
+import NoteView from "./NoteView";
+import TopicView from "./TopicView";
+import PdfView from "./PdfView";
+import ImageView from "./ImageView";
+import StudyView from "./StudyView";
+import SettingsView from "./SettingsView";
+import SearchModal from "./SearchModal";
+import CardEditor, { type CardDraft } from "./CardEditor";
+
+export type TabKind = "note" | "topic" | "pdf" | "image" | "file" | "study" | "settings";
+
+export interface Tab {
+  id: number;
+  kind: TabKind;
+  path: string;
+  /** For PDFs opened from a `#page=N` link. */
+  page?: number;
+}
+
+export interface OpenOptions {
+  newTab?: boolean;
+  kind?: TabKind;
+  page?: number;
+}
+
+/** Things any view can ask the workspace to do. */
+export interface WorkspaceActions {
+  open(path: string, opts?: OpenOptions): void;
+  openLink(target: string, from: string, newTab?: boolean): Promise<void>;
+  study(topic: string): void;
+  editCard(draft: CardDraft): void;
+  importInto(topic: string): Promise<void>;
+  newNote(topic: string): Promise<void>;
+  newTopic(parent: string): Promise<void>;
+  rename(path: string): Promise<void>;
+  trash(path: string): Promise<void>;
+  refresh(): void;
+  /** Bumped whenever files change, so open views can reload. */
+  version: number;
+}
+
+const IMPORT_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "md"];
+
+function kindForPath(path: string, tree: TreeNode[]): TabKind {
+  const e = extOf(path);
+  if (e === "md") return "note";
+  if (e === "pdf") return "pdf";
+  if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"].includes(e)) return "image";
+  const isTopic = (nodes: TreeNode[]): boolean =>
+    nodes.some((n) => (n.path === path && n.kind === "topic") || isTopic(n.children));
+  return isTopic(tree) ? "topic" : "file";
+}
+
+function tabTitle(tab: Tab): string {
+  switch (tab.kind) {
+    case "study":
+      return `Study: ${baseName(tab.path) || "All"}`;
+    case "settings":
+      return "Settings";
+    case "note":
+      return stripExt(baseName(tab.path));
+    default:
+      return baseName(tab.path);
+  }
+}
+
+export default function Workspace({
+  vault,
+  settings,
+  onSettings,
+  onCloseVault,
+}: {
+  vault: VaultInfo;
+  settings: Settings;
+  onSettings: (s: Settings) => void;
+  onCloseVault: () => void;
+}) {
+  const d = useDialogs();
+  const [tree, setTree] = useState<TreeNode[]>([]);
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [active, setActive] = useState<number | null>(null);
+  const [version, setVersion] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const nextId = useRef(1);
+  const treeRef = useRef(tree);
+  treeRef.current = tree;
+
+  const refresh = useCallback(() => {
+    api
+      .tree()
+      .then(setTree)
+      .catch((e) => d.toast(String(e.message ?? e), true));
+    setVersion((v) => v + 1);
+  }, [d]);
+
+  useEffect(refresh, [refresh]);
+
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+
+  const open = useCallback((target: string, opts: OpenOptions = {}) => {
+    let path = target;
+    // A topic's own note (Topic/Topic.md) opens as the topic page.
+    if (!opts.kind && extOf(path) === "md" && stripExt(baseName(path)) === baseName(parentOf(path))) {
+      path = parentOf(path);
+    }
+    const kind = opts.kind ?? kindForPath(path, treeRef.current);
+    const page = opts.page;
+    const ts = tabsRef.current;
+    const existing = ts.find((t) => t.path === path && t.kind === kind);
+    if (existing) {
+      if (page && existing.page !== page) setTabs(ts.map((t) => (t.id === existing.id ? { ...t, page } : t)));
+      setActive(existing.id);
+      return;
+    }
+    const current = ts.find((t) => t.id === activeRef.current);
+    // Like Obsidian, a click replaces the current tab, except a study
+    // session or settings, which stay open.
+    if (!opts.newTab && current && current.kind !== "study" && current.kind !== "settings") {
+      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page } : t)));
+      return;
+    }
+    const id = nextId.current++;
+    setTabs([...ts, { id, kind, path, page }]);
+    setActive(id);
+  }, []);
+
+  const closeTab = (id: number) => {
+    const ts = tabsRef.current;
+    const idx = ts.findIndex((t) => t.id === id);
+    const rest = ts.filter((t) => t.id !== id);
+    setTabs(rest);
+    if (activeRef.current === id) setActive(rest[Math.min(idx, rest.length - 1)]?.id ?? null);
+  };
+
+  const fail = (e: unknown) => d.toast(e instanceof Error ? e.message : String(e), true);
+
+  const actions: WorkspaceActions = {
+    version,
+    refresh,
+    open,
+    async openLink(target, from, newTab) {
+      try {
+        const path = await api.resolveLink(target, from);
+        if (path) {
+          const page = /#page=(\d+)/.exec(target)?.[1];
+          open(path, { newTab, page: page ? Number(page) : undefined });
+          return;
+        }
+        const name = target.split("|")[0].split("#")[0].trim();
+        const folder = parentOf(from);
+        if (!name || !folder) return;
+        const ok = await d.confirm(`Create "${name}"?`, `There's no note called "${name}" yet. Create it in ${folder}?`, {
+          confirm: "Create note",
+        });
+        if (!ok) return;
+        const created = await api.createNote(folder, name);
+        refresh();
+        open(created, { newTab, kind: "note" });
+      } catch (e) {
+        fail(e);
+      }
+    },
+    study(topic) {
+      open(topic, { kind: "study", newTab: true });
+    },
+    editCard: setCardDraft,
+    async importInto(topic) {
+      if (!inTauri) {
+        d.toast("Importing files needs the desktop app.");
+        return;
+      }
+      const files = await dialogs.pickFiles("Import into this topic", IMPORT_EXTENSIONS);
+      if (!files.length) return;
+      try {
+        const added = await api.importFiles(topic, files);
+        refresh();
+        d.toast(added.length === 1 ? `Imported ${baseName(added[0])}` : `Imported ${added.length} files`);
+        if (added.length === 1) open(added[0], { newTab: true });
+      } catch (e) {
+        fail(e);
+      }
+    },
+    async newNote(topic) {
+      const name = await d.prompt("New note", { label: "Note name", confirm: "Create" });
+      if (!name) return;
+      try {
+        const path = await api.createNote(topic, name);
+        refresh();
+        open(path, { kind: "note" });
+      } catch (e) {
+        fail(e);
+      }
+    },
+    async newTopic(parent) {
+      const name = await d.prompt(parent ? "New topic" : "New subject", {
+        label: parent ? `Inside ${baseName(parent)}` : "For example Biology or Calculus",
+        confirm: "Create",
+      });
+      if (!name) return;
+      try {
+        const path = await api.createTopic(parent, name);
+        refresh();
+        open(path, { kind: "topic" });
+      } catch (e) {
+        fail(e);
+      }
+    },
+    async rename(path) {
+      const current = stripExt(baseName(path));
+      const name = await d.prompt("Rename", { initial: current, confirm: "Rename" });
+      if (!name || name === current) return;
+      try {
+        const to = await api.rename(path, name);
+        setTabs((ts) => ts.map((t) => ({ ...t, path: movePath(t.path, path, to) ?? t.path })));
+        refresh();
+      } catch (e) {
+        fail(e);
+      }
+    },
+    async trash(path) {
+      const ok = await d.confirm(
+        `Move "${stripExt(baseName(path))}" to the trash?`,
+        "It goes to the trash folder inside your vault (.studyaid/trash), so you can get it back.",
+        { confirm: "Move to trash", danger: true },
+      );
+      if (!ok) return;
+      try {
+        await api.trash(path);
+        const rest = tabsRef.current.filter((t) => !isInside(t.path, path) || t.kind === "settings");
+        setTabs(rest);
+        if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
+        refresh();
+      } catch (e) {
+        fail(e);
+      }
+    },
+  };
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+
+  // Keyboard shortcuts.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const k = e.key.toLowerCase();
+      if (k === "k" || (k === "f" && e.shiftKey) || (k === "o" && !e.shiftKey)) {
+        e.preventDefault();
+        setSearchOpen(true);
+      } else if (k === ",") {
+        e.preventDefault();
+        actionsRef.current.open("", { kind: "settings", newTab: true });
+      } else if (k === "w" && active !== null) {
+        e.preventDefault();
+        closeTab(active);
+      } else if (k === "\\") {
+        e.preventDefault();
+        setSidebarOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active]);
+
+  // Drag files from the computer onto a topic in the sidebar to import them.
+  useEffect(() => {
+    if (!inTauri) return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
+      getCurrentWebview()
+        .onDragDropEvent((event) => {
+          document.querySelectorAll(".drop-target").forEach((el) => el.classList.remove("drop-target"));
+          const p = event.payload;
+          if (p.type === "leave") return;
+          const ratio = window.devicePixelRatio || 1;
+          const el = document.elementFromPoint(p.position.x / ratio, p.position.y / ratio);
+          const topicEl = el?.closest<HTMLElement>("[data-drop-topic]");
+          const topic = topicEl?.dataset.dropTopic;
+          if (p.type === "over" && topicEl) topicEl.classList.add("drop-target");
+          if (p.type === "drop" && topic && p.paths.length) {
+            api
+              .importFiles(topic, p.paths)
+              .then((added) => {
+                refresh();
+                d.toast(`Imported ${added.length} file${added.length === 1 ? "" : "s"} into ${baseName(topic)}`);
+              })
+              .catch(fail);
+          }
+        })
+        .then((u) => (cancelled ? u() : (unlisten = u))),
+    );
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activeTab = tabs.find((t) => t.id === active) ?? null;
+  const activePath = activeTab?.path ?? null;
+
+  const body = activeTab;
+
+  return (
+    <div className={`workspace${sidebarOpen ? "" : " sidebar-hidden"}`}>
+      {sidebarOpen && (
+        <Sidebar
+          vault={vault}
+          tree={tree}
+          activePath={activePath}
+          actions={actions}
+          onSearch={() => setSearchOpen(true)}
+          onSettings={() => open("", { kind: "settings", newTab: true })}
+          onCloseVault={onCloseVault}
+          canSwitchVault={inTauri}
+        />
+      )}
+      <main className="main">
+        <div className="tabbar" role="tablist">
+          <button
+            className="icon-button sidebar-toggle"
+            title="Toggle sidebar (Ctrl+\)"
+            onClick={() => setSidebarOpen((v) => !v)}
+          >
+            ☰
+          </button>
+          {tabs.map((t) => (
+            <div
+              key={t.id}
+              role="tab"
+              aria-selected={t.id === active}
+              className={`tab${t.id === active ? " is-active" : ""}`}
+              onClick={() => setActive(t.id)}
+              onAuxClick={(e) => e.button === 1 && closeTab(t.id)}
+              title={t.path}
+            >
+              <span className="tab-title">{tabTitle(t)}</span>
+              <button
+                className="tab-close"
+                aria-label="Close tab"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeTab(t.id);
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="view">
+          {!body && <EmptyState onSearch={() => setSearchOpen(true)} onNewSubject={() => actions.newTopic("")} hasContent={tree.length > 0} />}
+          {body?.kind === "note" && <NoteView key={`${body.id}:${body.path}`} path={body.path} actions={actions} />}
+          {body?.kind === "topic" && <TopicView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
+          {body?.kind === "pdf" && <PdfView key={`${body.id}:${body.path}:${body.page ?? ""}`} path={body.path} actions={actions} initialPage={body.page} />}
+          {body?.kind === "image" && <ImageView key={`${body.id}:${body.path}`} path={body.path} />}
+          {body?.kind === "file" && <OtherFile path={body.path} />}
+          {body?.kind === "study" && (
+            <StudyView key={`${body.id}:${body.path}`} topic={body.path} newLimit={settings.newCardsPerSession} actions={actions} />
+          )}
+          {body?.kind === "settings" && (
+            <SettingsView settings={settings} onChange={onSettings} vault={vault} />
+          )}
+        </div>
+      </main>
+      {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
+      {cardDraft && (
+        <CardEditor
+          draft={cardDraft}
+          onClose={() => setCardDraft(null)}
+          onSaved={() => {
+            refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function EmptyState({ onSearch, onNewSubject, hasContent }: { onSearch: () => void; onNewSubject: () => void; hasContent: boolean }) {
+  return (
+    <div className="empty-state">
+      {hasContent ? (
+        <>
+          <p>Pick a subject or topic in the sidebar.</p>
+          <ul className="shortcut-list">
+            <li>
+              <button className="link" onClick={onSearch}>Search your library</button> <kbd>Ctrl</kbd>+<kbd>K</kbd>
+            </li>
+            <li>
+              <button className="link" onClick={onNewSubject}>Add a subject</button>
+            </li>
+          </ul>
+        </>
+      ) : (
+        <>
+          <h2>Your library is empty</h2>
+          <p className="muted">Start with a subject, such as Biology or Calculus. Topics go inside subjects.</p>
+          <button className="primary big" onClick={onNewSubject}>
+            Add your first subject
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function OtherFile({ path }: { path: string }) {
+  const d = useDialogs();
+  return (
+    <div className="empty-state">
+      <h2>{baseName(path)}</h2>
+      <p className="muted">StudyAid can't show this kind of file yet.</p>
+      <button
+        onClick={() => api.openInSystem(path).catch((e) => d.toast(String(e.message ?? e), true))}
+      >
+        Open in its usual app
+      </button>
+    </div>
+  );
+}

@@ -61,10 +61,24 @@ const DRAG_START = 5;
 /** How long to hover over a closed topic before it opens. */
 const OPEN_DELAY = 700;
 
+/** Only folders whose parents are open too: a folder inside a closed one
+ *  starts closed when its parent is opened again. */
+function openChain(paths: Iterable<string>): Set<string> {
+  const all = new Set(paths);
+  const out = new Set<string>();
+  for (const p of all) {
+    const parts = p.split("/");
+    let ok = true;
+    for (let i = 1; i < parts.length && ok; i++) ok = all.has(parts.slice(0, i).join("/"));
+    if (ok) out.add(p);
+  }
+  return out;
+}
+
 function loadExpanded(vault: string): Set<string> {
   try {
     const raw = localStorage.getItem(`studyaid.expanded:${vault}`);
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+    return openChain(raw ? (JSON.parse(raw) as string[]) : []);
   } catch {
     return new Set();
   }
@@ -252,11 +266,14 @@ export default function Sidebar({
     };
   }, []);
 
+  // Closing a folder closes everything inside it, so opening it again shows
+  // its subfolders closed. Open folders stay open until then.
   const toggle = useCallback((path: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
+      if (next.has(path)) {
+        for (const p of prev) if (p === path || p.startsWith(`${path}/`)) next.delete(p);
+      } else next.add(path);
       return next;
     });
   }, []);

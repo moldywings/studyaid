@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use studyaid_core::ai::annotate::{self, Annotations, PageText};
 use studyaid_core::ai::chat_review::{self, ChatReview};
+use studyaid_core::ai::concepts::{self, ConceptMap};
 use studyaid_core::ai::assistant::{self, Step, Turn};
 use studyaid_core::ai::guard::{Guard, Limits};
 use studyaid_core::ai::ledger::{Ledger, Spent, UsageRecord};
@@ -898,6 +899,35 @@ pub async fn ai_review_chat(
     .await?;
     Ok(ChatReviewResult {
         review,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[tauri::command]
+pub fn ai_estimate_concepts(app: AppHandle, topic: String, material: String) -> CmdResult<Estimate> {
+    estimate(&app, &concepts::request(&topic, &material), Tier::Fast)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConceptsResult {
+    #[serde(flatten)]
+    map: ConceptMap,
+    cost_usd: f64,
+}
+
+/// A map of a topic's key ideas and how they connect, from its material.
+#[tauri::command]
+pub async fn ai_concepts(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    topic: String,
+    material: String,
+) -> CmdResult<ConceptsResult> {
+    let req = concepts::request(&topic, &material);
+    let (map, cost) = run(&app, &state, "key-ideas", Tier::Fast, req, None, |r| concepts::parse(&r.text)).await?;
+    Ok(ConceptsResult {
+        map,
         cost_usd: micros_to_dollars(cost),
     })
 }

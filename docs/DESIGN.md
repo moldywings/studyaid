@@ -321,6 +321,53 @@ to `.studyaid/chats.jsonl` (one line per point, `path` = the note plus `#n`), wh
 answers: a struggle is a miss and a strength a right answer. Importing to the same note again replaces its points.
 The result offers cards or practice questions made from the struggles.
 
+### Graph and prerequisites
+
+**Prerequisites** are a `prerequisites` property in the topic's own note (`Topic/Topic.md`), a list of wikilinks,
+so Obsidian shows them as an ordinary property and draws them in its graph:
+
+```yaml
+prerequisites:
+- '[[Calculus 1]]'
+```
+
+A link names the topic (its folder note's name), or the note's path with the name shown
+(`[[Math/Calculus 2/Series/Series|Series]]`) when two topics share a name. A link to a topic that doesn't exist yet is
+kept and shown as missing. Renaming or moving a topic rewrites the links to it (`links.rs`). A topic needs what the
+topics around it need (Series inherits Calculus 2's prerequisites), and a topic's chain also includes what its
+subtopics need from outside it. Loops are refused when they're added, with the reason: a topic can't need a topic
+inside or around it, or one that already needs it, directly or down the chain. Subtopics' needs don't count for loops
+(Series in Calculus 2 can need Mechanics, which needs Calculus 1).
+
+The topic page shows "Needs first", "Leads to" and related topics, and edits prerequisites in a small dialog. The
+**prerequisite view** lays a topic's chain out in columns, foundations on the left, with only the topics marked as
+prerequisites (not their subtopics), how well each is known, and the whole chain or direct prerequisites only.
+**Review prerequisites** opens exam setup with the prerequisites ticked (whole chain or direct) and the problems from
+their past and uploaded exams included next to their practice questions; modeled problems can be added as for any
+exam. **Weak-foundation hints** (topic page, prerequisite view, weak areas) point out prerequisites under 70% right
+when the topic itself is under 70% (both with at least 3 answers, subtopics counted).
+
+**The graph** (`graph.rs`, `GraphView.tsx`) is its own tab (sidebar button, <kbd>Ctrl</kbd>+<kbd>G</kbd>, or "In the
+graph" on a topic page). Every topic is a dot, colored by subject and sized by how much it holds (notes, files,
+cards, questions); notes and PDFs can be shown as dots too. Lines: `[[links]]` in notes, cards and questions,
+topics inside topics, related topics (dotted), prerequisites (arrows from the prerequisite to the topic that needs
+it) and suggestions (dashed). Physics is d3-force on a canvas: drag dots, pan, scroll to zoom, hover to highlight
+what's connected, click to open. The panel has search, which lines and dots to show, subject filters, color by
+subject or by how well you know it (weak-areas data), and a local view of what's within 1 to 3 steps of one topic.
+
+**Suggested links** are worked out on the computer with no AI: each topic's text (notes, cards, questions, saved PDF
+text) is turned into TF-IDF word weights (its 200 most telling words), topics are compared by cosine similarity, and
+pairs above 0.1 that share at least two words and aren't connected yet are suggested, at most 3 per topic, with the
+shared words as the reason. "Link them" writes a `related` property (a list of wikilinks, like prerequisites) in the
+first topic's note; "Dismiss" is remembered in `.studyaid/links.json`. A small embedding model could replace the word
+weights later without changing the rest.
+
+**Key ideas** ("zoom into a topic"): the fast model reads the topic's material (up to 40,000 characters,
+`ai/concepts.rs`) and names 5 to 15 key ideas with a one-line summary and how they connect. They're saved as an
+ordinary note, `Topic/Key ideas.md` (a list of `- **Idea**: summary`, then `## How they connect` with
+`- **A** → **B**: label`), and editing that note changes the map. In the graph, the ideas show as small dots around
+the topic, with labeled arrows between them.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
@@ -347,12 +394,16 @@ Each milestone is a pull request (or a few) that leaves the app usable.
 4. **Assistant, import and annotation** (done): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import (done), PDF highlights and
    notes (done), AI annotation (done), web pages and YouTube transcripts (done). Added along the way: importing
    chats with other AIs and graded work for weak areas, exams with problems modeled on past exams, and a tab menu.
-5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains,
-   a view of a topic with its prerequisites (major topics only), and "Review prerequisites", one exam combining the
-   prerequisites' questions and exams (direct prerequisites or the whole chain).
-6. **Tutor, graphing and the rest of the first version:** hints-first tutor that cites your notes, function plots and
-   charts, backups, version history, stats, the welcome tour.
-7. **Later:** study packs, sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.
-8. **Maybe:** FSRS as an optional scheduler next to SM-2 (a setting, per vault). Each card would gain FSRS
+5. **Graph and prerequisites** (done): the Obsidian-style topic graph with suggested links worked out on the
+   computer, prerequisite chains (with loops refused), the prerequisite view (major topics only), "Review
+   prerequisites" exams (direct or whole chain, with past exam problems), weak-foundation hints, the graph colored by
+   how well you know each topic, and maps of a topic's key ideas.
+6. **Graphing and the rest of the first version:** function plots and charts, backups, version history, stats, the
+   welcome tour.
+7. **Tutor:** a tutor that teaches from your own topics and material the way LearnHarness does (probing what you
+   know, a profile per topic, predict, teach and check, diagrams), built natively. It replaces the hints-first tutor
+   planned earlier and comes after milestone 6.
+8. **Later:** study packs, sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.
+9. **Maybe:** FSRS as an optional scheduler next to SM-2 (a setting, per vault). Each card would gain FSRS
    properties (`stability`, `difficulty`); the review log already holds what's needed to fit FSRS parameters to
    your own history.

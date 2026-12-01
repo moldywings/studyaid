@@ -8,7 +8,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ai, api, newSeed } from "../lib/api";
 import { baseName, examOwner } from "../lib/paths";
-import type { ExampleQuestion, Grade, Instance, Question, Response, TreeNode, WeakAreas } from "../lib/types";
+import { weakFoundations } from "./PrereqView";
+import type { ChainStep, ExampleQuestion, Grade, Instance, Question, Response, TreeNode, WeakAreas } from "../lib/types";
 import { money } from "./Ai";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
@@ -73,6 +74,7 @@ async function examExamples(picked: string[]): Promise<Example[]> {
       return qs
         .filter((q) => covered(q.topic) || covered(set.topic))
         .map((q, i) => ({
+          path: q.path,
           label: `${set.name}, question ${q.number ?? i + 1}`,
           topic: covered(q.topic) ? q.topic : set.topic,
           kind: q.kind,
@@ -87,7 +89,16 @@ async function examExamples(picked: string[]): Promise<Example[]> {
   return out;
 }
 
-type Example = ExampleQuestion & { exam: { path: string; name: string; note: string | null } };
+function shuffle<T>(xs: T[]): T[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+type Example = ExampleQuestion & { path: string; exam: { path: string; name: string; note: string | null } };
 
 /** How many new problems to write, modeled on past exams. */
 export interface Modeled {
@@ -98,18 +109,42 @@ export interface Modeled {
 function ExamSetup({
   tree,
   initialTopics,
+  review,
   defaultCount,
   aiReady,
   onStart,
 }: {
   tree: TreeNode[];
   initialTopics: string[];
+  /** Review the prerequisites of this topic. */
+  review?: string;
   defaultCount: number;
   aiReady: boolean;
-  onStart: (topics: string[], count: number, modeled: Modeled | null) => void;
+  onStart: (topics: string[], count: number, modeled: Modeled | null, past: string[]) => void;
 }) {
   const topics = useMemo(() => allTopics(tree), [tree]);
   const [picked, setPicked] = useState<string[]>(initialTopics);
+  const [whole, setWhole] = useState(true);
+  const [chainEmpty, setChainEmpty] = useState(false);
+  const [usePast, setUsePast] = useState(!!review);
+
+  // Reviewing prerequisites: tick the prerequisites, direct or the whole chain.
+  useEffect(() => {
+    if (!review) return;
+    let cancelled = false;
+    api
+      .prerequisiteChain(review, whole)
+      .then((chain) => {
+        if (cancelled) return;
+        const ts = chain.map((s) => s.topic);
+        setChainEmpty(!ts.length);
+        setPicked(ts.filter((t) => !ts.some((o) => o !== t && t.startsWith(`${o}/`))));
+      })
+      .catch(() => !cancelled && setChainEmpty(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [review, whole]);
   const [count, setCount] = useState(defaultCount);
   const [available, setAvailable] = useState<number | null>(null);
   const [examples, setExamples] = useState<Example[]>([]);
@@ -165,6 +200,7 @@ function ExamSetup({
     Promise.all(picked.map((t) => api.listQuestions(t, true).catch(() => [] as Question[]))).then((lists) => {
       if (!cancelled) setAvailable(new Set(lists.flat().map((q) => q.path)).size);
     });
+    // (Problems from past exams are added on top when they're included.)
     return () => {
       cancelled = true;
     };
@@ -177,12 +213,33 @@ function ExamSetup({
       ps.includes(path) ? ps.filter((p) => p !== path) : [...ps.filter((p) => !p.startsWith(`${path}/`)), path],
     );
 
+  const pastOn = usePast && examples.length > 0;
+  const pool = (available ?? 0) + (pastOn ? examples.length : 0);
+
   return (
     <div className="exam-setup">
-      <h1>New exam</h1>
-      <p className="muted">
-        Pick the topics and how many questions. There's no time limit, and everything is graded when you finish.
-      </p>
+      <h1>{review ? `Review what comes before ${baseName(review)}` : "New exam"}</h1>
+      {review ? (
+        <>
+          <p className="muted">
+            An exam on {baseName(review)}'s prerequisites, made from their practice questions and the problems on their past exams. There's no time limit,
+            and everything is graded when you finish.
+          </p>
+          <div className="graph-seg review-scope">
+            <button className={whole ? "is-active" : ""} onClick={() => setWhole(true)}>
+              The whole chain
+            </button>
+            <button className={!whole ? "is-active" : ""} onClick={() => setWhole(false)}>
+              Direct prerequisites only
+            </button>
+          </div>
+          {chainEmpty && <p className="muted">{baseName(review)} has no prerequisites yet. Add them on its topic page, or pick topics below.</p>}
+        </>
+      ) : (
+        <p className="muted">
+          Pick the topics and how many questions. There's no time limit, and everything is graded when you finish.
+        </p>
+      )}
       <div className="exam-topics" role="group" aria-label="Topics">
         {topics.length === 0 && <p className="muted">Add a subject with some questions first.</p>}
         {topics.map((t) => {
@@ -197,6 +254,10 @@ function ExamSetup({
       </div>
       {examples.length > 0 && (
         <div className="exam-modeled">
+          <label className="checkbox exam-past">
+            <input type="checkbox" checked={pastOn} onChange={(e) => setUsePast(e.target.checked)} /> Include the {examples.length} problem
+            {examples.length === 1 ? "" : "s"} from {exams} past exam{exams === 1 ? "" : "s"} on these topics
+          </label>
           <div className="modeled-row">
             <label className="checkbox">
               <input type="checkbox" checked={modeledOn} disabled={!aiReady} onChange={(e) => setUseModeled(e.target.checked)} />✦ Write
@@ -229,16 +290,16 @@ function ExamSetup({
           {available === null
             ? ""
             : modeledOn
-              ? `${newCount} new, and ${Math.min(available, count - newCount)} from the ${available} practice question${available === 1 ? "" : "s"} you have.`
-              : available === 0
+              ? `${newCount} new, and ${Math.min(pool, count - newCount)} from the ${pool} ${pastOn ? "questions and past exam problems" : `practice question${pool === 1 ? "" : "s"}`} you have.`
+              : pool === 0
                 ? "No questions in these topics yet."
-                : `${available} available${available < count ? `, so the exam will have ${available}` : ""}.`}
+                : `${pool} available${pastOn && available ? ` (${available} practice questions and ${examples.length} from past exams)` : ""}${pool < count ? `, so the exam will have ${pool}` : ""}.`}
         </span>
         <span className="spacer" />
         <button
           className="primary big"
-          disabled={!available && !modeledOn}
-          onClick={() => onStart(picked, count, modeledOn ? { examples, count: newCount } : null)}
+          disabled={!pool && !modeledOn}
+          onClick={() => onStart(picked, count, modeledOn ? { examples, count: newCount } : null, pastOn ? examples.map((e) => e.path) : [])}
         >
           Start exam
         </button>
@@ -288,6 +349,7 @@ function PhotoPicker({ photos, onChange, disabled }: { photos: Photo[]; onChange
 export function ExamView({
   tree,
   initialTopics,
+  review,
   defaultCount,
   set,
   questions,
@@ -295,6 +357,8 @@ export function ExamView({
 }: {
   tree: TreeNode[];
   initialTopics: string[];
+  /** Review the prerequisites of this topic. */
+  review?: string;
   defaultCount: number;
   /** An uploaded exam to take, in paper order. */
   set?: string;
@@ -328,7 +392,7 @@ export function ExamView({
     window.scrollTo(0, 0);
   };
 
-  const start = async (ts: string[], count: number, modeled: Modeled | null) => {
+  const start = async (ts: string[], count: number, modeled: Modeled | null, past: string[] = []) => {
     try {
       const made: Question[] = [];
       if (modeled) {
@@ -356,8 +420,20 @@ export function ExamView({
         actions.refresh();
       }
       const rest = Math.max(0, count - made.length);
-      const pool = rest ? (await api.examQuestions(ts, count, newSeed())).filter((q) => !made.some((m) => m.path === q.path)).slice(0, rest) : [];
-      await begin([...made, ...pool], new Date().toISOString());
+      let pool = rest ? (await api.examQuestions(ts, count, newSeed())).filter((q) => !made.some((m) => m.path === q.path)) : [];
+      if (rest && past.length) {
+        // Past exam problems join the practice questions, picked at random.
+        const fromExams: Question[] = [];
+        for (const p of past) {
+          try {
+            fromExams.push(await api.readQuestion(p));
+          } catch {
+            // Gone since: left out.
+          }
+        }
+        pool = shuffle([...pool, ...fromExams]);
+      }
+      await begin([...made, ...pool.slice(0, rest)], new Date().toISOString());
       setTopics(ts);
     } catch (e) {
       setPhase("setup");
@@ -471,7 +547,9 @@ export function ExamView({
   };
 
   if (phase === "setup")
-    return <ExamSetup tree={tree} initialTopics={initialTopics} defaultCount={defaultCount} aiReady={actions.ai.ready} onStart={start} />;
+    return (
+      <ExamSetup tree={tree} initialTopics={initialTopics} review={review} defaultCount={defaultCount} aiReady={actions.ai.ready} onStart={start} />
+    );
 
   if (phase === "loading")
     return (
@@ -647,6 +725,7 @@ export function ExamView({
 export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
   const [data, setData] = useState<WeakAreas | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [foundations, setFoundations] = useState<{ topic: string; weak: ChainStep[] }[]>([]);
 
   useEffect(() => {
     api
@@ -654,6 +733,19 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
       .then(setData)
       .catch((e) => setError(message(e)));
   }, [actions.version]);
+
+  // Weak topics whose prerequisites are weak too.
+  useEffect(() => {
+    let cancelled = false;
+    if (!data) return;
+    const struggling = [...new Set(data.topics.filter((t) => t.answers >= 3 && t.accuracy < 0.7).map((t) => t.topic))];
+    Promise.all(
+      struggling.map(async (topic) => ({ topic, weak: weakFoundations(data, topic, await api.prerequisiteChain(topic, true).catch(() => [])) })),
+    ).then((found) => !cancelled && setFoundations(found.filter((f) => f.weak.length)));
+    return () => {
+      cancelled = true;
+    };
+  }, [data]);
 
   if (error) return <div className="empty-state ai-error">{error}</div>;
   if (!data) return <div className="study-view loading" />;
@@ -691,6 +783,31 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
           </button>
         )}
       </header>
+
+      {foundations.length > 0 && (
+        <section className="weak-foundations">
+          <h3>Weak foundations</h3>
+          <ul>
+            {foundations.map((f) => (
+              <li key={f.topic} className="weak-foundation">
+                You're missing questions in <b>{baseName(f.topic)}</b>, and also in{" "}
+                {f.weak.map((s, i) => (
+                  <span key={s.topic}>
+                    {i > 0 && (i === f.weak.length - 1 ? " and " : ", ")}
+                    <button className="link" onClick={() => actions.open(s.topic, { kind: "topic" })}>
+                      {baseName(s.topic)}
+                    </button>
+                  </span>
+                ))}
+                , which come{f.weak.length === 1 ? "s" : ""} before it.{" "}
+                <button className="small" onClick={() => actions.reviewPrereqs(f.topic)}>
+                  Review prerequisites
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section>
         <h3>Topics</h3>

@@ -505,6 +505,70 @@ fn set_exam_group(state: State<AppState>, path: String, group: ExamGroup) -> Cmd
     with_vault(&state, |v| v.set_exam_group(&path, group))
 }
 
+// ---- Graph and prerequisites -----------------------------------------------
+
+#[tauri::command(async)]
+fn graph(state: State<AppState>, with_notes: bool) -> CmdResult<studyaid_core::graph::Graph> {
+    with_vault(&state, |v| v.graph(with_notes))
+}
+
+#[tauri::command]
+fn topic_links(state: State<AppState>, topic: String) -> CmdResult<studyaid_core::links::TopicLinks> {
+    with_vault(&state, |v| v.topic_links(&topic))
+}
+
+#[tauri::command]
+fn set_prerequisites(
+    state: State<AppState>,
+    topic: String,
+    prerequisites: Vec<String>,
+) -> CmdResult<studyaid_core::links::TopicLinks> {
+    with_vault(&state, |v| v.set_prerequisites(&topic, &prerequisites))
+}
+
+#[tauri::command]
+fn prerequisite_chain(
+    state: State<AppState>,
+    topic: String,
+    whole: bool,
+) -> CmdResult<Vec<studyaid_core::links::ChainStep>> {
+    with_vault(&state, |v| v.prerequisite_chain(&topic, whole))
+}
+
+#[tauri::command]
+fn add_related(state: State<AppState>, topic: String, other: String) -> CmdResult<studyaid_core::links::TopicLinks> {
+    with_vault(&state, |v| v.add_related(&topic, &other))
+}
+
+#[tauri::command]
+fn remove_related(state: State<AppState>, topic: String, other: String) -> CmdResult<()> {
+    with_vault(&state, |v| v.remove_related(&topic, &other))
+}
+
+#[tauri::command]
+fn dismiss_link(state: State<AppState>, a: String, b: String) -> CmdResult<()> {
+    with_vault(&state, |v| v.dismiss_link(&a, &b))
+}
+
+#[tauri::command]
+fn topic_material(state: State<AppState>, topic: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.topic_material(&topic, studyaid_core::ai::concepts::MAX_MATERIAL))
+}
+
+#[tauri::command]
+fn concept_map(state: State<AppState>, topic: String) -> CmdResult<Option<studyaid_core::ai::concepts::ConceptMap>> {
+    with_vault(&state, |v| Ok(v.concept_map(&topic)))
+}
+
+#[tauri::command]
+fn save_concept_map(
+    state: State<AppState>,
+    topic: String,
+    map: studyaid_core::ai::concepts::ConceptMap,
+) -> CmdResult<String> {
+    with_vault(&state, |v| v.save_concept_map(&topic, &map))
+}
+
 #[tauri::command]
 fn set_exam_graded(state: State<AppState>, path: String, graded: bool) -> CmdResult<ExamSet> {
     with_vault(&state, |v| v.set_exam_graded(&path, graded))
@@ -561,6 +625,18 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             startup,
+            graph,
+            topic_links,
+            set_prerequisites,
+            prerequisite_chain,
+            add_related,
+            remove_related,
+            dismiss_link,
+            topic_material,
+            concept_map,
+            save_concept_map,
+            ai::ai_estimate_concepts,
+            ai::ai_concepts,
             save_settings,
             ai::ai_status,
             ai::ai_save_settings,

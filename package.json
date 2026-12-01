@@ -1,7 +1,7 @@
 {
   "name": "studyaid",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,8 @@
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
+    "@types/d3-force": "^3.0.10",
+    "d3-force": "^3.0.1",
     "jszip": "^3.10.2",
     "katex": "^0.19.1",
     "mammoth": "^1.13.0",

@@ -403,6 +403,9 @@ export default function Sidebar({
         <button onClick={() => actions.weakAreas()} title="See which topics and questions you miss most">
           ◎ Weak areas
         </button>
+        <button onClick={() => actions.graph()} title="See how your topics connect (Ctrl+G)">
+          ⬡ Graph
+        </button>
       </div>
       <nav
         ref={navRef}

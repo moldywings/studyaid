@@ -6,6 +6,7 @@ import type { AiSettings, Card, CardInput, DeckSummary, Hit, ModelInfo, Provider
 import { DEFAULT_SETTINGS } from "./types";
 import type { ExamGroup, ExamPart, ExamRun, ExamSet, QuestionFields, QuestionInput, Response } from "./types";
 import * as Q from "./mockQuestions";
+import * as G from "./mockGraph";
 
 const files = new Map<string, string | Uint8Array>();
 const dirs = new Set<string>([""]);
@@ -127,6 +128,18 @@ function seed() {
   put(
     "Math/Calculus 1/Derivative rules.md",
     "# Derivative rules\n\n- Power rule: $\\frac{d}{dx} x^n = n x^{n-1}$\n- Product rule: $(fg)' = f'g + fg'$\n",
+  );
+  put(
+    "Biology/Cell Biology/Mitosis/Cell growth.md",
+    "# Cell growth\n\nEach division doubles the number of cells, so a population of cells grows exponentially: $N(t) = N_0 \\cdot 2^{t/T}$, where $T$ is the doubling time. Bacteria divide every 20 minutes in good conditions, so the population doubling is fast; growth slows when nutrients run out.\n",
+  );
+  put(
+    "Math/Calculus 2/Calculus 2.md",
+    "---\nprerequisites:\n- '[[Calculus 1]]'\n---\n# Calculus 2\n\nIntegrals, series and differential equations.\n",
+  );
+  put(
+    "Math/Calculus 2/Exponential growth.md",
+    "# Exponential growth\n\nWhen a population grows at a rate proportional to its size, $\\frac{dN}{dt} = kN$, so $N = N_0 e^{kt}$. The doubling time is $T = \\ln 2 / k$. Bacteria cells dividing in a dish are the classic example: the population doubles every doubling time until growth slows.\n",
   );
   card("Math/Calculus 1", "power-rule", "What is $\\frac{d}{dx} x^n$?", "$n x^{n-1}$");
 }
@@ -313,6 +326,15 @@ function fail(msg: string): never {
 
 const qfs: Q.MockFs = { files, put, parent, base, today, fail };
 Q.seedQuestions(qfs);
+const gfs: G.GraphFs = {
+  ...qfs,
+  topics() {
+    const out: string[] = [];
+    const walk = (nodes: TreeNode[]) => nodes.forEach((n) => n.kind === "topic" && (out.push(n.path), walk(n.children)));
+    walk(children(""));
+    return out;
+  },
+};
 
 function logCard(path: string, rating: Rating) {
   const c = parseCard(path);
@@ -613,6 +635,26 @@ const commands: Record<string, (a: any) => unknown> = {
     const seen = new Set<string>();
     const all = topics.flatMap((t) => Q.questionsUnder(qfs, t, true)).filter((q) => !seen.has(q.path) && seen.add(q.path));
     return shuffled(all).slice(0, count);
+  },
+  graph: ({ withNotes }: { withNotes: boolean }) => G.graph(gfs, withNotes, pdfText),
+  topic_links: ({ topic }: { topic: string }) => G.topicLinks(gfs, topic),
+  set_prerequisites: ({ topic, prerequisites }: { topic: string; prerequisites: string[] }) => G.setPrerequisites(gfs, topic, prerequisites),
+  prerequisite_chain: ({ topic, whole }: { topic: string; whole: boolean }) => G.chain(gfs, topic, whole),
+  add_related: ({ topic, other }: { topic: string; other: string }) => G.addRelated(gfs, topic, other),
+  remove_related: ({ topic, other }: { topic: string; other: string }) => G.removeRelated(gfs, topic, other),
+  dismiss_link: ({ a, b }: { a: string; b: string }) => G.dismiss(a, b),
+  topic_material: ({ topic }: { topic: string }) =>
+    [...files]
+      .filter(([f, c]) => f.startsWith(`${topic}/`) && typeof c === "string" && !f.endsWith("Key ideas.md"))
+      .map(([f, c]) => `--- ${f.slice(topic.length + 1)} ---\n${c}`)
+      .join("\n\n"),
+  concept_map: ({ topic }: { topic: string }) => {
+    const t = files.get(`${topic}/Key ideas.md`);
+    return typeof t === "string" ? G.readIdeas(t) : null;
+  },
+  save_concept_map: ({ topic, map }: { topic: string; map: import("./types").ConceptMap }) => {
+    put(`${topic}/Key ideas.md`, G.ideasNote(topic, map));
+    return `${topic}/Key ideas.md`;
   },
   weak_areas: ({ topic }: { topic: string | null }) => Q.weakAreas(qfs, topic),
   log_chat_points: ({ note, points }: { note: string; points: { kind: string; topic: string; point: string }[] }) => {
@@ -995,6 +1037,23 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       if (sm && lines.length) summaries.push({ page, heading: lines[0], summary: `Preview summary of page ${page}: ${lines.slice(1, 3).join(" ").slice(0, 120)}` });
     }
     return { highlights, summaries, costUsd: aiCharge(0.002 * pages.length) };
+  },
+  ai_estimate_concepts: ({ material }: { material: string }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.fastModel} in Settings first.`);
+    const max = ((Math.min(material.length, 40000) / 2.5 + 900) * p!.input + 3000 * p!.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // The preview "finds" the bold words and headings in the material.
+  ai_concepts: async ({ topic, material }: { topic: string; material: string }) => {
+    aiReady();
+    await wait(400);
+    const found = [...new Set([...material.matchAll(/\*\*([^*]{2,40})\*\*|^#{1,3} (.{2,40})$/gm)].map((m) => (m[1] ?? m[2]).trim()))].slice(0, 8);
+    const names = found.length >= 3 ? found : [topic.split("/").pop()!, "Prophase", "Metaphase", "Anaphase", "Telophase"];
+    const ideas = names.map((name) => ({ name, summary: `Preview summary of ${name}.` }));
+    const links = names.slice(1).map((n, i) => ({ from: names[i], to: n, label: i === 0 ? "includes" : "comes before" }));
+    return { ideas, links, costUsd: aiCharge(0.002) };
   },
   ai_estimate_review_chat: ({ chat, library }: { chat: string; library: string }) => {
     aiReady();

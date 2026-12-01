@@ -202,7 +202,23 @@ export default function NoteView({
               {props.map(([k, v]) => (
                 <div key={k} className="property">
                   <dt>{k}</dt>
-                  <dd>{v}</dd>
+                  <dd>
+                    {v.map((item, i) => {
+                      const link = /^\[\[([^\]]+)\]\]$/.exec(item);
+                      return (
+                        <span key={i}>
+                          {i > 0 && ", "}
+                          {link ? (
+                            <button className="link internal-link" onClick={(e) => void actions.openLink(link[1], path, e.ctrlKey || e.metaKey)}>
+                              {link[1].split("|").pop()}
+                            </button>
+                          ) : (
+                            item
+                          )}
+                        </span>
+                      );
+                    })}
+                  </dd>
                 </div>
               ))}
             </dl>

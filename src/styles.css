@@ -2287,10 +2287,11 @@ button.small {
   padding: 0 10px 8px;
 }
 .sidebar-modes button {
-  flex: 1;
-  font-size: 12.5px;
-  padding: 5px 8px;
+  flex: 1 1 auto;
+  font-size: 12px;
+  padding: 5px 4px;
   background: none;
+  white-space: nowrap;
 }
 .pdf-ai {
   display: flex;
@@ -2982,4 +2983,393 @@ h1 .graded-pill {
 .inline-number {
   width: 3.6em;
   padding: 1px 4px;
+}
+
+/* ---- Graph ---------------------------------------------------------------- */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.graph-view {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  position: relative;
+}
+.graph-canvas {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+}
+.graph-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.graph-canvas canvas:active {
+  cursor: grabbing;
+}
+.graph-message {
+  position: absolute;
+  top: 40%;
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+.graph-zoom {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 2px;
+}
+.graph-legend {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.graph-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.lg-line {
+  display: inline-block;
+  width: 22px;
+  border-top: 1.5px solid var(--text-faint);
+}
+.lg-related {
+  border-top-style: dotted;
+  border-top-width: 2px;
+}
+.lg-prereq {
+  border-top-color: var(--warning);
+  position: relative;
+}
+.lg-prereq::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: -4.5px;
+  border-left: 6px solid var(--warning);
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+}
+.lg-suggested {
+  border-top-style: dashed;
+}
+.graph-panel {
+  width: 270px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg-alt);
+  overflow-y: auto;
+  padding: 10px 14px 18px;
+  font-size: 13.5px;
+}
+.graph-panel-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.graph-panel-head input {
+  flex: 1;
+  min-width: 0;
+}
+.graph-panel section {
+  margin-top: 16px;
+}
+.graph-panel h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.graph-panel .checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.graph-local {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-hover);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.graph-local p {
+  margin: 0;
+}
+.graph-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.graph-seg button {
+  border: none;
+  border-radius: 0;
+  background: none;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.graph-seg button + button {
+  border-left: 1px solid var(--border);
+}
+.graph-seg button.is-active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.graph-subjects {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.graph-subjects li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+}
+.graph-subjects i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.graph-suggestions ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.graph-suggestions li {
+  padding: 7px 8px;
+  margin: 0 -8px;
+  border-radius: var(--radius);
+}
+.graph-suggestions li:hover {
+  background: var(--bg-hover);
+}
+.graph-suggestion-buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+}
+.graph-count {
+  margin-top: 18px;
+}
+
+/* ---- Prerequisites ---------------------------------------------------------- */
+
+.topic-links {
+  margin: 4px 0 12px;
+  font-size: 13.5px;
+}
+.topic-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 4px 0;
+}
+.topic-links-row .spacer {
+  flex: 1;
+}
+.topic-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-active);
+}
+.topic-pill button.link {
+  color: var(--text);
+}
+.topic-pill.is-missing {
+  color: var(--text-faint);
+  border: 1px dashed var(--border);
+  background: none;
+}
+.inherited .topic-pill {
+  background: none;
+  border: 1px solid var(--border);
+}
+.pill-x {
+  border: none;
+  background: none;
+  padding: 0 0 0 4px;
+  color: var(--text-faint);
+  font-size: 13px;
+  line-height: 1;
+}
+.pill-x:hover {
+  color: var(--danger);
+  background: none;
+}
+.weak-foundation {
+  margin: 10px 0;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  border-left: 3px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  line-height: 1.7;
+}
+.weak-foundation button.link {
+  color: var(--text);
+  text-decoration: underline;
+}
+.weak-foundations ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.prereq-editor {
+  width: min(520px, 94vw);
+}
+.prereq-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+}
+.prereq-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.prereq-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.prereq-add select {
+  flex: 1;
+  min-width: 0;
+}
+.prereq-view {
+  padding: 24px 32px 64px;
+}
+.prereq-view h1 {
+  margin: 2px 0 0;
+}
+.prereq-canvas {
+  position: relative;
+  margin: 28px 0 10px;
+}
+.prereq-arrows {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.prereq-arrow {
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-width: 1.6;
+}
+.prereq-arrow.is-lit {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+}
+.prereq-box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 12px;
+  text-align: left;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.prereq-box:hover {
+  border-color: var(--accent);
+}
+.prereq-box.is-target {
+  border: 2px solid var(--accent);
+}
+.prereq-box.is-weak {
+  border-left: 4px solid var(--danger);
+}
+.prereq-box > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.prereq-name {
+  font-weight: 600;
+}
+.prereq-known {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.prereq-known i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.dot-good {
+  background: var(--success);
+}
+.dot-ok {
+  background: var(--warning);
+}
+.dot-weak {
+  background: var(--danger);
+}
+.prereq-leads {
+  margin-top: 18px;
+}
+.review-scope {
+  margin: 4px 0 14px;
+}
+.exam-past {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.graph-ideas .checkbox {
+  margin-bottom: 6px;
+}
+.graph-idea {
+  margin: 6px 0;
+  line-height: 1.5;
 }

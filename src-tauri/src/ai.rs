@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use studyaid_core::ai::annotate::{self, Annotations, PageText};
+use studyaid_core::ai::chat_review::{self, ChatReview};
 use studyaid_core::ai::assistant::{self, Step, Turn};
 use studyaid_core::ai::guard::{Guard, Limits};
 use studyaid_core::ai::ledger::{Ledger, Spent, UsageRecord};
@@ -19,7 +20,7 @@ use studyaid_core::ai::provider::{
     ChatRequest, ChatResponse, Finish, HttpRequest, Image, ModelInfo, ProviderKind,
 };
 use studyaid_core::ai::tasks::{
-    self, ExamPart, ExamQuestion, ExplainStyle, GeneratedCard, GeneratedQuestion, PhotoGrade, Tier,
+    self, ExamPart, ExamQuestion, ExampleQuestion, ExplainStyle, GeneratedCard, GeneratedQuestion, PhotoGrade, Tier,
     WrittenAnswer,
 };
 use studyaid_core::questions::{Grade, QuestionKind};
@@ -725,10 +726,11 @@ pub fn ai_estimate_exam(
     topics: Vec<String>,
     paper: ExamPart,
     key: Option<ExamPart>,
+    graded: Option<bool>,
 ) -> CmdResult<Estimate> {
     estimate(
         &app,
-        &tasks::exam_request(&owner, &topics, paper, key),
+        &tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false)),
         Tier::Smart,
     )
 }
@@ -743,6 +745,7 @@ pub async fn ai_read_exam(
     topics: Vec<String>,
     paper: ExamPart,
     key: Option<ExamPart>,
+    graded: Option<bool>,
 ) -> CmdResult<ExamReadResult> {
     check_pages(
         &[Some(&paper), key.as_ref()]
@@ -750,7 +753,7 @@ pub async fn ai_read_exam(
             .flatten()
             .collect::<Vec<_>>(),
     )?;
-    let req = tasks::exam_request(&owner, &topics, paper, key);
+    let req = tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false));
     let (questions, cost) = run(&app, &state, "read-exam", Tier::Smart, req, None, |r| {
         tasks::parse_exam_questions(&r.text, &topics)
     })
@@ -846,6 +849,87 @@ pub async fn ai_annotate(
     .await?;
     Ok(AnnotateResult {
         annotations,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[tauri::command]
+pub fn ai_estimate_review_chat(
+    app: AppHandle,
+    chat: String,
+    library: String,
+    topic: String,
+    part: usize,
+    of: usize,
+) -> CmdResult<Estimate> {
+    estimate(
+        &app,
+        &chat_review::request(&chat, &library, &topic, part, of),
+        Tier::Smart,
+    )
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatReviewResult {
+    #[serde(flatten)]
+    review: ChatReview,
+    cost_usd: f64,
+}
+
+/// What a study chat with another AI shows about the student: the points
+/// they struggled with or got right, filed under their topics.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn ai_review_chat(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    chat: String,
+    library: String,
+    topics: Vec<String>,
+    topic: String,
+    part: usize,
+    of: usize,
+) -> CmdResult<ChatReviewResult> {
+    let req = chat_review::request(&chat, &library, &topic, part, of);
+    let (review, cost) = run(&app, &state, "review-chat", Tier::Smart, req, None, |r| {
+        chat_review::parse(&r.text, &topics, &topic)
+    })
+    .await?;
+    Ok(ChatReviewResult {
+        review,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[tauri::command]
+pub fn ai_estimate_modeled(
+    app: AppHandle,
+    examples: Vec<ExampleQuestion>,
+    topics: Vec<String>,
+    count: u32,
+) -> CmdResult<Estimate> {
+    estimate(&app, &tasks::modeled_request(&examples, &topics, count), Tier::Smart)
+}
+
+/// New problems for an exam, modeled on the student's past and uploaded
+/// exam problems. Each comes back with the number of the example it's based on.
+#[tauri::command]
+pub async fn ai_modeled_questions(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    examples: Vec<ExampleQuestion>,
+    topics: Vec<String>,
+    count: u32,
+) -> CmdResult<ExamReadResult> {
+    let req = tasks::modeled_request(&examples, &topics, count);
+    let n = examples.len();
+    let (questions, cost) = run(&app, &state, "modeled", Tier::Smart, req, None, |r| {
+        tasks::parse_modeled(&r.text, &topics, n, count)
+    })
+    .await?;
+    Ok(ExamReadResult {
+        questions,
         cost_usd: micros_to_dollars(cost),
     })
 }

@@ -147,6 +147,18 @@ Speed = distance ÷ time = {{d}} ÷ {{t}} = {{v}} km/h.
   no variables, so they're checked automatically. Anything that can't be marked automatically becomes a short answer
   rather than being dropped, and the student checks every question before it's saved. Runs of an uploaded exam use
   the id `<exam folder>#<time>`.
+- **Graded work** is an uploaded exam whose note has `graded: true`: the paper is the student's own work with the
+  grader's marks. Reading it also asks for each problem's `myAnswer`, `earned`/`possible` marks (from the marks on
+  the paper, judged by the model when there are none) and the grader's comments. When the questions are saved, the
+  marks are logged as one run of that exam (`<exam folder>#graded-<time>`, score = earned / possible, right only with
+  full marks), so lost points count in weak areas, and a "My marks" table goes into the exam's note.
+- **Problems modeled on past exams** (`ai/tasks.rs::modeled_request`): when the topics picked for a new exam (or their
+  subtopics) have uploaded, past or graded exams, exam setup offers to have the stronger model write new problems
+  like them. It gets the exams' problems as numbered examples (alternating between exams, up to about 40,000
+  characters) and writes each new problem from one example, keeping its kind, structure, skill and difficulty but
+  changing the specifics, preferring templates for numeric problems so the numbers change on every attempt. The new
+  problems are saved in their topics' question pools with `source` linking to the exam they follow, and make up part
+  of the exam; the rest come from the pool as usual.
 
 ### AI
 
@@ -292,6 +304,23 @@ m:ss" for the moment it's at and "Open on YouTube". A timestamp link seeks the p
 note, and anywhere else (a card, another note, a question) opens the video's note at that moment. Offline, the player
 is replaced by a notice and the transcript still works.
 
+### Imported chats
+
+"Import a chat" (on a topic, in the sidebar menu, and on the weak-areas page) takes a study chat with another AI,
+such as ChatGPT walking the student through homework (`src/lib/chats.ts`). It accepts the copied chat, where lines
+like "You said:" and "ChatGPT said:" split it into turns, or a ChatGPT share link: the shell fetches the page and the
+chat is found in the data the page is built from (React Router's turbo-stream, older pages' `__NEXT_DATA__`, or the
+rendered messages). Share links couldn't be tested against chatgpt.com from the build machine, so pasting stays the
+reliable way.
+
+The stronger model reads the chat with an outline of the topics (`ai/chat_review.rs`; long chats in parts of about
+60,000 characters) and answers with a title, a summary and points: struggles (wrong answers, hints needed, repeated
+questions) and strengths, each filed under a topic. The chat is saved as a note in the topic (`chat:`, `source:`,
+`imported:` frontmatter, the points, then the chat itself with the other AI's headings demoted), and the points go
+to `.studyaid/chats.jsonl` (one line per point, `path` = the note plus `#n`), which the weak-areas view reads like
+answers: a struggle is a miss and a strength a right answer. Importing to the same note again replaces its points.
+The result offers cards or practice questions made from the struggles.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
@@ -316,7 +345,8 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
    past exams, kept apart from generated ones), the weak-areas view, and dragging topics to reorder or move them.
 4. **Assistant, import and annotation** (done): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import (done), PDF highlights and
-   notes (done), AI annotation (done), web pages and YouTube transcripts (done).
+   notes (done), AI annotation (done), web pages and YouTube transcripts (done). Added along the way: importing
+   chats with other AIs and graded work for weak areas, exams with problems modeled on past exams, and a tab menu.
 5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains,
    a view of a topic with its prerequisites (major topics only), and "Review prerequisites", one exam combining the
    prerequisites' questions and exams (direct prerequisites or the whole chain).

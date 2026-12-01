@@ -403,6 +403,17 @@ pub struct ExamQuestion {
     pub number: String,
     #[serde(default)]
     pub topic: String,
+    /// For graded work: what the student wrote, as it appears on the paper.
+    #[serde(default)]
+    pub my_answer: String,
+    /// For graded work: marks given and marks possible, when shown.
+    #[serde(default)]
+    pub earned: Option<f64>,
+    #[serde(default)]
+    pub possible: Option<f64>,
+    /// For graded work: the grader's comments.
+    #[serde(default)]
+    pub feedback: String,
     #[serde(flatten)]
     pub question: GeneratedQuestion,
 }
@@ -417,16 +428,35 @@ pub struct ExamPart {
     pub images: Vec<Image>,
 }
 
-fn exam_schema() -> Value {
+fn exam_schema(graded: bool) -> Value {
     let mut schema = questions_schema();
     let item = &mut schema["properties"]["questions"]["items"];
     item["properties"]["number"] = json!({"type": "string"});
     item["properties"]["topic"] = json!({"type": "string"});
+    if graded {
+        item["properties"]["myAnswer"] = json!({"type": "string"});
+        item["properties"]["earned"] = json!({"type": "number"});
+        item["properties"]["possible"] = json!({"type": "number"});
+        item["properties"]["feedback"] = json!({"type": "string"});
+    }
     let required = item["required"].as_array_mut().expect("required is a list");
+    if graded {
+        for k in ["feedback", "possible", "earned", "myAnswer"] {
+            required.insert(0, json!(k));
+        }
+    }
     required.insert(0, json!("topic"));
     required.insert(0, json!("number"));
     schema
 }
+
+const GRADED_SYSTEM: &str = r#"
+
+This paper is the student's own work, already graded: their answers and the grader's marks and comments are on it. For each question, also report:
+- "myAnswer": what the student wrote, briefly (their final answer and the key step), or "" if they left it blank.
+- "earned" and "possible": the marks given and the marks it was worth, as numbers, from the grader's marks (a tick with no number is full marks; a cross is 0). If the paper shows no marks for a question, judge it yourself against the answer: "possible" 1, and "earned" 1, 0.5 or 0. Use -1 for both only if you can't tell at all.
+- "feedback": the grader's comments on that question, copied, or "" if there are none.
+"answer" and "explanation" are still the correct answer and why, from the key or the grader's corrections, not the student's answer."#;
 
 const EXAM_SYSTEM: &str = r#"You turn a student's exam or quiz, and its answer key, into questions for their study app, so they can take it again and have it graded.
 
@@ -450,7 +480,7 @@ Answer with JSON only, in exactly this shape:
 
 /// Reads an uploaded exam and its answer key into questions. `topics` are
 /// the topics a question can be filed under.
-pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option<ExamPart>) -> ChatRequest {
+pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option<ExamPart>, graded: bool) -> ChatRequest {
     let topic_list = if topics.is_empty() {
         format!("- {owner}")
     } else {
@@ -481,11 +511,16 @@ pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option
     }
     let mut images = paper.images;
     images.extend(key.map(|k| k.images).unwrap_or_default());
+    let system = if graded {
+        format!("{EXAM_SYSTEM}{GRADED_SYSTEM}")
+    } else {
+        EXAM_SYSTEM.to_string()
+    };
     ChatRequest {
-        system: EXAM_SYSTEM.into(),
+        system,
         user,
         max_tokens: 16_000,
-        json_schema: Some(exam_schema()),
+        json_schema: Some(exam_schema(graded)),
         quick: false,
         images,
     }
@@ -539,12 +574,148 @@ pub fn parse_exam_questions(text: &str, topics: &[String]) -> Result<Vec<ExamQue
             clean_question(q);
         }
         e.number = e.number.trim().trim_end_matches(['.', ')']).trim().to_string();
+        e.my_answer = e.my_answer.trim().to_string();
+        e.feedback = e.feedback.trim().to_string();
+        // Marks only when both make sense.
+        match (e.earned, e.possible) {
+            (Some(got), Some(of)) if of > 0.0 && got >= 0.0 && got.is_finite() && of.is_finite() => {
+                e.earned = Some(got.min(of));
+            }
+            _ => {
+                e.earned = None;
+                e.possible = None;
+            }
+        }
         let t = e.topic.trim().trim_matches('/');
         e.topic = topics.iter().find(|x| x.as_str() == t).cloned().unwrap_or_default();
         out.push(e);
     }
     if out.is_empty() {
         return Err("no questions were found in the exam".into());
+    }
+    Ok(out)
+}
+
+// ---- New problems modeled on past exams -----------------------------------
+
+/// Most new problems written in one request.
+pub const MAX_MODELED: u32 = 20;
+/// Example problems are cut to about this many characters in all.
+const MODELED_EXAMPLE_CHARS: usize = 40_000;
+
+/// A problem from one of the student's uploaded or past exams, shown to the
+/// model as an example to write new problems like.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExampleQuestion {
+    /// Where it's from, such as "Midterm 2025, question 3".
+    pub label: String,
+    pub topic: String,
+    pub kind: QuestionKind,
+    pub prompt: String,
+    #[serde(default)]
+    pub answer: String,
+}
+
+const MODELED_SYSTEM: &str = r#"You write new exam problems for a student, closely modeled on problems from their real exams (past exams, their own quizzes and graded work), so practice exams feel like the real thing.
+
+You get example problems, numbered. For each new problem, take one example as its model: keep the kind of question, its structure, the skill it tests, its difficulty and the style of its wording, but change the specifics (the numbers, functions, substances, objects or scenario) so it is a genuinely new problem, not a copy. Spread the new problems over the examples and their topics; base at most two new problems on the same example. Every problem needs a correct answer and a short explanation that shows the method.
+
+Set "number" to the number of the example it's modeled on, and "topic" to that example's topic, copied exactly from the list of topics.
+
+When a problem is a calculation with a single numeric answer, prefer "template", so its numbers change each time it is practised. Otherwise use the example's own kind.
+
+"#;
+
+/// Asks for `count` new problems modeled on `examples`, filed under
+/// `topics`.
+pub fn modeled_request(examples: &[ExampleQuestion], topics: &[String], count: u32) -> ChatRequest {
+    let count = count.clamp(1, MAX_MODELED);
+    let kinds_at = QUESTIONS_SYSTEM.find("Kinds, and which fields").unwrap_or(0);
+    let kinds_end = QUESTIONS_SYSTEM.find("Answer with JSON only").unwrap_or(QUESTIONS_SYSTEM.len());
+    let system = format!(
+        "{MODELED_SYSTEM}{}Answer with JSON only, in exactly this shape:\n{{\"questions\": [{{\"number\": \"1\", \"topic\": \"...\", \"kind\": \"...\", \"prompt\": \"...\", \"choices\": [{{\"text\": \"...\", \"correct\": false}}], \"answer\": \"...\", \"explanation\": \"...\", \"variables\": [], \"conditions\": [], \"decimals\": 0, \"unit\": \"\"}}]}}",
+        &QUESTIONS_SYSTEM[kinds_at..kinds_end]
+    );
+    let mut used = 0;
+    let mut shown = Vec::new();
+    for (i, e) in examples.iter().enumerate() {
+        let answer = if e.answer.trim().is_empty() {
+            String::new()
+        } else {
+            format!("\nAnswer: {}", e.answer.trim())
+        };
+        let block = format!(
+            "<example number=\"{}\" topic=\"{}\" kind=\"{}\" from=\"{}\">\n{}{answer}\n</example>",
+            i + 1,
+            e.topic.trim_matches('/'),
+            e.kind.id(),
+            e.label.replace('"', "'"),
+            e.prompt.trim()
+        );
+        if used + block.len() > MODELED_EXAMPLE_CHARS && !shown.is_empty() {
+            break;
+        }
+        used += block.len();
+        shown.push(block);
+    }
+    let topic_list = topics
+        .iter()
+        .map(|t| format!("- {}", t.trim_matches('/')))
+        .collect::<Vec<_>>()
+        .join("\n");
+    ChatRequest {
+        system,
+        user: format!(
+            "Topics:\n{topic_list}\n\nWrite {count} new problems modeled on these examples.\n\n{}",
+            shown.join("\n\n")
+        ),
+        max_tokens: 2_000 + 700 * count,
+        json_schema: Some(exam_schema(false)),
+        quick: false,
+        images: vec![],
+    }
+}
+
+/// Reads the new problems, keeping only those the app can show and mark.
+/// `number` stays the example each was modeled on ("" if unknown).
+pub fn parse_modeled(text: &str, topics: &[String], examples: usize, max: u32) -> Result<Vec<ExamQuestion>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        questions: Vec<ExamQuestion>,
+    }
+    let answer: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid question JSON ({e})"))?;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for mut e in answer.questions {
+        clean_question(&mut e.question);
+        if !seen.insert(e.question.prompt.to_lowercase()) {
+            continue;
+        }
+        if Question::preview(&e.question).validate().is_err() {
+            continue;
+        }
+        let n = e.number.trim().trim_end_matches(['.', ')']).trim();
+        e.number = n
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n >= 1 && n <= examples)
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        let t = e.topic.trim().trim_matches('/');
+        e.topic = topics.iter().find(|x| x.as_str() == t).cloned().unwrap_or_default();
+        e.my_answer.clear();
+        e.feedback.clear();
+        e.earned = None;
+        e.possible = None;
+        out.push(e);
+        if out.len() >= max.clamp(1, MAX_MODELED) as usize {
+            break;
+        }
+    }
+    if out.is_empty() {
+        return Err("the answer had no usable problems".into());
     }
     Ok(out)
 }
@@ -897,6 +1068,7 @@ mod tests {
             &topics,
             ExamPart { text: "1. What is a cell?\n[page 2 is a picture]".into(), images: vec![pic.clone()] },
             Some(ExamPart { text: "1. The unit of life".into(), images: vec![pic.clone(), pic] }),
+            false,
         );
         assert!(req.user.contains("- Biology/Genetics"));
         assert!(req.user.contains("<answer_key>\n1. The unit of life"));
@@ -905,10 +1077,71 @@ mod tests {
         assert!(check_size(&req).is_ok());
         let schema = req.json_schema.unwrap();
         assert_eq!(schema["properties"]["questions"]["items"]["required"][0], "number");
+        assert!(schema["properties"]["questions"]["items"]["properties"].get("earned").is_none());
+        assert!(!req.system.contains("already graded"));
 
-        let no_key = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None);
+        let no_key = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None, false);
         assert!(no_key.user.contains("No answer key was uploaded"));
         assert!(no_key.user.contains("- Biology"));
+
+        let graded = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None, true);
+        assert!(graded.system.contains("already graded"));
+        let items = &graded.json_schema.unwrap()["properties"]["questions"]["items"];
+        assert_eq!(items["properties"]["earned"]["type"], "number");
+        assert!(items["required"].as_array().unwrap().contains(&json!("myAnswer")));
+    }
+
+    #[test]
+    fn modeled_problems_follow_the_examples() {
+        let ex = |label: &str, topic: &str, prompt: &str| ExampleQuestion {
+            label: label.into(),
+            topic: topic.into(),
+            kind: QuestionKind::ShortAnswer,
+            prompt: prompt.into(),
+            answer: "2x".into(),
+        };
+        let examples = vec![
+            ex("Midterm, question 1", "Calc/Derivatives", "Differentiate $x^2$."),
+            ex("Quiz \"3\", question 2", "Calc/Limits", "Find $\\lim_{x\\to 0} \\frac{\\sin x}{x}$."),
+        ];
+        let topics = vec!["Calc/Derivatives".to_string(), "Calc/Limits".to_string()];
+        let req = modeled_request(&examples, &topics, 50);
+        assert!(req.user.contains("Write 20 new problems"));
+        assert!(req.user.contains(r#"<example number="2" topic="Calc/Limits" kind="short-answer" from="Quiz '3', question 2">"#));
+        assert!(req.user.contains("Answer: 2x"));
+        assert!(req.system.contains("Kinds, and which fields") && req.system.contains("\"number\": \"1\""));
+        assert!(!req.system.contains("from their own study material"));
+        assert!(check_size(&req).is_ok());
+
+        let text = r#"{"questions":[
+          {"number":"1","topic":"Calc/Derivatives","kind":"short-answer","prompt":"Differentiate $x^3$.","choices":[],"answer":"3x^2","explanation":"Power rule.","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"9","topic":"Elsewhere","kind":"template","prompt":"Slope of {{a}}x at any point?","choices":[],"answer":"a","explanation":"","variables":["a: 2 to 9"],"conditions":[],"decimals":0,"unit":""},
+          {"number":"2","topic":"Calc/Limits","kind":"template","prompt":"Broken {{b}}","choices":[],"answer":"q","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"1","topic":"Calc/Derivatives","kind":"short-answer","prompt":"differentiate $x^3$.","choices":[],"answer":"3x^2","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}
+        ]}"#;
+        let qs = parse_modeled(text, &topics, examples.len(), 10).unwrap();
+        assert_eq!(qs.len(), 2, "broken templates and repeats are dropped");
+        assert_eq!((qs[0].number.as_str(), qs[0].topic.as_str()), ("1", "Calc/Derivatives"));
+        assert_eq!((qs[1].number.as_str(), qs[1].topic.as_str()), ("", ""), "unknown example and topic");
+        assert_eq!(qs[1].question.variables, vec!["a: 2 to 9".to_string()]);
+        assert!(parse_modeled(r#"{"questions":[]}"#, &topics, 2, 5).is_err());
+    }
+
+    #[test]
+    fn graded_marks_are_checked() {
+        let q = |n: &str, earned: &str, possible: &str| {
+            format!(r#"{{"number":"{n}","topic":"","kind":"short-answer","prompt":"Explain {n}","choices":[],"answer":"x","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":"","myAnswer":" y ","earned":{earned},"possible":{possible},"feedback":" Show work "}}"#)
+        };
+        let text = format!(r#"{{"questions":[{},{},{},{}]}}"#, q("1", "3", "5"), q("2", "-1", "-1"), q("3", "7", "5"), q("4", "1", "0"));
+        let qs = parse_exam_questions(&text, &[]).unwrap();
+        assert_eq!((qs[0].earned, qs[0].possible), (Some(3.0), Some(5.0)));
+        assert_eq!((qs[0].my_answer.as_str(), qs[0].feedback.as_str()), ("y", "Show work"));
+        assert_eq!((qs[1].earned, qs[1].possible), (None, None));
+        assert_eq!((qs[2].earned, qs[2].possible), (Some(5.0), Some(5.0)), "capped at the marks possible");
+        assert_eq!((qs[3].earned, qs[3].possible), (None, None));
+        // Ungraded answers have none of these.
+        let plain = parse_exam_questions(r#"{"questions":[{"number":"1","topic":"","kind":"short-answer","prompt":"P","choices":[],"answer":"a","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}]}"#, &[]).unwrap();
+        assert_eq!(plain[0].earned, None);
     }
 
     #[test]

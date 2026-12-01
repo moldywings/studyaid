@@ -1531,6 +1531,8 @@ summary.callout-title {
 }
 .menu-hint {
   color: var(--text-faint);
+  margin-left: 24px;
+  white-space: nowrap;
 }
 .menu-separator {
   height: 1px;
@@ -2882,4 +2884,102 @@ button.danger-text {
 .add-link-modal textarea {
   width: 100%;
   font: inherit;
+}
+
+/* Import a chat */
+.import-chat-modal {
+  max-width: 600px;
+}
+.import-chat-modal .chat-input {
+  width: 100%;
+  font: inherit;
+  font-size: 0.9em;
+  resize: vertical;
+}
+.import-chat-modal .field select {
+  max-width: 100%;
+}
+.chat-help {
+  margin: 6px 0 10px;
+}
+.chat-help summary {
+  cursor: pointer;
+}
+.chat-help p {
+  margin: 6px 0 0;
+}
+.chat-points {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  max-height: 240px;
+  overflow: auto;
+}
+.chat-points li {
+  margin: 4px 0;
+}
+.weak-view header button + button {
+  margin-left: 8px;
+}
+
+/* Graded work */
+.graded-pill {
+  margin-left: 10px;
+  vertical-align: middle;
+  font-size: 0.55em;
+}
+h1 .graded-pill {
+  font-size: 0.4em;
+}
+.graded-choice {
+  margin: 4px 0 10px;
+}
+.graded-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.85em;
+}
+.graded-marks input {
+  width: 4.4em;
+  padding: 2px 6px;
+}
+.graded-work {
+  margin: 4px 0 6px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--border);
+}
+.graded-work .is-lost {
+  color: var(--danger, #e5484d);
+}
+.graded-work p {
+  margin: 2px 0;
+}
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+/* Exams modeled on past exams */
+.exam-modeled {
+  margin: 14px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.exam-modeled p {
+  margin: 4px 0 0 26px;
+}
+.modeled-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.modeled-row .checkbox {
+  margin: 0;
+}
+.inline-number {
+  width: 3.6em;
+  padding: 1px 4px;
 }

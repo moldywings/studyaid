@@ -56,7 +56,10 @@ function ExamRow({ set, actions }: { set: ExamSet; actions: WorkspaceActions }) 
   return (
     <li className="exam-row">
       <button className="exam-row-main" onClick={() => actions.open(set.path, { kind: "examset" })}>
-        <span className="exam-row-name">{set.name}</span>
+        <span className="exam-row-name">
+          {set.name}
+          {set.graded && <span className="pill graded-pill">graded</span>}
+        </span>
         <span className="muted small">
           {baseName(set.topic)} · {set.questions ? `${set.questions} question${set.questions === 1 ? "" : "s"}` : "no questions yet"}
           {last ? ` · last ${scoreText(last)} on ${shortDate(last.date)}` : ""}
@@ -239,7 +242,10 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
             {baseName(set.topic)}
           </button>
         </p>
-        <h1>{set.name}</h1>
+        <h1>
+          {set.name}
+          {set.graded && <span className="pill graded-pill">graded work</span>}
+        </h1>
         <div className="topic-actions">
           <button className="primary" disabled={!questions.length} onClick={() => actions.takeExam(set.path)}>
             Take exam{questions.length ? ` (${questions.length})` : ""}
@@ -264,6 +270,14 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
           <span className="muted small">Answer key</span>
           {set.key.length ? set.key.map(fileChip) : <span className="muted small"> none</span>}
         </div>
+        {set.graded && set.note && (
+          <div>
+            <span className="muted small">Your marks</span>
+            <button className="file-chip" onClick={() => actions.open(set.note!, { newTab: true, kind: "note" })}>
+              📝 Marks and comments
+            </button>
+          </div>
+        )}
         {other.length > 0 && (
           <div>
             <span className="muted small">Other files</span>
@@ -278,7 +292,10 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
           <ul className="exam-runs">
             {set.runs.map((r) => (
               <li key={r.id}>
-                <span>{shortDate(r.date)}</span>
+                <span>
+                  {shortDate(r.date)}
+                  {r.id.includes("#graded-") ? <span className="muted small"> · graded paper</span> : ""}
+                </span>
                 <span className="muted">{scoreText(r)}</span>
               </li>
             ))}
@@ -399,11 +416,13 @@ async function storeFiles(folder: string, files: Picked[]): Promise<string[]> {
 export function UploadExamModal({
   tree,
   initialTopic,
+  initialGraded = false,
   actions,
   onClose,
 }: {
   tree: TreeNode[];
   initialTopic: string;
+  initialGraded?: boolean;
   actions: WorkspaceActions;
   onClose: () => void;
 }) {
@@ -412,6 +431,7 @@ export function UploadExamModal({
   const [topic, setTopic] = useState(initialTopic && topics.includes(initialTopic) ? initialTopic : (topics[0] ?? ""));
   const [name, setName] = useState("");
   const [group, setGroup] = useState<ExamGroup>("mine");
+  const [graded, setGraded] = useState(initialGraded);
   const [paper, setPaper] = useState<Picked[]>([]);
   const [key, setKey] = useState<Picked[]>([]);
   const [busy, setBusy] = useState(false);
@@ -428,6 +448,7 @@ export function UploadExamModal({
       const paperPaths = await storeFiles(set.path, paper);
       const keyPaths = await storeFiles(set.path, key);
       await api.setExamFiles(set.path, paperPaths, keyPaths);
+      if (graded) await api.setExamGraded(set.path, true);
       actions.refresh();
       onClose();
       actions.open(set.path, { kind: "examset", newTab: true });
@@ -443,14 +464,24 @@ export function UploadExamModal({
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal upload-exam" role="dialog" aria-label="Upload an exam">
         <div className="modal-header">
-          <h2>Upload an exam</h2>
+          <h2>{graded ? "Upload graded work" : "Upload an exam"}</h2>
         </div>
         <p className="muted small">
-          Upload a quiz or exam and its answer key (PDFs, Word files, scans or photos).{" "}
-          {actions.ai.ready
-            ? "Your AI then reads them into questions, matched to the key, for you to check."
-            : "Once AI is set up, it can read them into questions for you; you can also add questions by hand."}
+          {graded
+            ? "Upload work you've had graded (PDFs, Word files, scans or photos), with the answer key if you have one. "
+            : "Upload a quiz or exam and its answer key (PDFs, Word files, scans or photos). "}
+          {!actions.ai.ready
+            ? "Once AI is set up, it can read them into questions for you; you can also add questions by hand."
+            : graded
+              ? "Your AI then reads each problem, your answer and your marks. The problems become questions you can retake, and the ones you lost points on count in your weak areas."
+              : "Your AI then reads them into questions, matched to the key, for you to check."}
         </p>
+        <label className="checkbox graded-choice">
+          <input type="checkbox" checked={graded} onChange={(e) => setGraded(e.target.checked)} />
+          <span>
+            This is my graded work <span className="muted small">(my answers and the marks are on the paper)</span>
+          </span>
+        </label>
         <label className="field">
           <span>Subject or topic</span>
           <select value={topic} onChange={(e) => setTopic(e.target.value)}>
@@ -461,7 +492,12 @@ export function UploadExamModal({
             ))}
           </select>
         </label>
-        <FilePicker label="Exam paper" hint="The questions. Several files are read in order." files={paper} onChange={setPaper} />
+        <FilePicker
+          label={graded ? "Graded paper" : "Exam paper"}
+          hint={graded ? "Your work with the marks on it. Several files are read in order." : "The questions. Several files are read in order."}
+          files={paper}
+          onChange={setPaper}
+        />
         <FilePicker label="Answer key (optional)" hint="If the answers are in the paper itself, leave this empty." files={key} onChange={setKey} />
         <label className="field">
           <span>Name</span>
@@ -493,7 +529,37 @@ export function UploadExamModal({
 
 // ---- Reading an exam with AI ----------------------------------------------------
 
-type Draft = QuestionFields & { number: string; topic: string; keep: boolean };
+type Draft = QuestionFields & {
+  number: string;
+  topic: string;
+  keep: boolean;
+  myAnswer?: string;
+  earned?: number | null;
+  possible?: number | null;
+  feedback?: string;
+};
+
+/** Marks as text: 3/5, 2.5/4. */
+const marks = (q: { earned?: number | null; possible?: number | null }) =>
+  q.earned != null && q.possible ? `${+q.earned.toFixed(2)}/${+q.possible.toFixed(2)}` : "";
+
+/** The graded paper's results, as a section for the exam's note. */
+function marksSection(items: Draft[]) {
+  const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+  const rows = items.map((q) => `| ${cell(q.number || "")} | ${cell(marks(q) || "?")} | ${cell(q.myAnswer || "")} | ${cell(q.feedback || "")} |`);
+  const got = items.reduce((n, q) => n + (q.earned != null && q.possible ? q.earned : 0), 0);
+  const of = items.reduce((n, q) => n + (q.earned != null && q.possible ? q.possible : 0), 0);
+  return [
+    "## My marks",
+    "",
+    of ? `${+got.toFixed(2)} out of ${+of.toFixed(2)} (${Math.round((got / of) * 100)}%)` : "",
+    "",
+    "| Question | Marks | My answer | Comments |",
+    "| --- | --- | --- | --- |",
+    ...rows,
+    "",
+  ].join("\n");
+}
 
 export function ReadExamModal({
   path,
@@ -531,6 +597,7 @@ export function ReadExamModal({
   const owner = examOwner(path) ?? "";
   const topics = useMemo(() => topicsUnder(tree, owner), [tree, owner]);
   const paperFiles = set ? (set.paper.length ? set.paper : set.files.filter((f) => !set.key.includes(f))) : [];
+  const graded = !!set?.graded;
   const keyFiles = set?.key ?? [];
 
   const read = async () => {
@@ -546,7 +613,7 @@ export function ReadExamModal({
           `This exam has ${pictures} scanned pages or photos, and at most ${MAX_PAGES_AS_PICTURES} can be read at once. Upload it in parts as separate exams.`,
         );
       if (!paper.text.trim() && !paper.images.length) throw new Error("The paper looks empty.");
-      const est = await ai.estimateExam(owner, topics, paper, key);
+      const est = await ai.estimateExam(owner, topics, paper, key, graded);
       if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd) {
         throw new Error(
           `Reading this exam could take you past your spending limit (${money(Math.max(0, est.remainingUsd))} left), so it wasn't sent. Raise the limit in Settings to go ahead.`,
@@ -564,7 +631,7 @@ export function ReadExamModal({
         }
       }
       setProgress(pictures ? `Your AI is reading the exam and ${pictures} page picture${pictures === 1 ? "" : "s"}. This can take a minute or two.` : "Your AI is reading the exam. This can take a minute.");
-      const r = await ai.readExam(owner, topics, paper, key);
+      const r = await ai.readExam(owner, topics, paper, key, graded);
       if (!alive.current) return;
       setItems(r.questions.map((q: ExamQuestion) => ({ ...q, topic: q.topic || owner, keep: true })));
       setPhase("review");
@@ -582,12 +649,34 @@ export function ReadExamModal({
     setPhase("saving");
     let saved = 0;
     const failed: string[] = [];
-    for (const { keep: _k, number, topic, ...q } of keep) {
+    // A graded paper's marks are logged as one run of the exam.
+    const run = `${path}#graded-${new Date().toISOString()}`;
+    let got = 0;
+    let of = 0;
+    let lost = 0;
+    for (const { keep: _k, number, topic, myAnswer: _m, earned, possible, feedback: _f, ...q } of keep) {
       try {
-        await api.saveQuestion({ ...q, path: null, topic: path, covers: topic, number: number || null, source: null });
+        const made = await api.saveQuestion({ ...q, path: null, topic: path, covers: topic, number: number || null, source: null });
         saved++;
+        if (graded && earned != null && possible) {
+          await api.logAttempt({ path: made.path, correct: earned >= possible, score: earned / possible, mode: "graded", exam: run });
+          got += earned;
+          of += possible;
+          if (earned < possible) lost++;
+        }
       } catch (e) {
         failed.push(`${number ? `Question ${number}: ` : ""}${message(e)}`);
+      }
+    }
+    if (graded && saved) {
+      try {
+        const fresh = await api.readExam(path);
+        const note = fresh.note ?? `${path}/${fresh.name}.md`;
+        const text = await api.readText(note).catch(() => `# ${fresh.name}\n`);
+        const body = text.replace(/\n## My marks\n[\s\S]*?(?=\n## |$)/, "").trimEnd();
+        await api.writeNote(note, `${body}\n\n${marksSection(keep)}`);
+      } catch {
+        // The marks are logged even if the note can't be updated.
       }
     }
     actions.refresh();
@@ -596,7 +685,10 @@ export function ReadExamModal({
       setItems((xs) => xs.filter((x) => !x.keep || failed.some((f) => x.number && f.startsWith(`Question ${x.number}:`))));
       setPhase("review");
     } else {
-      d.toast(`Added ${saved} question${saved === 1 ? "" : "s"} to ${baseName(path)}`);
+      d.toast(
+        `Added ${saved} question${saved === 1 ? "" : "s"} to ${baseName(path)}.` +
+          (of ? ` You got ${+got.toFixed(2)} of ${+of.toFixed(2)} marks${lost ? `; the ${lost} you lost points on count in your weak areas` : ""}.` : ""),
+      );
       onClose();
     }
   };
@@ -617,9 +709,14 @@ export function ReadExamModal({
         ) : phase === "setup" || phase === "working" ? (
           <>
             <p className="muted small">
-              Your stronger model reads the paper{keyFiles.length ? " and the answer key" : ""} and writes each question with its answer
-              {keyFiles.length ? " from the key" : ""}, filed under the topic it tests. You check them before anything is saved. Scanned pages and photos
-              are sent as pictures.
+              {graded
+                ? `This is your graded work. Your stronger model reads each problem with your answer, your marks and any comments, and writes the correct answer ${
+                    keyFiles.length ? "from the key" : "from the grader's corrections or its own working"
+                  }. Each problem is filed under the topic it tests, and the ones you lost points on count in your weak areas.`
+                : `Your stronger model reads the paper${keyFiles.length ? " and the answer key" : ""} and writes each question with its answer${
+                    keyFiles.length ? " from the key" : ""
+                  }, filed under the topic it tests.`}{" "}
+              You check them before anything is saved. Scanned pages and photos are sent as pictures.
             </p>
             {set && (
               <ul className="read-exam-files">
@@ -646,7 +743,15 @@ export function ReadExamModal({
         ) : (
           <>
             <p className="muted small">
-              {items.length} question{items.length === 1 ? "" : "s"} found. Check each answer against your key, and untick anything that shouldn't be kept.
+              {items.length} question{items.length === 1 ? "" : "s"} found.{" "}
+              {graded
+                ? `Check the correct answers and your marks (${(() => {
+                    const g = items.filter((q) => q.keep && q.earned != null && q.possible);
+                    const got = g.reduce((n, q) => n + q.earned!, 0);
+                    const of = g.reduce((n, q) => n + q.possible!, 0);
+                    return of ? `${+got.toFixed(2)} of ${+of.toFixed(2)} so far` : "none read";
+                  })()}), and untick anything that shouldn't be kept.`
+                : "Check each answer against your key, and untick anything that shouldn't be kept."}
               {items.some(notInKey) ? " Answers marked “not in key” were worked out by your AI." : ""}
             </p>
             <ol className="ai-cards ai-questions">
@@ -663,6 +768,27 @@ export function ReadExamModal({
                       />
                       <span className="pill">{KIND_LABEL[q.kind]}</span>
                       {notInKey(q) && <span className="pill warn">not in key</span>}
+                      {graded && (
+                        <span className="graded-marks" title="Your marks: given / possible">
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={q.earned ?? ""}
+                            onChange={(e) => update(i, { earned: e.target.value === "" ? null : Number(e.target.value), possible: q.possible ?? 1 })}
+                            aria-label="Marks given"
+                          />
+                          /
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={q.possible ?? ""}
+                            onChange={(e) => update(i, { possible: e.target.value === "" ? null : Number(e.target.value) })}
+                            aria-label="Marks possible"
+                          />
+                        </span>
+                      )}
                       <select className="small" value={q.topic} onChange={(e) => update(i, { topic: e.target.value })} aria-label="Topic it tests">
                         {topics.map((t) => (
                           <option key={t} value={t}>
@@ -700,6 +826,20 @@ export function ReadExamModal({
                             Answer: <span className="mono">{q.answer}</span>
                             {q.unit ? ` ${q.unit}` : ""} (checked to {q.decimals ?? 2} decimal place{q.decimals === 1 ? "" : "s"})
                           </p>
+                        )}
+                      </div>
+                    )}
+                    {graded && (q.myAnswer || q.feedback) && (
+                      <div className="graded-work small">
+                        {q.myAnswer && (
+                          <div className={q.earned != null && q.possible && q.earned < q.possible ? "is-lost" : ""}>
+                            <Markdown text={`**My answer:** ${q.myAnswer}`} sourcePath={path} />
+                          </div>
+                        )}
+                        {q.feedback && (
+                          <div className="muted">
+                            <Markdown text={`**Comment:** ${q.feedback}`} sourcePath={path} />
+                          </div>
                         )}
                       </div>
                     )}

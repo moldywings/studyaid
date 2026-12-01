@@ -359,6 +359,7 @@ function readExam(path: string): ExamSet {
     paper: (examFiles.get(path)?.paper ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
     key: (examFiles.get(path)?.key ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
     questions: Q.questionsUnder(qfs, path, false).length,
+    graded: note ? /^graded: true$/m.test(files.get(note) as string) : false,
     runs: examRuns().filter((r) => r.exam === path),
   };
 }
@@ -614,6 +615,10 @@ const commands: Record<string, (a: any) => unknown> = {
     return shuffled(all).slice(0, count);
   },
   weak_areas: ({ topic }: { topic: string | null }) => Q.weakAreas(qfs, topic),
+  log_chat_points: ({ note, points }: { note: string; points: { kind: string; topic: string; point: string }[] }) => {
+    for (let i = Q.attempts.length - 1; i >= 0; i--) if (Q.attempts[i].path.startsWith(`${note}#`)) Q.attempts.splice(i, 1);
+    points.forEach((p, i) => p.topic && Q.attempts.push({ date: today(), path: `${note}#${i + 1}`, topic: p.topic, correct: p.kind === "strength", kind: "chat", label: p.point }));
+  },
   list_exams: () => {
     const out: ExamSet[] = [];
     for (const d of dirs) if (Q.examOwner(d) !== null) out.push(readExam(d));
@@ -644,6 +649,12 @@ const commands: Record<string, (a: any) => unknown> = {
     for (const a of Q.attempts) if (a.exam?.startsWith(`${path}#`)) a.exam = to + a.exam.slice(path.length);
     for (const a of Q.attempts) if (a.path.startsWith(`${path}/`)) a.path = to + a.path.slice(path.length);
     return to;
+  },
+  set_exam_graded: ({ path, graded }: { path: string; graded: boolean }) => {
+    const note = `${path}/${base(path)}.md`;
+    const text = ((files.get(note) as string | undefined) ?? `---\ntype: exam\n---\n# ${base(path)}\n`).replace(/^graded: true\n/m, "");
+    files.set(note, graded ? text.replace(/^---\n/, "---\ngraded: true\n") : text);
+    return readExam(path);
   },
   set_exam_files: ({ path, paper, key }: { path: string; paper: string[]; key: string[] }) => {
     examFiles.set(path, { paper: paper.map(base), key: key.map(base) });
@@ -875,7 +886,7 @@ const aiCommands: Record<string, (a: any) => unknown> = {
   },
   // Pretend reading: "1. Question" lines on the paper, "1. Answer" lines in
   // the key, and "A) choice" lines under a question.
-  ai_read_exam: async ({ topics, paper, key }: { topics: string[]; paper: ExamPart; key: ExamPart | null }) => {
+  ai_read_exam: async ({ topics, paper, key, graded }: { topics: string[]; paper: ExamPart; key: ExamPart | null; graded?: boolean }) => {
     aiReady();
     await wait(900);
     const numbered = (text: string) => {
@@ -907,7 +918,36 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       return { ...blank, number: q.n, topic, kind: "short-answer", prompt: q.text, answer: a || "(No answer in the key.)", explanation };
     });
     if (!questions.length) fail("The model's answer didn't have the expected shape: no questions were found in the exam.");
+    // Graded work: "[3/5]" in a question gives its marks, "Mine: ..." your answer.
+    if (graded)
+      return {
+        questions: questions.map((q) => {
+          const m = /\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]/.exec(q.prompt);
+          const mine = /\nMine: (.*)/.exec(q.prompt);
+          const prompt = q.prompt.replace(/\s*\[\d+(?:\.\d+)?\/\d+(?:\.\d+)?\]/, "").replace(/\nMine: .*/, "");
+          return { ...q, prompt, myAnswer: mine?.[1] ?? "", earned: m ? Number(m[1]) : null, possible: m ? Number(m[2]) : null, feedback: m && Number(m[1]) < Number(m[2]) ? "Preview comment: check your working." : "" };
+        }),
+        costUsd: aiCharge(0.02),
+      };
     return { questions, costUsd: aiCharge(0.02) };
+  },
+  ai_estimate_modeled: ({ examples, count }: { examples: { prompt: string }[]; count: number }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.smartModel || aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.smartModel || aiSettings.fastModel} in Settings first.`);
+    const chars = examples.reduce((n, e) => n + e.prompt.length, 0);
+    const max = ((chars / 2.5 + 3000) * p!.input + (2000 + 700 * count) * p!.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // A variation on each example in turn, so modeled exams can be tried.
+  ai_modeled_questions: async ({ examples, count }: { examples: { label: string; topic: string; prompt: string; answer: string }[]; count: number }) => {
+    aiReady();
+    await wait(500);
+    const questions = Array.from({ length: Math.min(count, 20) }, (_, i) => {
+      const e = examples[i % examples.length];
+      return { number: String((i % examples.length) + 1), topic: e.topic, kind: "short-answer", prompt: `(New, like ${e.label}) ${e.prompt.replace(/\d+/g, (d) => String(Number(d) + i + 1))}`, choices: [], answer: e.answer || "Preview answer", explanation: "Preview: modeled on a past exam problem.", variables: [], conditions: [], decimals: null, unit: null };
+    });
+    return { questions, costUsd: aiCharge(0.01) };
   },
   ai_grade_photo: async () => {
     aiReady();
@@ -955,6 +995,28 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       if (sm && lines.length) summaries.push({ page, heading: lines[0], summary: `Preview summary of page ${page}: ${lines.slice(1, 3).join(" ").slice(0, 120)}` });
     }
     return { highlights, summaries, costUsd: aiCharge(0.002 * pages.length) };
+  },
+  ai_estimate_review_chat: ({ chat, library }: { chat: string; library: string }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.smartModel || aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.smartModel} in Settings first.`);
+    const max = (((chat.length + library.length) / 2.5 + 1500) * p!.input + 4000 * p!.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // Reads the student's lines: a question or "I don't get" is a struggle,
+  // "I got" is a strength, so importing can be tried in the browser.
+  ai_review_chat: async ({ chat, topics, topic }: { chat: string; topics: string[]; topic: string }) => {
+    aiReady();
+    await wait(400);
+    const lines = chat.split("\n").filter((l) => /^Student:/.test(l)).map((l) => l.replace(/^Student:\s*/, ""));
+    const guess = topic.replace(/\/$/, "") || (topics.find((t) => chat.toLowerCase().includes(t.split("/").pop()!.toLowerCase())) ?? "");
+    const points = lines.flatMap((l) => {
+      const short = l.replace(/[?.!]+$/, "").split(/\s+/).slice(0, 8).join(" ");
+      if (/\?|don't get|confused|wrong/i.test(l)) return [{ kind: "struggle", topic: guess, point: short, detail: `Preview detail: ${l}` }];
+      if (/I got|worked it out|makes sense/i.test(l)) return [{ kind: "strength", topic: guess, point: short, detail: "" }];
+      return [];
+    });
+    return { title: `Preview: ${lines[0]?.slice(0, 40) ?? "study chat"}`, topic: guess, summary: "A preview summary of the chat.", points, costUsd: aiCharge(0.004) };
   },
   // The browser preview knows a few requests, so the panel can be tried out.
   ai_assistant: async ({ turns, open }: { turns: { speaker: string; text: string }[]; open: string }) => {

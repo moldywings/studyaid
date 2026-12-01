@@ -33,12 +33,20 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **Exams:** pick topics and a number of questions, answer them all with no timer, and get everything graded at the
   end, with each mistake explained and linked to its topic. Upload your own quizzes and exams with their answer keys
   (PDFs, scans or photos) and take them the same way; past exams are kept in a folder of their own, apart from the
-  ones made from your questions. A weak-areas view shows which topics and questions you miss most.
+  ones made from your questions. Upload graded homework or tests too: the problems become questions you can retake,
+  and the ones you lost points on count as weak. With AI, a new exam can include fresh problems written like the
+  ones on your past exams, with the numbers and details changed. A weak-areas view shows which topics and questions
+  you miss most.
+- **Chats with other AIs:** studied with ChatGPT? Paste the chat (or its share link) into "Import chat". Your AI
+  finds what you struggled with and what you got right, saves the chat as a note, and those points count in your
+  weak areas, with cards or practice questions on them a click away.
 - **AI (optional, your own provider):** connect Claude, OpenAI, Gemini, OpenRouter or a free local model through
   Ollama. Generate flashcards or practice questions from a note, a PDF page or a selection (you pick which to keep),
   select text to have it explained more simply, with an example, or with an analogy, have written answers and photos
   of handwritten working graded, and have an uploaded exam and its key read into questions for you to check. A required monthly cap (default $5) is checked
   before every request, so it is never overshot; there's an optional daily limit and a spending bar.
+- **Tabs:** right-click a tab to close it, the others, those to the right, or all of them
+  (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>).
 - **Assistant:** a chat panel (<kbd>Ctrl</kbd>+<kbd>J</kbd>) that takes requests in your own words, such as
   "re-organize these topics" or "quiz me on cells". It shows its plan first, changes nothing until you approve, and
   every change can be undone.

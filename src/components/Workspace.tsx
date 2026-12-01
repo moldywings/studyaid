@@ -18,11 +18,13 @@ import SearchModal from "./SearchModal";
 import Assistant from "./Assistant";
 import { ScanModal, type ScanRequest } from "./Scan";
 import AddLinkModal from "./AddLink";
+import ImportChatModal from "./ImportChat";
 import { openExternal } from "../lib/external";
 import { setSeek, watchUrl } from "../lib/youtube";
 import { indexPdfs } from "../lib/searchable";
 import { importOffice, OFFICE_TYPES } from "../lib/office";
 import CardEditor, { type CardDraft } from "./CardEditor";
+import { ContextMenu, type MenuEntry } from "./ContextMenu";
 
 export type TabKind =
   | "note"
@@ -87,7 +89,8 @@ export interface WorkspaceActions {
   takeExam(set: string): void;
   /** Take the same questions as an earlier exam. */
   retakeExam(questions: string[]): void;
-  uploadExam(topic?: string): void;
+  /** Upload an exam; `graded` starts it as your own graded work. */
+  uploadExam(topic?: string, graded?: boolean): void;
   /** Have the AI read an uploaded exam's paper and key into questions. */
   readExam(set: string): void;
   weakAreas(): void;
@@ -117,6 +120,8 @@ export interface WorkspaceActions {
   convertOffice(path: string): Promise<void>;
   /** Saves a web page, PDF link or YouTube video into a topic. */
   addLink(topic: string): void;
+  /** A study chat with another AI, read for weak points (no topic: the AI picks). */
+  importChat(topic: string | null): void;
   /** Opens a video's note at a moment (or YouTube, if it isn't in the library). */
   openVideo(id: string, seconds: number): Promise<void>;
   /** Opens or closes the assistant panel. */
@@ -180,6 +185,7 @@ export default function Workspace({
   const [active, setActive] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
   const [questionDraft, setQuestionDraft] = useState<QuestionDraft | null>(null);
   const [questionsReq, setQuestionsReq] = useState<GenerateRequest | null>(null);
@@ -187,11 +193,12 @@ export default function Workspace({
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [generateReq, setGenerateReq] = useState<GenerateRequest | null>(null);
   const [explainReq, setExplainReq] = useState<ExplainRequest | null>(null);
-  const [uploadReq, setUploadReq] = useState<{ topic: string } | null>(null);
+  const [uploadReq, setUploadReq] = useState<{ topic: string; graded?: boolean } | null>(null);
   const [readReq, setReadReq] = useState<string | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
   const [linkTopic, setLinkTopic] = useState<string | null>(null);
+  const [chatTopic, setChatTopic] = useState<string | null | undefined>(undefined);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -258,6 +265,29 @@ export default function Workspace({
     if (activeRef.current === id) setActive(rest[Math.min(idx, rest.length - 1)]?.id ?? null);
   };
 
+  /** Closes several tabs at once; `keep` stays open (and becomes active if
+   *  the active tab closes). */
+  const closeTabs = (which: (t: Tab, i: number) => boolean, keep?: number) => {
+    const ts = tabsRef.current;
+    const rest = ts.filter((t, i) => !which(t, i));
+    setTabs(rest);
+    if (!rest.some((t) => t.id === activeRef.current)) setActive(keep ?? rest[rest.length - 1]?.id ?? null);
+  };
+
+  const openTabMenu = (e: { preventDefault(): void; clientX: number; clientY: number }, id: number) => {
+    e.preventDefault();
+    const ts = tabsRef.current;
+    const idx = ts.findIndex((t) => t.id === id);
+    const items: MenuEntry[] = [
+      { label: "Close", hint: "Ctrl+W", onClick: () => closeTab(id) },
+      ...(ts.length > 1 ? [{ label: "Close others", onClick: () => closeTabs((t) => t.id !== id, id) }] : []),
+      ...(idx < ts.length - 1 ? [{ label: "Close tabs to the right", onClick: () => closeTabs((_, i) => i > idx, id) }] : []),
+      "separator",
+      { label: "Close all tabs", hint: "Ctrl+Shift+W", onClick: () => closeTabs(() => true) },
+    ];
+    setTabMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
   const fail = (e: unknown) => d.toast(e instanceof Error ? e.message : String(e), true);
 
   const actions: WorkspaceActions = {
@@ -314,9 +344,9 @@ export default function Workspace({
       refreshAi();
       open(`exam:${nextId.current}`, { kind: "exam", newTab: true, questions });
     },
-    uploadExam(topic) {
+    uploadExam(topic, graded) {
       refreshAi();
-      setUploadReq({ topic: topic ?? "" });
+      setUploadReq({ topic: topic ?? "", graded });
     },
     readExam(set) {
       refreshAi();
@@ -425,6 +455,9 @@ export default function Workspace({
     addLink(topic) {
       setLinkTopic(topic);
     },
+    importChat(topic) {
+      setChatTopic(topic);
+    },
     async openVideo(id, seconds) {
       const hits = await api.search(`v=${id}`).catch(() => []);
       for (const h of hits.filter((h) => h.kind === "note")) {
@@ -481,6 +514,22 @@ export default function Workspace({
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
 
+  // The web view's own right-click menu (Back, Refresh, Print...) would
+  // reload or leave the app, so it only shows where it helps: on text
+  // fields and selected text (for cut, copy and paste). Menus of our own
+  // (tabs, sidebar) have already handled the click.
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, [contenteditable=''], [contenteditable='true'], .cm-editor")) return;
+      if (window.getSelection()?.toString().trim()) return;
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onMenu);
+    return () => window.removeEventListener("contextmenu", onMenu);
+  }, []);
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -493,6 +542,9 @@ export default function Workspace({
       } else if (k === ",") {
         e.preventDefault();
         actionsRef.current.open("", { kind: "settings", newTab: true });
+      } else if (k === "w" && e.shiftKey) {
+        e.preventDefault();
+        closeTabs(() => true);
       } else if (k === "w" && active !== null) {
         e.preventDefault();
         closeTab(active);
@@ -591,6 +643,7 @@ export default function Workspace({
               className={`tab${t.id === active ? " is-active" : ""}`}
               onClick={() => setActive(t.id)}
               onAuxClick={(e) => e.button === 1 && closeTab(t.id)}
+              onContextMenu={(e) => openTabMenu(e, t.id)}
               title={t.path}
             >
               <span className="tab-title">{tabTitle(t)}</span>
@@ -607,6 +660,7 @@ export default function Workspace({
             </div>
           ))}
           <span className="tabbar-spacer" />
+          {tabMenu && <ContextMenu {...tabMenu} onClose={() => setTabMenu(null)} />}
           <button
             className={`assistant-toggle${assistantOpen ? " is-active" : ""}`}
             title="Assistant (Ctrl+J)"
@@ -663,6 +717,7 @@ export default function Workspace({
       />
       {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
       {linkTopic !== null && <AddLinkModal topic={linkTopic} actions={actions} onClose={() => setLinkTopic(null)} />}
+      {chatTopic !== undefined && <ImportChatModal topic={chatTopic} tree={tree} actions={actions} onClose={() => setChatTopic(undefined)} />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
       {generateReq && (
         <GenerateCardsModal
@@ -694,7 +749,7 @@ export default function Workspace({
           onSpent={refreshAi}
         />
       )}
-      {uploadReq && <UploadExamModal tree={tree} initialTopic={uploadReq.topic} actions={actions} onClose={() => setUploadReq(null)} />}
+      {uploadReq && <UploadExamModal tree={tree} initialTopic={uploadReq.topic} initialGraded={uploadReq.graded} actions={actions} onClose={() => setUploadReq(null)} />}
       {readReq && (
         <ReadExamModal
           path={readReq}

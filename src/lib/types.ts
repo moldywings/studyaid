@@ -237,6 +237,8 @@ export interface ExamSet {
   paper: string[];
   key: string[];
   questions: number;
+  /** The paper is your own graded work (your answers and marks are on it). */
+  graded: boolean;
   runs: ExamRun[];
 }
 
@@ -245,6 +247,11 @@ export interface ExamQuestion extends QuestionFields {
   number: string;
   /** The topic it tests, or "". */
   topic: string;
+  /** For graded work: what you wrote, your marks and the grader's comments. */
+  myAnswer?: string;
+  earned?: number | null;
+  possible?: number | null;
+  feedback?: string;
 }
 
 /** Text from an exam paper or answer key; scanned pages go as pictures. */
@@ -288,7 +295,8 @@ export interface WeakTopic {
 
 export interface WeakItem {
   path: string;
-  kind: "card" | "question";
+  /** "chat" is a point from an imported chat (its path is the note's, with #n). */
+  kind: "card" | "question" | "chat";
   topic: string;
   label: string;
   answers: number;
@@ -353,4 +361,28 @@ export interface AiSummary {
 export interface PageText {
   page: number;
   text: string;
+}
+
+export interface ChatPoint {
+  kind: "struggle" | "strength";
+  topic: string;
+  point: string;
+  detail: string;
+}
+
+export interface ChatReview {
+  title: string;
+  topic: string;
+  summary: string;
+  points: ChatPoint[];
+}
+
+/** A problem from an uploaded or past exam, as an example for new ones. */
+export interface ExampleQuestion {
+  /** Where it's from, such as "Midterm 2025, question 3". */
+  label: string;
+  topic: string;
+  kind: QuestionKind;
+  prompt: string;
+  answer: string;
 }

@@ -1,5 +1,14 @@
+import { cpSync, existsSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+
+// PDF.js needs a few files at run time: decoders for the image formats
+// scanners use (JBIG2, JPEG 2000), character maps for Asian fonts, the
+// standard fonts and colour profiles. Copy them where the app can load them.
+for (const dir of ["wasm", "cmaps", "standard_fonts", "iccs"]) {
+  const from = `node_modules/pdfjs-dist/${dir}`;
+  if (existsSync(from)) cpSync(from, `public/pdfjs/${dir}`, { recursive: true });
+}
 
 const host = process.env.TAURI_DEV_HOST;
 

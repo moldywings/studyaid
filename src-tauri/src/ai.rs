@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use studyaid_core::ai::annotate::{self, Annotations, PageText};
+use studyaid_core::ai::chat_review::{self, ChatReview};
 use studyaid_core::ai::assistant::{self, Step, Turn};
 use studyaid_core::ai::guard::{Guard, Limits};
 use studyaid_core::ai::ledger::{Ledger, Spent, UsageRecord};
@@ -846,6 +847,55 @@ pub async fn ai_annotate(
     .await?;
     Ok(AnnotateResult {
         annotations,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[tauri::command]
+pub fn ai_estimate_review_chat(
+    app: AppHandle,
+    chat: String,
+    library: String,
+    topic: String,
+    part: usize,
+    of: usize,
+) -> CmdResult<Estimate> {
+    estimate(
+        &app,
+        &chat_review::request(&chat, &library, &topic, part, of),
+        Tier::Smart,
+    )
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatReviewResult {
+    #[serde(flatten)]
+    review: ChatReview,
+    cost_usd: f64,
+}
+
+/// What a study chat with another AI shows about the student: the points
+/// they struggled with or got right, filed under their topics.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn ai_review_chat(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    chat: String,
+    library: String,
+    topics: Vec<String>,
+    topic: String,
+    part: usize,
+    of: usize,
+) -> CmdResult<ChatReviewResult> {
+    let req = chat_review::request(&chat, &library, &topic, part, of);
+    let (review, cost) = run(&app, &state, "review-chat", Tier::Smart, req, None, |r| {
+        chat_review::parse(&r.text, &topics, &topic)
+    })
+    .await?;
+    Ok(ChatReviewResult {
+        review,
         cost_usd: micros_to_dollars(cost),
     })
 }

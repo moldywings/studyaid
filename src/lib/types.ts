@@ -288,7 +288,8 @@ export interface WeakTopic {
 
 export interface WeakItem {
   path: string;
-  kind: "card" | "question";
+  /** "chat" is a point from an imported chat (its path is the note's, with #n). */
+  kind: "card" | "question" | "chat";
   topic: string;
   label: string;
   answers: number;
@@ -353,4 +354,18 @@ export interface AiSummary {
 export interface PageText {
   page: number;
   text: string;
+}
+
+export interface ChatPoint {
+  kind: "struggle" | "strength";
+  topic: string;
+  point: string;
+  detail: string;
+}
+
+export interface ChatReview {
+  title: string;
+  topic: string;
+  summary: string;
+  points: ChatPoint[];
 }

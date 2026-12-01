@@ -455,6 +455,15 @@ fn log_attempt(state: State<AppState>, attempt: Attempt) -> CmdResult<()> {
 }
 
 #[tauri::command]
+fn log_chat_points(
+    state: State<AppState>,
+    note: String,
+    points: Vec<studyaid_core::ai::chat_review::ChatPoint>,
+) -> CmdResult<()> {
+    with_vault(&state, |v| v.log_chat_points(&note, &points, today()))
+}
+
+#[tauri::command]
 fn exam_questions(
     state: State<AppState>,
     topics: Vec<String>,
@@ -560,6 +569,8 @@ pub fn run() {
             ai::ai_assistant,
             ai::ai_estimate_annotate,
             ai::ai_annotate,
+            ai::ai_estimate_review_chat,
+            ai::ai_review_chat,
             ai::ai_estimate_questions,
             ai::ai_generate_cards,
             ai::ai_generate_questions,
@@ -605,6 +616,7 @@ pub fn run() {
             preview_question,
             grade_answer,
             log_attempt,
+            log_chat_points,
             exam_questions,
             weak_areas,
             list_exams,

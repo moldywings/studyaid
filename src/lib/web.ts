@@ -31,7 +31,7 @@ export interface Saved {
   skipped?: number;
 }
 
-function today() {
+export function today() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -44,7 +44,7 @@ export function normalizeUrl(input: string): string {
 }
 
 /** A title as a note name: no characters files can't have, not too long. */
-function noteName(title: string) {
+export function noteName(title: string) {
   const clean = title
     .replace(/[\\/:*?"<>|#^[\]]/g, " ")
     .replace(/\s+/g, " ")
@@ -55,7 +55,7 @@ function noteName(title: string) {
 }
 
 /** Creates a note, adding a number to the name when it's taken. */
-async function newNote(topic: string, title: string, text: string) {
+export async function newNote(topic: string, title: string, text: string) {
   const base = noteName(title);
   for (let n = 1; n < 50; n++) {
     const name = n === 1 ? base : `${base} ${n}`;
@@ -70,7 +70,7 @@ async function newNote(topic: string, title: string, text: string) {
   throw new Error("There are too many notes with that name already.");
 }
 
-const yaml = (s: string) => (/^[\w .,()'&-]*$/.test(s) && !/^\s|\s$/.test(s) ? s : JSON.stringify(s));
+export const yaml = (s: string) => (/^[\w .,()'&-]*$/.test(s) && !/^\s|\s$/.test(s) ? s : JSON.stringify(s));
 
 /** A picture's file type from its first bytes. */
 function pictureType(b: Uint8Array): string | null {

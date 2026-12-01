@@ -614,6 +614,10 @@ const commands: Record<string, (a: any) => unknown> = {
     return shuffled(all).slice(0, count);
   },
   weak_areas: ({ topic }: { topic: string | null }) => Q.weakAreas(qfs, topic),
+  log_chat_points: ({ note, points }: { note: string; points: { kind: string; topic: string; point: string }[] }) => {
+    for (let i = Q.attempts.length - 1; i >= 0; i--) if (Q.attempts[i].path.startsWith(`${note}#`)) Q.attempts.splice(i, 1);
+    points.forEach((p, i) => p.topic && Q.attempts.push({ date: today(), path: `${note}#${i + 1}`, topic: p.topic, correct: p.kind === "strength", kind: "chat", label: p.point }));
+  },
   list_exams: () => {
     const out: ExamSet[] = [];
     for (const d of dirs) if (Q.examOwner(d) !== null) out.push(readExam(d));
@@ -955,6 +959,28 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       if (sm && lines.length) summaries.push({ page, heading: lines[0], summary: `Preview summary of page ${page}: ${lines.slice(1, 3).join(" ").slice(0, 120)}` });
     }
     return { highlights, summaries, costUsd: aiCharge(0.002 * pages.length) };
+  },
+  ai_estimate_review_chat: ({ chat, library }: { chat: string; library: string }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.smartModel || aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.smartModel} in Settings first.`);
+    const max = (((chat.length + library.length) / 2.5 + 1500) * p!.input + 4000 * p!.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // Reads the student's lines: a question or "I don't get" is a struggle,
+  // "I got" is a strength, so importing can be tried in the browser.
+  ai_review_chat: async ({ chat, topics, topic }: { chat: string; topics: string[]; topic: string }) => {
+    aiReady();
+    await wait(400);
+    const lines = chat.split("\n").filter((l) => /^Student:/.test(l)).map((l) => l.replace(/^Student:\s*/, ""));
+    const guess = topic.replace(/\/$/, "") || (topics.find((t) => chat.toLowerCase().includes(t.split("/").pop()!.toLowerCase())) ?? "");
+    const points = lines.flatMap((l) => {
+      const short = l.replace(/[?.!]+$/, "").split(/\s+/).slice(0, 8).join(" ");
+      if (/\?|don't get|confused|wrong/i.test(l)) return [{ kind: "struggle", topic: guess, point: short, detail: `Preview detail: ${l}` }];
+      if (/I got|worked it out|makes sense/i.test(l)) return [{ kind: "strength", topic: guess, point: short, detail: "" }];
+      return [];
+    });
+    return { title: `Preview: ${lines[0]?.slice(0, 40) ?? "study chat"}`, topic: guess, summary: "A preview summary of the chat.", points, costUsd: aiCharge(0.004) };
   },
   // The browser preview knows a few requests, so the panel can be tried out.
   ai_assistant: async ({ turns, open }: { turns: { speaker: string; text: string }[]; open: string }) => {

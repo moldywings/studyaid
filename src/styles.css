@@ -2885,3 +2885,38 @@ button.danger-text {
   width: 100%;
   font: inherit;
 }
+
+/* Import a chat */
+.import-chat-modal {
+  max-width: 600px;
+}
+.import-chat-modal .chat-input {
+  width: 100%;
+  font: inherit;
+  font-size: 0.9em;
+  resize: vertical;
+}
+.import-chat-modal .field select {
+  max-width: 100%;
+}
+.chat-help {
+  margin: 6px 0 10px;
+}
+.chat-help summary {
+  cursor: pointer;
+}
+.chat-help p {
+  margin: 6px 0 0;
+}
+.chat-points {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  max-height: 240px;
+  overflow: auto;
+}
+.chat-points li {
+  margin: 4px 0;
+}
+.weak-view header button + button {
+  margin-left: 8px;
+}

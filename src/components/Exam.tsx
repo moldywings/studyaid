@@ -521,6 +521,8 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
       <div className="empty-state">
         <h2>Nothing to show yet</h2>
         <p className="muted">Study some cards or take a quiz or exam, and the topics you miss most will show up here.</p>
+        <p className="muted">Studied with ChatGPT or another AI? Import the chat, and what you struggled with counts here too.</p>
+        <button onClick={() => actions.importChat(null)}>Import a chat</button>
       </div>
     );
 
@@ -529,6 +531,9 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
       <header>
         <h1>Weak areas</h1>
         <p className="muted">From your answers over the last 90 days. Recent answers count more.</p>
+        <button onClick={() => actions.importChat(null)} title="Import a study chat with ChatGPT or another AI, to find your weak points">
+          Import a chat
+        </button>
         {weakest.length > 0 && (
           <button className="primary" onClick={() => actions.exam(weakest.map((t) => t.topic))}>
             Exam on my {weakest.length === 1 ? "weakest topic" : `${weakest.length} weakest topics`}
@@ -589,11 +594,13 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
           <ul className="weak-items">
             {data.items.map((it) => (
               <li key={it.path}>
-                <span className="pill">{it.kind === "card" ? "Card" : "Question"}</span>
+                <span className="pill">{it.kind === "card" ? "Card" : it.kind === "chat" ? "Chat" : "Question"}</span>
                 <button
                   className="link weak-label"
                   onClick={async () => {
-                    if (it.kind === "card") {
+                    if (it.kind === "chat") {
+                      actions.open(it.path.replace(/#\d+$/, ""), { newTab: true, kind: "note" });
+                    } else if (it.kind === "card") {
                       const cards = await api.listCards(it.topic, false);
                       const card = cards.find((c) => c.path === it.path);
                       if (card) actions.editCard({ topic: card.topic, card });

@@ -273,6 +273,7 @@ export default function Sidebar({
             { label: "Add question", onClick: () => actions.editQuestion({ topic: node.path }) },
             { label: "Import files (PDFs, photos, slides, Word)…", onClick: () => actions.importInto(node.path) },
             { label: "Add a web page or video…", onClick: () => actions.addLink(node.path) },
+            { label: "Import a chat from another AI…", onClick: () => actions.importChat(node.path) },
             ...(node.children.some((c) => c.kind === "image")
               ? [{ label: "Photos to a searchable PDF…", onClick: () => actions.photosToPdf(node.path) }]
               : []),

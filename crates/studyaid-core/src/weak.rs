@@ -30,7 +30,7 @@ pub struct TopicStat {
 #[serde(rename_all = "camelCase")]
 pub struct ItemStat {
     pub path: String,
-    /// "card" or "question".
+    /// "card", "question" or "chat" (a point from an imported chat).
     pub kind: String,
     pub topic: String,
     pub label: String,
@@ -63,6 +63,9 @@ struct LogLine {
     correct: Option<bool>,
     #[serde(default)]
     score: Option<f64>,
+    /// For a point from an imported chat: what it was about.
+    #[serde(default)]
+    point: Option<String>,
 }
 
 struct Answer {
@@ -72,6 +75,7 @@ struct Answer {
     topic: String,
     kind: &'static str,
     right: bool,
+    label: Option<String>,
 }
 
 fn read_log(path: &std::path::Path, kind: &'static str, since: NaiveDate, out: &mut Vec<Answer>) {
@@ -97,6 +101,7 @@ fn read_log(path: &std::path::Path, kind: &'static str, since: NaiveDate, out: &
             topic: l.topic,
             kind,
             right,
+            label: l.point,
         });
     }
 }
@@ -125,6 +130,12 @@ impl Vault {
             since,
             &mut answers,
         );
+        read_log(
+            &self.app_dir().join(crate::chats::CHATS_LOG),
+            "chat",
+            since,
+            &mut answers,
+        );
         // History logged before a topic was moved or renamed follows it.
         let moves = self.load_moves();
         if !moves.is_empty() {
@@ -150,6 +161,7 @@ impl Vault {
             last_right: bool,
             topic: String,
             kind: &'static str,
+            label: Option<String>,
         }
         let mut topics: HashMap<String, Acc> = HashMap::new();
         let mut items: HashMap<String, Acc> = HashMap::new();
@@ -165,6 +177,7 @@ impl Vault {
                     last_right: a.right,
                     topic: a.topic.clone(),
                     kind: a.kind,
+                    label: a.label.clone(),
                 });
                 e.answers += 1;
                 e.weight += w;
@@ -211,6 +224,12 @@ impl Vault {
             .filter_map(|(path, a)| {
                 let label = match a.kind {
                     "card" => self.read_card(&path).ok().map(|c| c.front)?,
+                    "chat" => {
+                        // The chat's note must still exist.
+                        let note = crate::chats::note_of(&path);
+                        self.abs(note).ok().filter(|p| p.is_file())?;
+                        a.label.clone().unwrap_or_default()
+                    }
                     _ => self.read_question(&path).ok().map(|q| q.label())?,
                 };
                 let label: String = label

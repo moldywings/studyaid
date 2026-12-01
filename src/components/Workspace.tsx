@@ -18,6 +18,7 @@ import SearchModal from "./SearchModal";
 import Assistant from "./Assistant";
 import { ScanModal, type ScanRequest } from "./Scan";
 import AddLinkModal from "./AddLink";
+import ImportChatModal from "./ImportChat";
 import { openExternal } from "../lib/external";
 import { setSeek, watchUrl } from "../lib/youtube";
 import { indexPdfs } from "../lib/searchable";
@@ -118,6 +119,8 @@ export interface WorkspaceActions {
   convertOffice(path: string): Promise<void>;
   /** Saves a web page, PDF link or YouTube video into a topic. */
   addLink(topic: string): void;
+  /** A study chat with another AI, read for weak points (no topic: the AI picks). */
+  importChat(topic: string | null): void;
   /** Opens a video's note at a moment (or YouTube, if it isn't in the library). */
   openVideo(id: string, seconds: number): Promise<void>;
   /** Opens or closes the assistant panel. */
@@ -194,6 +197,7 @@ export default function Workspace({
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
   const [linkTopic, setLinkTopic] = useState<string | null>(null);
+  const [chatTopic, setChatTopic] = useState<string | null | undefined>(undefined);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -449,6 +453,9 @@ export default function Workspace({
     },
     addLink(topic) {
       setLinkTopic(topic);
+    },
+    importChat(topic) {
+      setChatTopic(topic);
     },
     async openVideo(id, seconds) {
       const hits = await api.search(`v=${id}`).catch(() => []);
@@ -709,6 +716,7 @@ export default function Workspace({
       />
       {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
       {linkTopic !== null && <AddLinkModal topic={linkTopic} actions={actions} onClose={() => setLinkTopic(null)} />}
+      {chatTopic !== undefined && <ImportChatModal topic={chatTopic} tree={tree} actions={actions} onClose={() => setChatTopic(undefined)} />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
       {generateReq && (
         <GenerateCardsModal

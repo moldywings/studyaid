@@ -7,6 +7,7 @@
 
 pub mod ai;
 pub mod cards;
+pub mod chats;
 pub mod error;
 pub mod exams;
 pub mod expr;

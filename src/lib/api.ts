@@ -38,6 +38,8 @@ import type {
   TreeNode,
   VaultInfo,
   WeakAreas,
+  ChatPoint,
+  ChatReview,
 } from "./types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -153,6 +155,7 @@ export const api = {
   examQuestions: (topics: string[], count: number, seed: number) =>
     call<Question[]>("exam_questions", { topics, count, seed }),
   weakAreas: (days: number, topic: string | null) => call<WeakAreas>("weak_areas", { days, topic }),
+  logChatPoints: (note: string, points: ChatPoint[]) => call<void>("log_chat_points", { note, points }),
 
   listExams: () => call<ExamSet[]>("list_exams"),
   readExam: (path: string) => call<ExamSet>("read_exam", { path }),
@@ -200,6 +203,10 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_annotate", { title, pages, highlights, summaries }),
   annotate: (title: string, pages: PageText[], highlights: boolean, summaries: boolean) =>
     call<{ highlights: AiHighlight[]; summaries: AiSummary[]; costUsd: number }>("ai_annotate", { title, pages, highlights, summaries }),
+  estimateReviewChat: (chat: string, library: string, topic: string, part: number, of: number) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_review_chat", { chat, library, topic, part, of }),
+  reviewChat: (chat: string, library: string, topics: string[], topic: string, part: number, of: number) =>
+    call<ChatReview & { costUsd: number }>("ai_review_chat", { chat, library, topics, topic, part, of }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };

@@ -402,7 +402,7 @@ interface MockAttempt {
   path: string;
   topic: string;
   correct: boolean;
-  kind: "card" | "question";
+  kind: "card" | "question" | "chat";
   label: string;
 }
 
@@ -436,7 +436,7 @@ export function weakAreas(fs: MockFs, topic: string | null): WeakAreas {
       lastCorrect: as[as.length - 1].correct,
       last: as[as.length - 1].date,
     }))
-    .filter((i) => i.misses > 0 && fs.files.has(i.path))
+    .filter((i) => i.misses > 0 && fs.files.has(i.path.replace(/#\d+$/, "")))
     .sort((a, b) => b.misses - a.misses)
     .slice(0, 20);
   const since = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);

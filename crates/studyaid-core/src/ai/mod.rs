@@ -6,6 +6,7 @@
 
 pub mod annotate;
 pub mod assistant;
+pub mod chat_review;
 pub mod guard;
 pub mod ledger;
 pub mod pricing;

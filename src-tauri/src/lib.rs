@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use chrono::NaiveDate;
 use serde::Serialize;
 use studyaid_core::cards::{Card, CardInput, DeckSummary, ReviewPreview};
+use studyaid_core::known_vaults::{self, RecentVault};
 use studyaid_core::search::Hit;
 use studyaid_core::srs::Rating;
 use studyaid_core::vault::TreeNode;
@@ -32,7 +33,10 @@ fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
 
-fn with_vault<T>(state: &State<AppState>, f: impl FnOnce(&Vault) -> studyaid_core::Result<T>) -> CmdResult<T> {
+fn with_vault<T>(
+    state: &State<AppState>,
+    f: impl FnOnce(&Vault) -> studyaid_core::Result<T>,
+) -> CmdResult<T> {
     let guard = state.vault.lock().map_err(err)?;
     let vault = guard.as_ref().ok_or("No vault is open.")?;
     f(vault).map_err(err)
@@ -77,18 +81,110 @@ fn startup(app: AppHandle, state: State<AppState>) -> CmdResult<Startup> {
     Ok(Startup { settings, vault })
 }
 
+/// Saves the settings the UI controls. The vault list is managed here, so
+/// it is kept as stored rather than taken from the UI.
 #[tauri::command]
 fn save_settings(app: AppHandle, settings: Settings) -> CmdResult<()> {
+    let stored = Settings::load(&app);
+    Settings {
+        last_vault: stored.last_vault,
+        recent_vaults: stored.recent_vaults,
+        ..settings
+    }
+    .save(&app)
+    .map_err(err)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KnownVault {
+    path: String,
+    name: String,
+    /// When StudyAid last opened it; `None` for vaults only Obsidian knows.
+    last_opened: Option<String>,
+    /// "studyaid" or "obsidian".
+    source: &'static str,
+    /// False when the folder has been moved or deleted.
+    exists: bool,
+}
+
+fn folder_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+/// Vaults the user already has: the ones opened in StudyAid before, then
+/// any Obsidian vaults that aren't in that list.
+#[tauri::command]
+fn known_vaults(app: AppHandle) -> CmdResult<Vec<KnownVault>> {
+    let settings = Settings::load(&app);
+    let mut out: Vec<KnownVault> = settings
+        .recent_vaults
+        .iter()
+        .map(|r: &RecentVault| KnownVault {
+            path: r.path.display().to_string(),
+            name: r.name.clone(),
+            last_opened: Some(r.last_opened.clone()),
+            source: "studyaid",
+            exists: r.path.is_dir(),
+        })
+        .collect();
+    if let Ok(config_dir) = app.path().config_dir() {
+        let file = known_vaults::obsidian_config_file(&config_dir);
+        if let Ok(text) = std::fs::read_to_string(file) {
+            for path in known_vaults::obsidian_vaults_from_json(&text) {
+                let seen = settings.recent_vaults.iter().any(|r| {
+                    r.path == path || path.canonicalize().ok().as_deref() == Some(r.path.as_path())
+                });
+                if !seen && path.is_dir() {
+                    out.push(KnownVault {
+                        name: folder_name(&path),
+                        path: path.display().to_string(),
+                        last_opened: None,
+                        source: "obsidian",
+                        exists: true,
+                    });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Removes a vault from the recent list. The folder itself isn't touched.
+#[tauri::command]
+fn forget_vault(app: AppHandle, path: String) -> CmdResult<()> {
+    let mut settings = Settings::load(&app);
+    settings
+        .recent_vaults
+        .retain(|r| r.path != std::path::Path::new(&path));
     settings.save(&app).map_err(err)
 }
 
 /// Opens a folder as the vault. With `create`, the folder is made first.
 #[tauri::command]
-fn open_vault(app: AppHandle, state: State<AppState>, path: String, create: bool) -> CmdResult<VaultInfo> {
-    let v = if create { Vault::create(&path) } else { Vault::open(&path) }.map_err(err)?;
+fn open_vault(
+    app: AppHandle,
+    state: State<AppState>,
+    path: String,
+    create: bool,
+) -> CmdResult<VaultInfo> {
+    let v = if create {
+        Vault::create(&path)
+    } else {
+        Vault::open(&path)
+    }
+    .map_err(err)?;
     let info = VaultInfo::from(&v);
     let mut settings = Settings::load(&app);
     settings.last_vault = Some(v.root().to_path_buf());
+    known_vaults::remember(
+        &mut settings.recent_vaults,
+        v.root(),
+        &v.name(),
+        &chrono::Local::now().to_rfc3339(),
+    );
     settings.save(&app).map_err(err)?;
     *state.vault.lock().map_err(err)? = Some(v);
     Ok(info)
@@ -147,7 +243,11 @@ fn trash_entry(state: State<AppState>, path: String) -> CmdResult<String> {
 
 /// Copies files picked in the file dialog into a topic.
 #[tauri::command]
-fn import_files(state: State<AppState>, topic: String, files: Vec<String>) -> CmdResult<Vec<String>> {
+fn import_files(
+    state: State<AppState>,
+    topic: String,
+    files: Vec<String>,
+) -> CmdResult<Vec<String>> {
     with_vault(&state, |v| {
         files
             .iter()
@@ -221,7 +321,8 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             {
-                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
                 app.handle().plugin(tauri_plugin_process::init())?;
             }
             app.manage(AppState::default());
@@ -232,6 +333,8 @@ pub fn run() {
             save_settings,
             open_vault,
             close_vault,
+            known_vaults,
+            forget_vault,
             tree,
             read_text,
             read_bytes,

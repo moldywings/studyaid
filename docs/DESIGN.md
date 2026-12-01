@@ -102,5 +102,7 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    and prerequisite review exams.
 6. **Tutor, graphing and the rest of the first version:** hints-first tutor that cites your notes, function plots and
    charts, backups, version history, stats, the welcome tour.
-7. **Later:** study packs, sync through your own Google Drive / Dropbox / OneDrive, mobile, signed installers with
-   auto-update.
+7. **Later:** study packs, sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.
+8. **Maybe:** FSRS as an optional scheduler next to SM-2 (a setting, per vault). Each card would gain FSRS
+   properties (`stability`, `difficulty`); the review log already holds what's needed to fit FSRS parameters to
+   your own history.

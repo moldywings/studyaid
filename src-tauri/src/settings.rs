@@ -4,12 +4,15 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use studyaid_core::known_vaults::RecentVault;
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub last_vault: Option<PathBuf>,
+    /// Vaults opened before, most recent first.
+    pub recent_vaults: Vec<RecentVault>,
     /// "dark", "light" or "system".
     pub theme: String,
     pub accent: String,
@@ -24,6 +27,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             last_vault: None,
+            recent_vaults: Vec::new(),
             theme: "dark".into(),
             accent: "#8b6cef".into(),
             font_size: 16,
@@ -36,7 +40,10 @@ impl Default for Settings {
 
 impl Settings {
     fn file(app: &AppHandle) -> Option<PathBuf> {
-        app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+        app.path()
+            .app_config_dir()
+            .ok()
+            .map(|d| d.join("settings.json"))
     }
 
     pub fn load(app: &AppHandle) -> Settings {

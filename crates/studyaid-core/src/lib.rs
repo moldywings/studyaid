@@ -8,6 +8,7 @@
 pub mod cards;
 pub mod error;
 pub mod frontmatter;
+pub mod known_vaults;
 pub mod paths;
 pub mod search;
 pub mod srs;

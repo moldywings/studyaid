@@ -219,6 +219,115 @@ kbd {
   gap: 10px;
   margin-top: 24px;
 }
+.welcome-card.with-list {
+  width: min(560px, 100%);
+  max-width: none;
+  text-align: left;
+}
+.welcome-card.with-list .welcome-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.welcome-card.with-list .welcome-head h1 {
+  margin: 0;
+}
+.welcome-actions.row {
+  flex-direction: row;
+}
+.welcome-actions.row > button {
+  flex: 1;
+}
+.vault-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+.vault-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  margin: 0 0 6px;
+}
+.vault-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.vault-row {
+  display: flex;
+  align-items: stretch;
+}
+.vault-row + .vault-row {
+  border-top: 1px solid var(--border);
+}
+.vault-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "name meta" "path path";
+  gap: 2px 12px;
+  text-align: left;
+  border: none;
+  border-radius: 0;
+  background: none;
+  padding: 10px 14px;
+}
+.vault-name {
+  grid-area: name;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-path {
+  grid-area: path;
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-meta {
+  grid-area: meta;
+  font-size: 12px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.vault-row.missing .vault-open:disabled {
+  opacity: 1;
+}
+.vault-row.missing .vault-name,
+.vault-row.missing .vault-path {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+.vault-row.missing .vault-meta {
+  color: var(--danger);
+}
+.vault-forget {
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--text-faint);
+  font-size: 18px;
+  padding: 0 14px;
+  visibility: hidden;
+}
+.vault-row:hover .vault-forget,
+.vault-row.missing .vault-forget,
+.vault-forget:focus-visible {
+  visibility: visible;
+}
 
 /* ---- Layout ------------------------------------------------------------- */
 
@@ -1188,8 +1297,11 @@ summary.callout-title {
   padding: 6px 10px;
   border-radius: 4px;
 }
-.menu-item.danger {
+.menu-item.menu-danger {
   color: var(--danger);
+}
+.menu-item.menu-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 .menu-hint {
   color: var(--text-faint);

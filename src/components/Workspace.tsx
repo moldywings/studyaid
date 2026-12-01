@@ -330,7 +330,7 @@ export default function Workspace({
           onSearch={() => setSearchOpen(true)}
           onSettings={() => open("", { kind: "settings", newTab: true })}
           onCloseVault={onCloseVault}
-          canSwitchVault={inTauri}
+          canSwitchVault
         />
       )}
       <main className="main">

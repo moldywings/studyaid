@@ -7,6 +7,7 @@ import type {
   CardInput,
   DeckSummary,
   Hit,
+  KnownVault,
   Rating,
   Settings,
   Startup,
@@ -43,6 +44,8 @@ export const api = {
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
   openVault: (path: string, create: boolean) => call<VaultInfo>("open_vault", { path, create }),
   closeVault: () => call<void>("close_vault"),
+  knownVaults: () => call<KnownVault[]>("known_vaults"),
+  forgetVault: (path: string) => call<void>("forget_vault", { path }),
 
   tree: () => call<TreeNode[]>("tree"),
   readText: (path: string) => call<string>("read_text", { path }),

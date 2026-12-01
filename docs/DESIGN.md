@@ -256,6 +256,16 @@ an existing highlight are worked out from the page's text positions. The Highlig
 "Copy to a note" writes `<PDF name> highlights.md` with each excerpt quoted under a `[[file.pdf#page=N|Page N]]`
 heading. Encrypted PDFs can't be changed and say so.
 
+**AI annotation** ("✦ Annotate" in the reader, also offered when a PDF is imported): the pages' text goes to the
+fast model in parts of about 20,000 characters (`crates/studyaid-core/src/ai/annotate.rs`), which answers with
+passages to highlight, quoted word for word with a kind (main idea, definition, example), and a summary per section
+with the section's heading. The app finds each quote on its page by comparing the text with spaces, case, curly
+quotes and line-end hyphens ignored, and turns the characters it covers into one box per line; quotes it can't
+find are left out and counted. Summaries become standard PDF notes (sticky notes) just left of their heading.
+Everything is marked "StudyAid AI" as its author until the student changes it, so running it again replaces the
+AI's earlier marks, and the Highlights panel can remove them all. The cost is worked out for every part before
+anything is sent, like every other AI request. Highlights also turn into practice questions as well as cards.
+
 Text selection in the reader uses PDF.js's end-of-content technique (`src/lib/textSelection.ts`), so in the
 desktop app's web view a drag or double-click selects only the words passed over, not the whole page.
 
@@ -283,7 +293,7 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
    past exams, kept apart from generated ones), the weak-areas view, and dragging topics to reorder or move them.
 4. **Assistant, import and annotation** (in progress): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import (done), PDF highlights and
-   notes (done), AI annotation, web pages and YouTube transcripts.
+   notes (done), AI annotation (done), web pages and YouTube transcripts.
 5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains,
    a view of a topic with its prerequisites (major topics only), and "Review prerequisites", one exam combining the
    prerequisites' questions and exams (direct prerequisites or the whole chain).

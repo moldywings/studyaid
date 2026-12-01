@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use studyaid_core::ai::annotate::{self, Annotations, PageText};
 use studyaid_core::ai::assistant::{self, Step, Turn};
 use studyaid_core::ai::guard::{Guard, Limits};
 use studyaid_core::ai::ledger::{Ledger, Spent, UsageRecord};
@@ -800,6 +801,51 @@ pub async fn ai_assistant(
     Ok(AssistantResult {
         reply: answer.reply,
         steps: answer.steps,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[tauri::command]
+pub fn ai_estimate_annotate(
+    app: AppHandle,
+    title: String,
+    pages: Vec<PageText>,
+    highlights: bool,
+    summaries: bool,
+) -> CmdResult<Estimate> {
+    estimate(
+        &app,
+        &annotate::request(&title, &pages, highlights, summaries),
+        Tier::Fast,
+    )
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotateResult {
+    #[serde(flatten)]
+    annotations: Annotations,
+    cost_usd: f64,
+}
+
+/// Highlights and section summaries for some pages of a PDF. The app finds
+/// the quotes on the pages and saves them in the PDF.
+#[tauri::command]
+pub async fn ai_annotate(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    title: String,
+    pages: Vec<PageText>,
+    highlights: bool,
+    summaries: bool,
+) -> CmdResult<AnnotateResult> {
+    let req = annotate::request(&title, &pages, highlights, summaries);
+    let (annotations, cost) = run(&app, &state, "annotate", Tier::Fast, req, None, |r| {
+        annotate::parse(&r.text, &pages)
+    })
+    .await?;
+    Ok(AnnotateResult {
+        annotations,
         cost_usd: micros_to_dollars(cost),
     })
 }

@@ -2779,3 +2779,67 @@ button.danger-text {
   border-color: var(--accent);
   color: var(--accent);
 }
+.pdf-hl-layer .pdf-hl-icon {
+  opacity: 1;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  line-height: 1;
+  color: rgba(0, 0, 0, 0.7);
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}
+.hl-popover-actions,
+.pdf-highlights-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hl-item.is-note .hl-item-text {
+  -webkit-line-clamp: 6;
+}
+.annotate-modal {
+  max-width: 560px;
+}
+.annotate-modal .checkbox {
+  display: flex;
+  align-items: flex-start;
+  color: var(--text);
+  margin: 6px 0;
+}
+.annotate-legend {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.annotate-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin: 0 2px 0 6px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.annotate-legend i:first-child {
+  margin-left: 0;
+}
+.annotate-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 10px 0;
+}
+.annotate-range label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.annotate-range input[type="number"] {
+  width: 62px;
+}
+.annotate-cost {
+  min-height: 2.6em;
+}
+.pdf-fresh-banner {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-raised));
+}

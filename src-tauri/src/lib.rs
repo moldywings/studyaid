@@ -557,6 +557,8 @@ pub fn run() {
             ai::ai_estimate_cards,
             ai::ai_estimate_assistant,
             ai::ai_assistant,
+            ai::ai_estimate_annotate,
+            ai::ai_annotate,
             ai::ai_estimate_questions,
             ai::ai_generate_cards,
             ai::ai_generate_questions,

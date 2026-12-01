@@ -335,3 +335,22 @@ export interface AssistantTurn {
   speaker: "student" | "assistant";
   text: string;
 }
+
+/** What the AI suggests marking in a PDF (see `src/lib/annotations.ts`). */
+export interface AiHighlight {
+  page: number;
+  quote: string;
+  kind: "key" | "definition" | "example";
+  note: string;
+}
+
+export interface AiSummary {
+  page: number;
+  heading: string;
+  summary: string;
+}
+
+export interface PageText {
+  page: number;
+  text: string;
+}

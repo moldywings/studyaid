@@ -10,13 +10,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import type { PageViewport } from "pdfjs-dist";
 import "../pdf-text-layer.css";
-import { api } from "../lib/api";
+import { ai, api } from "../lib/api";
+import { money } from "./Ai";
 import { openPdf, pdfjs } from "../lib/pdf";
 import { MIN_PAGE_TEXT } from "../lib/searchable";
 import { manageSelection } from "../lib/textSelection";
 import {
   addHighlight,
   boxesToQuads,
+  changeAnnotations,
+  findQuote,
+  notePlace,
+  NOTE_COLOR,
+  type NewAnnotation,
+  type TextItem,
   COLOR_NAMES,
   COLORS,
   cssColor,
@@ -52,7 +59,18 @@ interface Active {
   y: number;
 }
 
-export default function PdfView({ path, actions, initialPage }: { path: string; actions: WorkspaceActions; initialPage?: number }) {
+export default function PdfView({
+  path,
+  actions,
+  initialPage,
+  fresh,
+}: {
+  path: string;
+  actions: WorkspaceActions;
+  initialPage?: number;
+  /** Just imported: offer to annotate it. */
+  fresh?: boolean;
+}) {
   const d = useDialogs();
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +94,8 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const backedUp = useRef(false);
   const tempIds = useRef(0);
+  const [annotating, setAnnotating] = useState(false);
+  const [freshHidden, setFreshHidden] = useState(!fresh);
 
   useEffect(() => {
     let cancelled = false;
@@ -167,7 +187,7 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
     if (!quads.length) return;
     const rgb = [...COLORS[color]] as [number, number, number];
     const temp = `new-${++tempIds.current}`;
-    setHighlights((hs) => [...hs, { id: temp, page: sel.page, quads, rgb, note: "", text: sel.text, editable: false }]);
+    setHighlights((hs) => [...hs, { id: temp, kind: "highlight", ai: false, page: sel.page, quads, rgb, note: "", text: sel.text, editable: false }]);
     let id = "";
     try {
       await savePdf(async (bytes) => {
@@ -187,7 +207,7 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
   const changeHighlight = (h: Highlight, change: { note?: string; color?: ColorName }) => {
     const rgb = change.color ? ([...COLORS[change.color]] as [number, number, number]) : undefined;
     if (change.color) setLastColor(change.color);
-    setHighlights((hs) => hs.map((x) => (x.id === h.id ? { ...x, note: change.note ?? x.note, rgb: rgb ?? x.rgb } : x)));
+    setHighlights((hs) => hs.map((x) => (x.id === h.id ? { ...x, ai: false, note: change.note ?? x.note, rgb: rgb ?? x.rgb } : x)));
     savePdf((bytes) => editHighlight(bytes, h.page - 1, h.id, { note: change.note, rgb })).catch((e) => {
       setHighlights((hs) => hs.map((x) => (x.id === h.id ? h : x)));
       failed(e);
@@ -208,6 +228,61 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
     if (!topic) return;
     setActive(null);
     actions.editCard({ topic, front: h.note || undefined, back: h.text, source: `[[${baseName(path)}#page=${h.page}]]` });
+  };
+
+  const questionFromHighlight = (h: Highlight) => {
+    const topic = topicOrWarn();
+    if (!topic) return;
+    setActive(null);
+    actions.editQuestion({
+      topic,
+      fields: { kind: "short-answer", prompt: h.note, answer: h.text },
+      source: `[[${baseName(path)}#page=${h.page}]]`,
+    });
+  };
+
+  /** Adds what the AI marked (already placed on the pages), replacing the
+   *  AI's earlier marks on those pages when asked. */
+  const addAnnotations = async (made: NewAnnotation[], texts: string[], replacePages: number[]) => {
+    const gone = highlights.filter((h) => h.ai && h.editable && replacePages.includes(h.page));
+    let ids: string[] = [];
+    await savePdf(async (bytes) => {
+      const r = await changeAnnotations(
+        bytes,
+        made,
+        gone.map((h) => ({ pageIndex: h.page - 1, id: h.id })),
+      );
+      ids = r.ids;
+      return r.bytes;
+    });
+    const goneIds = new Set(gone.map((h) => h.id));
+    setHighlights((hs) => [
+      ...hs.filter((h) => !goneIds.has(h.id)),
+      ...made.map((a, i) => ({
+        id: ids[i],
+        kind: a.kind,
+        ai: true,
+        page: a.pageIndex + 1,
+        quads: a.quads,
+        rgb: [a.rgb[0], a.rgb[1], a.rgb[2]] as [number, number, number],
+        note: a.note,
+        text: texts[i],
+        editable: true,
+      })),
+    ]);
+  };
+
+  const removeAi = async () => {
+    const gone = highlights.filter((h) => h.ai && h.editable);
+    if (!gone.length) return;
+    if (!(await d.confirm("Remove the AI's annotations?", `This takes out the ${gone.length} highlights and summaries the AI added and you haven't changed. Yours stay.`, { confirm: "Remove", danger: true })))
+      return;
+    const ids = new Set(gone.map((h) => h.id));
+    setHighlights((hs) => hs.filter((h) => !ids.has(h.id)));
+    savePdf(async (bytes) => (await changeAnnotations(bytes, [], gone.map((h) => ({ pageIndex: h.page - 1, id: h.id })))).bytes).catch((e) => {
+      setHighlights((hs) => [...hs, ...gone]);
+      failed(e);
+    });
   };
 
   const showHighlight = (h: Highlight) => {
@@ -435,6 +510,14 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
           </button>
         </span>
         <button
+          className={`small ai-button${actions.ai.ready ? "" : " ai-off"}`}
+          title={actions.ai.ready ? "Have the AI highlight the key ideas and summarize each section" : actions.ai.problem ?? ""}
+          disabled={!doc}
+          onClick={() => setAnnotating(true)}
+        >
+          ✦ Annotate
+        </button>
+        <button
           className={`small${panelOpen ? " is-on" : ""}`}
           title="Your highlights and notes in this PDF"
           onClick={() => setPanelOpen((o) => !o)}
@@ -453,6 +536,35 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
           </button>
         </div>
       </div>
+      {!freshHidden && doc && scanned < doc.numPages && (
+        <div className="pdf-scan-banner pdf-fresh-banner">
+          <span>New PDF. Want the AI to highlight the key ideas and summarize each section, or will you mark it up yourself?</span>
+          <button
+            className={`small primary${actions.ai.ready ? "" : " ai-off"}`}
+            title={actions.ai.problem ?? undefined}
+            onClick={() => {
+              setFreshHidden(true);
+              setAnnotating(true);
+            }}
+          >
+            ✦ Annotate with AI
+          </button>
+          <button className="small" onClick={() => setFreshHidden(true)} title="Select text to highlight it and add notes">
+            I'll do it myself
+          </button>
+        </div>
+      )}
+      {annotating && doc && (
+        <AnnotateModal
+          doc={doc}
+          title={baseName(path)}
+          page={page}
+          existingAi={highlights.filter((h) => h.ai)}
+          actions={actions}
+          onAdd={addAnnotations}
+          onClose={() => setAnnotating(false)}
+        />
+      )}
       {scanned > 0 && !scanHidden && (
         <div className="pdf-scan-banner">
           <span>
@@ -539,6 +651,7 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
                 onChange={(change) => changeHighlight(h, change)}
                 onDelete={() => deleteHighlight(h)}
                 onCard={() => cardFromHighlight(h)}
+                onQuestion={() => questionFromHighlight(h)}
                 onClose={() => setActive(null)}
               />
             ) : null;
@@ -550,6 +663,7 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
           loading={!!doc && loadedPages.current.size < doc.numPages}
           onShow={showHighlight}
           onCopy={copyToNote}
+          onRemoveAi={removeAi}
           onClose={() => setPanelOpen(false)}
         />
       )}
@@ -570,6 +684,10 @@ export function highlightsNote(file: string, highlights: Highlight[]) {
       page = h.page;
       lines.push(`## [[${file}#page=${page}|Page ${page}]]`, "");
     }
+    if (h.kind === "note") {
+      if (h.note) lines.push("> [!summary]", ...h.note.split("\n").map((l) => `> ${l}`), "");
+      continue;
+    }
     if (h.text) lines.push(...h.text.split("\n").map((l) => `> ${l}`), "");
     if (h.note) lines.push(h.note, "");
   }
@@ -583,6 +701,7 @@ function HighlightPopover({
   onChange,
   onDelete,
   onCard,
+  onQuestion,
   onClose,
 }: {
   h: Highlight;
@@ -591,6 +710,7 @@ function HighlightPopover({
   onChange: (change: { note?: string; color?: ColorName }) => void;
   onDelete: () => void;
   onCard: () => void;
+  onQuestion: () => void;
   onClose: () => void;
 }) {
   const [note, setNote] = useState(h.note);
@@ -621,6 +741,9 @@ function HighlightPopover({
   return (
     <div className="hl-popover" style={{ left: x, top: y }} onMouseDown={(e) => e.stopPropagation()}>
       <div className="hl-popover-row">
+        {h.kind === "note" ? (
+          <span className="small muted">{h.ai ? "✦ Summary by the AI" : "Note"}</span>
+        ) : (
         <span className="hl-swatches">
           {COLOR_NAMES.map((c) => (
             <button
@@ -632,15 +755,17 @@ function HighlightPopover({
               onClick={() => c !== current && onChange({ color: c })}
             />
           ))}
+          {h.ai && <span className="small muted">✦ AI</span>}
         </span>
+        )}
         <button className="icon-button" title="Close" aria-label="Close" onClick={onClose}>
           ×
         </button>
       </div>
       <textarea
         autoFocus={!h.note}
-        rows={3}
-        placeholder="Add a note…"
+        rows={h.kind === "note" ? 5 : 3}
+        placeholder={h.kind === "note" ? "Write a note…" : "Add a note…"}
         value={note}
         onChange={(e) => setNote(e.target.value)}
         onBlur={commit}
@@ -652,9 +777,18 @@ function HighlightPopover({
         }}
       />
       <div className="hl-popover-row">
-        <button className="small" onClick={onCard}>
-          Make flashcard
-        </button>
+        {h.kind === "highlight" ? (
+          <span className="hl-popover-actions">
+            <button className="small" onClick={onCard}>
+              Make flashcard
+            </button>
+            <button className="small" onClick={onQuestion}>
+              Make question
+            </button>
+          </span>
+        ) : (
+          <span />
+        )}
         <button
           className="small danger-text"
           onClick={() => {
@@ -674,15 +808,18 @@ function HighlightsPanel({
   loading,
   onShow,
   onCopy,
+  onRemoveAi,
   onClose,
 }: {
   highlights: Highlight[];
   loading: boolean;
   onShow: (h: Highlight) => void;
   onCopy: () => void;
+  onRemoveAi: () => void;
   onClose: () => void;
 }) {
   const sorted = [...highlights].sort(byPlace);
+  const fromAi = highlights.filter((h) => h.ai).length;
   return (
     <aside className="pdf-highlights-panel" aria-label="Highlights">
       <div className="pdf-highlights-head">
@@ -693,16 +830,27 @@ function HighlightsPanel({
       </div>
       {sorted.length ? (
         <>
-          <button className="small" onClick={onCopy} title="Make a note with every highlight, linking back to its page">
-            Copy to a note
-          </button>
+          <span className="pdf-highlights-buttons">
+            <button className="small" onClick={onCopy} title="Make a note with every highlight, linking back to its page">
+              Copy to a note
+            </button>
+            {fromAi > 0 && (
+              <button className="small" onClick={onRemoveAi} title="Take out the highlights and summaries the AI added">
+                Remove AI ones ({fromAi})
+              </button>
+            )}
+          </span>
           <ul>
             {sorted.map((h) => (
               <li key={h.id}>
-                <button className="hl-item" style={{ borderLeftColor: cssColor(h.rgb) }} onClick={() => onShow(h)}>
-                  <span className="muted small">Page {h.page}</span>
+                <button className={`hl-item${h.kind === "note" ? " is-note" : ""}`} style={{ borderLeftColor: cssColor(h.rgb) }} onClick={() => onShow(h)}>
+                  <span className="muted small">
+                    Page {h.page}
+                    {h.kind === "note" ? " · Summary" : ""}
+                    {h.ai ? " · ✦ AI" : ""}
+                  </span>
                   {h.text && <span className="hl-item-text">{h.text}</span>}
-                  {h.note && <span className="hl-item-note">{h.note}</span>}
+                  {h.note && <span className={h.kind === "note" ? "hl-item-text" : "hl-item-note"}>{h.note}</span>}
                 </button>
               </li>
             ))}
@@ -854,6 +1002,19 @@ function HighlightBoxes({ h, viewport, active }: { h: Highlight; viewport: PageV
     boxes.push({ left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) });
   }
   const color = cssColor(h.rgb);
+  if (h.kind === "note") {
+    const b = boxes[0];
+    return b ? (
+      <div
+        className={`pdf-hl pdf-hl-icon${active ? " is-active" : ""}`}
+        data-id={h.id}
+        title={h.note}
+        style={{ left: b.left, top: b.top, width: Math.max(18, b.width), height: Math.max(18, b.height), background: color }}
+      >
+        ≡
+      </div>
+    ) : null;
+  }
   return (
     <>
       {boxes.map((b, i) => (
@@ -869,5 +1030,289 @@ function HighlightBoxes({ h, viewport, active }: { h: Highlight; viewport: PageV
         <div className="pdf-hl-note" style={{ left: boxes[0].left + boxes[0].width, top: boxes[0].top, background: color }} />
       )}
     </>
+  );
+}
+
+/** Characters of page text per AI request (as in the core's annotate module). */
+const BATCH_CHARS = 20_000;
+const KIND_COLOR = { key: COLORS.yellow, definition: COLORS.green, example: COLORS.blue } as const;
+
+interface PageInfo {
+  text: string;
+  items: TextItem[];
+  box: number[];
+}
+
+/** Has the AI highlight key ideas and summarize sections, for all pages or some. */
+function AnnotateModal({
+  doc,
+  title,
+  page,
+  existingAi,
+  actions,
+  onAdd,
+  onClose,
+}: {
+  doc: PDFDocumentProxy;
+  title: string;
+  page: number;
+  existingAi: Highlight[];
+  actions: WorkspaceActions;
+  onAdd: (made: NewAnnotation[], texts: string[], replacePages: number[]) => Promise<void>;
+  onClose: () => void;
+}) {
+  const d = useDialogs();
+  const n = doc.numPages;
+  const [doHighlights, setDoHighlights] = useState(true);
+  const [doSummaries, setDoSummaries] = useState(true);
+  const [range, setRange] = useState<"all" | "page" | "some">(n > 1 ? "all" : "page");
+  const [from, setFrom] = useState(1);
+  const [to, setTo] = useState(n);
+  const [replace, setReplace] = useState(true);
+  const info = useRef(new Map<number, PageInfo>());
+  const [plan, setPlan] = useState<{ batches: { page: number; text: string }[][]; skipped: number; cost: number; remaining: number | null } | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const stop = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    // Check the AI setup is current (it may have changed in Settings).
+    actions.aiSpent();
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const lo = range === "all" ? 1 : range === "page" ? page : Math.max(1, Math.min(from, to));
+  const hi = range === "all" ? n : range === "page" ? page : Math.min(n, Math.max(from, to));
+  const nothing = !doHighlights && !doSummaries;
+  const existing = existingAi.filter((h) => h.page >= lo && h.page <= hi).length;
+
+  // Read the pages' text and work out the cost whenever the choice changes.
+  useEffect(() => {
+    let cancelled = false;
+    setPlan(null);
+    setPlanError(null);
+    if (nothing || !actions.ai.ready) return;
+    const t = setTimeout(async () => {
+      try {
+        const pages: { page: number; text: string }[] = [];
+        let skipped = 0;
+        for (let i = lo; i <= hi && !cancelled; i++) {
+          let got = info.current.get(i);
+          if (!got) {
+            const pg = await doc.getPage(i);
+            const content = await pg.getTextContent();
+            const items = content.items.filter((it): it is TextItem & typeof it => "str" in it);
+            const text = items
+              .map((it) => it.str + ("hasEOL" in it && it.hasEOL ? "\n" : ""))
+              .join("")
+              .replace(/[ \t]+/g, " ")
+              .trim();
+            got = { text, items, box: [...pg.view] };
+            info.current.set(i, got);
+          }
+          if (got.text.replace(/\s/g, "").length < MIN_PAGE_TEXT) skipped++;
+          else pages.push({ page: i, text: got.text });
+        }
+        const batches: { page: number; text: string }[][] = [];
+        let size = 0;
+        for (const p of pages) {
+          if (!batches.length || size + p.text.length > BATCH_CHARS) {
+            batches.push([]);
+            size = 0;
+          }
+          batches[batches.length - 1].push(p);
+          size += p.text.length;
+        }
+        let cost = 0;
+        let remaining: number | null = null;
+        for (const b of batches) {
+          if (cancelled) return;
+          const est = await ai.estimateAnnotate(title, b, doHighlights, doSummaries);
+          cost += est.maxCostUsd;
+          remaining = est.remainingUsd;
+        }
+        if (!cancelled) setPlan({ batches, skipped, cost, remaining });
+      } catch (e) {
+        if (!cancelled) setPlanError(e instanceof Error ? e.message : String(e));
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [lo, hi, doHighlights, doSummaries, nothing, doc, title, actions.ai.ready]);
+
+  const overLimit = !!plan && plan.remaining !== null && plan.cost > plan.remaining;
+  const pageCount = plan?.batches.reduce((k, b) => k + b.length, 0) ?? 0;
+
+  const run = async () => {
+    if (!plan) return;
+    stop.current = false;
+    setError(null);
+    setProgress({ done: 0, total: plan.batches.length });
+    let highlights = 0;
+    let summaries = 0;
+    let missed = 0;
+    try {
+      for (let i = 0; i < plan.batches.length; i++) {
+        if (stop.current) break;
+        const batch = plan.batches[i];
+        const res = await ai.annotate(title, batch, doHighlights, doSummaries);
+        actions.aiSpent();
+        const made: NewAnnotation[] = [];
+        const texts: string[] = [];
+        for (const h of res.highlights) {
+          const pageInfo = info.current.get(h.page);
+          const quads = pageInfo ? findQuote(pageInfo.items, h.quote) : null;
+          if (!quads) {
+            missed++;
+            continue;
+          }
+          made.push({ pageIndex: h.page - 1, kind: "highlight", quads, rgb: KIND_COLOR[h.kind] ?? COLORS.yellow, note: h.note, ai: true });
+          texts.push(h.quote);
+          highlights++;
+        }
+        for (const sm of res.summaries) {
+          const pageInfo = info.current.get(sm.page);
+          if (!pageInfo) continue;
+          const [x1, y1, x2, y2] = notePlace(pageInfo.items, sm.heading, pageInfo.box);
+          made.push({ pageIndex: sm.page - 1, kind: "note", quads: [x1, y2, x2, y2, x1, y1, x2, y1], rgb: NOTE_COLOR, note: sm.summary, ai: true });
+          texts.push("");
+          summaries++;
+        }
+        await onAdd(made, texts, replace ? batch.map((p) => p.page) : []);
+        if (alive.current) setProgress({ done: i + 1, total: plan.batches.length });
+      }
+      const parts = [
+        doHighlights ? `${highlights} highlight${highlights === 1 ? "" : "s"}` : "",
+        doSummaries ? `${summaries} summar${summaries === 1 ? "y" : "ies"}` : "",
+      ].filter(Boolean);
+      d.toast(
+        `Added ${parts.join(" and ")}${stop.current ? " before stopping" : ""}.` +
+          (missed ? ` ${missed} passage${missed === 1 ? " wasn't" : "s weren't"} found on the page and ${missed === 1 ? "was" : "were"} left out.` : ""),
+      );
+      onClose();
+    } catch (e) {
+      if (!alive.current) return;
+      setError(
+        (e instanceof Error ? e.message : String(e)) +
+          (highlights || summaries ? ` What was added before this is kept.` : ""),
+      );
+      setProgress(null);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !progress && onClose()}>
+      <div className="modal annotate-modal" role="dialog" aria-label="Annotate with AI">
+        <div className="modal-header">
+          <h2>✦ Annotate {title}</h2>
+        </div>
+        {progress ? (
+          <div className="scan-progress">
+            <div className="scan-bar">
+              <div style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
+            </div>
+            <p className="muted small">
+              {progress.done < progress.total
+                ? `Reading ${progress.total > 1 ? `part ${progress.done + 1} of ${progress.total}` : "the pages"}…`
+                : "Saving…"}{" "}
+              Highlights and summaries go into the PDF as each part is done.
+            </p>
+            <div className="dialog-buttons">
+              <button onClick={() => (stop.current = true)} disabled={stop.current}>
+                Stop after this part
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="muted small">
+              The AI marks up the PDF the way a strong student would. Everything it adds is an ordinary highlight or note you can change or remove.
+            </p>
+            <label className="checkbox">
+              <input type="checkbox" checked={doHighlights} onChange={(e) => setDoHighlights(e.target.checked)} />
+              <span>
+                Highlight the key passages{" "}
+                <span className="annotate-legend">
+                  <i style={{ background: cssColor(COLORS.yellow) }} /> main ideas <i style={{ background: cssColor(COLORS.green) }} /> definitions{" "}
+                  <i style={{ background: cssColor(COLORS.blue) }} /> examples and formulas
+                </span>
+              </span>
+            </label>
+            <label className="checkbox">
+              <input type="checkbox" checked={doSummaries} onChange={(e) => setDoSummaries(e.target.checked)} />
+              <span>
+                Summarize each section <span className="annotate-legend">in a note beside its heading</span>
+              </span>
+            </label>
+            {n > 1 && (
+              <div className="annotate-range" role="radiogroup" aria-label="Pages">
+                <label>
+                  <input type="radio" checked={range === "all"} onChange={() => setRange("all")} /> All {n} pages
+                </label>
+                <label>
+                  <input type="radio" checked={range === "page"} onChange={() => setRange("page")} /> This page ({page})
+                </label>
+                <label>
+                  <input type="radio" checked={range === "some"} onChange={() => setRange("some")} /> Pages
+                  <input
+                    type="number"
+                    min={1}
+                    max={n}
+                    value={from}
+                    onFocus={() => setRange("some")}
+                    onChange={(e) => setFrom(Math.max(1, Math.min(n, Number(e.target.value) || 1)))}
+                  />
+                  to
+                  <input
+                    type="number"
+                    min={1}
+                    max={n}
+                    value={to}
+                    onFocus={() => setRange("some")}
+                    onChange={(e) => setTo(Math.max(1, Math.min(n, Number(e.target.value) || 1)))}
+                  />
+                </label>
+              </div>
+            )}
+            {existing > 0 && (
+              <label className="checkbox">
+                <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+                Replace the {existing} AI annotation{existing === 1 ? "" : "s"} already on {lo === hi ? "this page" : "these pages"} (ones you changed stay)
+              </label>
+            )}
+            <p className="muted small annotate-cost">
+              {!actions.ai.ready
+                ? actions.ai.problem
+                : nothing
+                  ? "Pick at least one."
+                  : planError
+                    ? planError
+                    : !plan
+                      ? "Working out the cost…"
+                      : !pageCount
+                        ? "None of these pages has text the AI can read. Use Read the text above the pages for scanned pages first."
+                        : `${pageCount} page${pageCount === 1 ? "" : "s"}${plan.batches.length > 1 ? ` in ${plan.batches.length} parts` : ""}. ${
+                            money(plan.cost).startsWith("under") ? `It costs ${money(plan.cost)}` : `It could cost up to ${money(plan.cost)} (usually much less)`
+                          }${
+                            plan.skipped ? `. ${plan.skipped} page${plan.skipped === 1 ? " has" : "s have"} no text and ${plan.skipped === 1 ? "is" : "are"} skipped` : ""
+                          }.`}
+              {overLimit && ` That's more than the ${money(Math.max(0, plan!.remaining ?? 0))} left in your spending limit, so pick fewer pages or raise the limit in Settings.`}
+            </p>
+            {error && <p className="ai-error">{error}</p>}
+            <div className="dialog-buttons">
+              <button onClick={onClose}>Cancel</button>
+              <button className="primary" disabled={!plan || !pageCount || overLimit || nothing} onClick={run}>
+                Annotate {pageCount || ""} page{pageCount === 1 ? "" : "s"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

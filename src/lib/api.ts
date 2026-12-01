@@ -3,7 +3,10 @@
 // sample vault instead, so the screens can be tried without the desktop app.
 
 import type {
+  AiHighlight,
   AiSettings,
+  AiSummary,
+  PageText,
   AssistantStep,
   AssistantTurn,
   AiStatus,
@@ -186,6 +189,10 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_assistant", { turns, library, open }),
   assistant: (turns: AssistantTurn[], library: string, open: string) =>
     call<{ reply: string; steps: AssistantStep[]; costUsd: number }>("ai_assistant", { turns, library, open }),
+  estimateAnnotate: (title: string, pages: PageText[], highlights: boolean, summaries: boolean) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_annotate", { title, pages, highlights, summaries }),
+  annotate: (title: string, pages: PageText[], highlights: boolean, summaries: boolean) =>
+    call<{ highlights: AiHighlight[]; summaries: AiSummary[]; costUsd: number }>("ai_annotate", { title, pages, highlights, summaries }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };

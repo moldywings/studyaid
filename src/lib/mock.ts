@@ -916,6 +916,34 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     const max = ((library.length / 2.5 + 3000) * p!.input + 6000 * p!.output) / 1e6;
     return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
   },
+  ai_estimate_annotate: ({ pages }: { pages: { text: string }[] }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.fastModel} in Settings first.`);
+    const chars = pages.reduce((n, pg) => n + pg.text.length, 0);
+    const max = ((chars / 2.5 + 1500) * p!.input + Math.min(12000, 2000 + chars / 8) * p!.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // Marks the first full sentence of each page, and any "Term: meaning" line
+  // as a definition, so annotating can be tried in the browser.
+  ai_annotate: async ({ pages, highlights: hl, summaries: sm }: { pages: { page: number; text: string }[]; highlights: boolean; summaries: boolean }) => {
+    aiReady();
+    await wait(400);
+    const highlights: { page: number; quote: string; kind: string; note: string }[] = [];
+    const summaries: { page: number; heading: string; summary: string }[] = [];
+    for (const { page, text } of pages) {
+      const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (hl) {
+        const def = lines.find((l) => /^[A-Z][\w ]{2,30}:/.test(l));
+        if (def) highlights.push({ page, quote: def.split(":")[0], kind: "definition", note: "A term to know." });
+        const sentence = lines.find((l) => l.split(/\s+/).length >= 4 && l !== def);
+        if (sentence) highlights.push({ page, quote: sentence.split(/\s+/).slice(0, 8).join(" "), kind: "key", note: "" });
+        highlights.push({ page, quote: "words that aren't on the page", kind: "example", note: "" });
+      }
+      if (sm && lines.length) summaries.push({ page, heading: lines[0], summary: `Preview summary of page ${page}: ${lines.slice(1, 3).join(" ").slice(0, 120)}` });
+    }
+    return { highlights, summaries, costUsd: aiCharge(0.002 * pages.length) };
+  },
   // The browser preview knows a few requests, so the panel can be tried out.
   ai_assistant: async ({ turns, open }: { turns: { speaker: string; text: string }[]; open: string }) => {
     aiReady();

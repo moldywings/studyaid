@@ -51,6 +51,8 @@ export interface Tab {
   set?: string;
   /** Questions to take again. */
   questions?: string[];
+  /** A PDF that was just imported (the reader offers to annotate it). */
+  fresh?: boolean;
 }
 
 export interface OpenOptions {
@@ -60,6 +62,7 @@ export interface OpenOptions {
   topics?: string[];
   set?: string;
   questions?: string[];
+  fresh?: boolean;
 }
 
 /** Things any view can ask the workspace to do. */
@@ -231,11 +234,11 @@ export default function Workspace({
     // Like Obsidian, a click replaces the current tab, except a study
     // session or settings, which stay open.
     if (!opts.newTab && current && !STICKY.includes(current.kind)) {
-      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions } : t)));
+      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions, fresh: opts.fresh } : t)));
       return;
     }
     const id = nextId.current++;
-    setTabs([...ts, { id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions }]);
+    setTabs([...ts, { id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions, fresh: opts.fresh }]);
     setActive(id);
   }, []);
 
@@ -341,7 +344,9 @@ export default function Workspace({
         d.toast(added.length === 1 ? `Imported ${baseName(added[0])}` : `Imported ${added.length} files`);
         const office = added.filter((p) => OFFICE_TYPES.includes(extOf(p)));
         for (const p of office) await actionsRef.current.convertOffice(p);
-        if (added.length === 1 && !office.length) open(added[0], { newTab: true });
+        const pdfs = added.filter((p) => extOf(p) === "pdf");
+        if (pdfs.length) open(pdfs[0], { newTab: true, fresh: true });
+        else if (added.length === 1 && !office.length) open(added[0], { newTab: true });
       } catch (e) {
         fail(e);
       }
@@ -503,6 +508,8 @@ export default function Workspace({
                 refresh();
                 d.toast(`Imported ${added.length} file${added.length === 1 ? "" : "s"} into ${baseName(topic)}`);
                 for (const p of added.filter((f) => OFFICE_TYPES.includes(extOf(f)))) await actionsRef.current.convertOffice(p);
+                const pdf = added.find((f) => extOf(f) === "pdf");
+                if (pdf) open(pdf, { newTab: true, fresh: true });
               })
               .catch(fail);
           }
@@ -589,7 +596,7 @@ export default function Workspace({
           {!body && <EmptyState onSearch={() => setSearchOpen(true)} onNewSubject={() => actions.newTopic("")} hasContent={tree.length > 0} />}
           {body?.kind === "note" && <NoteView key={`${body.id}:${body.path}`} path={body.path} actions={actions} />}
           {body?.kind === "topic" && <TopicView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
-          {body?.kind === "pdf" && <PdfView key={`${body.id}:${body.path}:${body.page ?? ""}`} path={body.path} actions={actions} initialPage={body.page} />}
+          {body?.kind === "pdf" && <PdfView key={`${body.id}:${body.path}:${body.page ?? ""}`} path={body.path} actions={actions} initialPage={body.page} fresh={body.fresh} />}
           {body?.kind === "image" && <ImageView key={`${body.id}:${body.path}`} path={body.path} />}
           {body?.kind === "file" && <OtherFile path={body.path} actions={actions} />}
           {(body?.kind === "study" || body?.kind === "practice") && (

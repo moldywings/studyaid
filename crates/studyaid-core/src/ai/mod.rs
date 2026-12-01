@@ -4,6 +4,7 @@
 //! Nothing here sends anything over the network; the desktop shell does that
 //! and runs every request through [`guard::Guard`] first.
 
+pub mod annotate;
 pub mod assistant;
 pub mod guard;
 pub mod ledger;

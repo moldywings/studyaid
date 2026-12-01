@@ -51,6 +51,8 @@ export interface Hit {
   kind: "note" | "card" | "file";
   snippet: string;
   score: number;
+  /** For a PDF, the page with the match. */
+  page?: number;
 }
 
 export interface Settings {
@@ -299,4 +301,56 @@ export interface WeakAreas {
   since: string;
   topics: WeakTopic[];
   items: WeakItem[];
+}
+
+// ---- Assistant ----------------------------------------------------------
+
+export type AssistantOp =
+  | "create_topic"
+  | "create_note"
+  | "append_note"
+  | "rename"
+  | "move"
+  | "reorder"
+  | "trash"
+  | "open"
+  | "study"
+  | "quiz"
+  | "exam"
+  | "make_cards"
+  | "make_questions";
+
+/** A step the assistant proposes. Unused fields are empty. */
+export interface AssistantStep {
+  op: AssistantOp;
+  path: string;
+  parent: string;
+  name: string;
+  before: string;
+  names: string[];
+  text: string;
+}
+
+export interface AssistantTurn {
+  speaker: "student" | "assistant";
+  text: string;
+}
+
+/** What the AI suggests marking in a PDF (see `src/lib/annotations.ts`). */
+export interface AiHighlight {
+  page: number;
+  quote: string;
+  kind: "key" | "definition" | "example";
+  note: string;
+}
+
+export interface AiSummary {
+  page: number;
+  heading: string;
+  summary: string;
+}
+
+export interface PageText {
+  page: number;
+  text: string;
 }

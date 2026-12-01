@@ -25,7 +25,9 @@ pub const APP_DIR: &str = ".studyaid";
 /// Folder names inside a topic that hold items rather than subtopics.
 pub const CARDS_DIR: &str = "Cards";
 pub const QUESTIONS_DIR: &str = "Questions";
-const RESERVED_DIRS: &[&str] = &[CARDS_DIR, QUESTIONS_DIR];
+/// Pictures taken out of imported slides and documents.
+pub const ATTACHMENTS_DIR: &str = "Attachments";
+const RESERVED_DIRS: &[&str] = &[CARDS_DIR, QUESTIONS_DIR, ATTACHMENTS_DIR];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -298,6 +300,13 @@ impl Vault {
         if !from.exists() {
             return Err(Error::NotFound(rel.to_string()));
         }
+        let dest = self.trash_slot(rel)?;
+        fs::rename(&from, &dest).at(&from)?;
+        Ok(self.rel(&dest).unwrap_or_default())
+    }
+
+    /// A free place in the trash for `rel`, under a folder named for now.
+    fn trash_slot(&self, rel: &str) -> Result<std::path::PathBuf> {
         let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S").to_string();
         let mut dest = self.app_dir().join("trash").join(&stamp).join(rel);
         let mut n = 2;
@@ -312,8 +321,34 @@ impl Vault {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).at(parent)?;
         }
+        Ok(dest)
+    }
+
+    /// Puts something back from the trash at `to` (its old place, or
+    /// another free path). Returns `to`.
+    pub fn restore_trashed(&self, trashed: &str, to: &str) -> Result<String> {
+        let trash_root = format!("{}/trash/", APP_DIR);
+        let trashed = trashed.trim_matches('/');
+        if !trashed.starts_with(&trash_root) {
+            return Err(Error::InvalidPath(format!("{trashed} isn't in the trash")));
+        }
+        let to = to.trim_matches('/');
+        if to.is_empty() {
+            return Err(Error::InvalidPath("the vault itself".into()));
+        }
+        let from = self.abs(trashed)?;
+        if !from.exists() {
+            return Err(Error::NotFound(trashed.to_string()));
+        }
+        let dest = self.abs(to)?;
+        if dest.exists() {
+            return Err(Error::AlreadyExists(to.to_string()));
+        }
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).at(parent)?;
+        }
         fs::rename(&from, &dest).at(&from)?;
-        Ok(self.rel(&dest).unwrap_or_default())
+        Ok(to.to_string())
     }
 
     /// Copies a file from elsewhere on the computer into a topic. A file with
@@ -334,6 +369,79 @@ impl Vault {
         let target = unique_path(&dir, &file_name);
         fs::copy(source, &target).at(source)?;
         Ok(self.rel(&target).unwrap_or_default())
+    }
+
+    /// Saves a file the app made (such as a PDF from photos) into a topic.
+    /// Like an import, it never overwrites: a taken name gets a number.
+    /// `topic` can also be a topic's attachments folder, which is made if
+    /// needed.
+    pub fn add_file(&self, topic: &str, name: &str, data: &[u8]) -> Result<String> {
+        let topic = topic.trim_matches('/');
+        let dir = self.abs(topic)?;
+        if paths::file_name(topic) == ATTACHMENTS_DIR && self.abs(paths::parent(topic))?.is_dir() {
+            fs::create_dir_all(&dir).at(&dir)?;
+        }
+        if topic.is_empty() || !dir.is_dir() {
+            return Err(Error::NotFound(topic.to_string()));
+        }
+        let name = sanitize_file_name(name);
+        if extension(&name) == "md" {
+            return Err(Error::InvalidName("notes are saved as notes".into()));
+        }
+        let target = unique_path(&dir, &name);
+        write_atomic(&target, data)?;
+        Ok(self.rel(&target).unwrap_or_default())
+    }
+
+    /// Replaces a file with a new version (such as a PDF made searchable),
+    /// keeping the old one in the trash. Returns where the old one went.
+    pub fn replace_file(&self, rel: &str, data: &[u8]) -> Result<String> {
+        let p = self.abs(rel)?;
+        if !p.is_file() {
+            return Err(Error::NotFound(rel.to_string()));
+        }
+        if extension(rel) == "md" || rel.starts_with(&format!("{APP_DIR}/")) {
+            return Err(Error::InvalidPath(rel.to_string()));
+        }
+        // Write the new version beside it first, so nothing is lost if that fails.
+        let fresh = p.with_file_name(format!(".{}.new", uuid::Uuid::new_v4().simple()));
+        fs::write(&fresh, data).at(&fresh)?;
+        let old = match self.trash(rel) {
+            Ok(t) => t,
+            Err(e) => {
+                let _ = fs::remove_file(&fresh);
+                return Err(e);
+            }
+        };
+        fs::rename(&fresh, &p).at(&p)?;
+        Ok(old)
+    }
+
+    /// Saves a new version of a file the app changed (such as a PDF with new
+    /// highlights), in place. With `keep_copy`, a copy of the old version goes
+    /// to the trash first, and its place there is returned. A PDF keeps its
+    /// saved text, since highlights and notes don't change it.
+    pub fn write_file(&self, rel: &str, data: &[u8], keep_copy: bool) -> Result<Option<String>> {
+        let p = self.abs(rel)?;
+        if !p.is_file() {
+            return Err(Error::NotFound(rel.to_string()));
+        }
+        if extension(rel) == "md" || rel.starts_with(&format!("{APP_DIR}/")) {
+            return Err(Error::InvalidPath(rel.to_string()));
+        }
+        let copy = if keep_copy {
+            let dest = self.trash_slot(rel)?;
+            fs::copy(&p, &dest).at(&p)?;
+            Some(self.rel(&dest).unwrap_or_default())
+        } else {
+            None
+        };
+        let text = if extension(rel) == "pdf" { self.pdf_text(rel) } else { None };
+        write_atomic(&p, data)?;
+        if let Some(pages) = text {
+            let _ = self.save_pdf_text(rel, pages);
+        }
+        Ok(copy)
     }
 
     // ---- Links ----------------------------------------------------------
@@ -374,7 +482,9 @@ impl Vault {
             .filter_entry(|e| e.depth() == 0 || !is_hidden(e.file_name()))
             .flatten()
         {
-            let Some(rel) = self.rel(entry.path()) else { continue };
+            let Some(rel) = self.rel(entry.path()) else {
+                continue;
+            };
             if rel.is_empty() {
                 continue;
             }
@@ -387,7 +497,10 @@ impl Vault {
                 };
                 if matches {
                     let score = distance(&from_dir, &rel);
-                    if best.as_ref().is_none_or(|(s, p)| score < *s || (score == *s && rel < *p)) {
+                    if best
+                        .as_ref()
+                        .is_none_or(|(s, p)| score < *s || (score == *s && rel < *p))
+                    {
                         best = Some((score, rel));
                     }
                 }
@@ -408,7 +521,9 @@ impl Vault {
             .into_iter()
             .filter_entry(|e| e.depth() == 0 || !is_hidden(e.file_name()))
             .flatten()
-            .filter(|e| e.file_type().is_file() && extension(&e.file_name().to_string_lossy()) == "md")
+            .filter(|e| {
+                e.file_type().is_file() && extension(&e.file_name().to_string_lossy()) == "md"
+            })
             .filter_map(|e| self.rel(e.path()))
             .collect()
     }
@@ -495,7 +610,9 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = dir.join(format!(
         ".{}.{}.tmp",
-        path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
+        path.file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default(),
         uuid::Uuid::new_v4().simple()
     ));
     fs::write(&tmp, data).at(&tmp)?;
@@ -537,7 +654,11 @@ mod tests {
         assert_eq!(bio_node.children.len(), 1);
         let cells_node = &bio_node.children[0];
         assert_eq!(cells_node.path, "Biology/Cell Biology");
-        let names: Vec<_> = cells_node.children.iter().map(|c| c.name.as_str()).collect();
+        let names: Vec<_> = cells_node
+            .children
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
         assert_eq!(names, vec!["Mitosis", "Lecture notes.md"]);
     }
 
@@ -545,7 +666,10 @@ mod tests {
     fn reserved_and_duplicate_names() {
         let (_d, v) = vault();
         v.create_topic("", "Math").unwrap();
-        assert!(matches!(v.create_topic("", "Math"), Err(Error::AlreadyExists(_))));
+        assert!(matches!(
+            v.create_topic("", "Math"),
+            Err(Error::AlreadyExists(_))
+        ));
         assert!(v.create_topic("Math", "cards").is_err());
         assert!(v.create_topic("Nope", "X").is_err());
         assert!(v.create_topic("", "../evil").is_err());
@@ -588,15 +712,74 @@ mod tests {
     }
 
     #[test]
+    fn restore_puts_trashed_items_back() {
+        let (_d, v) = vault();
+        v.create_topic("", "History").unwrap();
+        v.create_topic("History", "Rome").unwrap();
+        let t = v.trash("History/Rome").unwrap();
+        assert_eq!(
+            v.restore_trashed(&t, "History/Rome").unwrap(),
+            "History/Rome"
+        );
+        assert!(v.root().join("History/Rome/Rome.md").is_file());
+        // Never over something, and only from the trash.
+        let t = v.trash("History/Rome").unwrap();
+        v.create_topic("History", "Rome").unwrap();
+        assert!(v.restore_trashed(&t, "History/Rome").is_err());
+        assert!(v.restore_trashed("History", "Elsewhere").is_err());
+        assert!(v.restore_trashed(&t, "").is_err());
+    }
+
+    #[test]
+    fn added_and_replaced_files() {
+        let (_d, v) = vault();
+        v.create_topic("", "Physics").unwrap();
+        assert_eq!(v.add_file("Physics", "scan.pdf", b"one").unwrap(), "Physics/scan.pdf");
+        assert_eq!(v.add_file("Physics", "scan.pdf", b"two").unwrap(), "Physics/scan (2).pdf");
+        assert!(v.add_file("", "x.pdf", b"").is_err());
+        assert_eq!(
+            v.add_file("Physics/Attachments", "slide 1.png", b"png").unwrap(),
+            "Physics/Attachments/slide 1.png"
+        );
+        assert!(v.add_file("Nope/Attachments", "x.png", b"").is_err());
+        // Attachments don't show as a topic.
+        assert!(v.tree().unwrap()[0].children.iter().all(|n| n.name != "Attachments"));
+        assert!(v.add_file("Physics", "x.md", b"").is_err());
+        let old = v.replace_file("Physics/scan.pdf", b"three").unwrap();
+        assert_eq!(v.read_bytes("Physics/scan.pdf").unwrap(), b"three");
+        assert_eq!(v.read_bytes(&old).unwrap(), b"one");
+        assert!(v.replace_file("Physics/Physics.md", b"").is_err());
+        v.save_pdf_text("Physics/scan.pdf", vec!["page one".into()]).unwrap();
+        let copy = v.write_file("Physics/scan.pdf", b"four!", true).unwrap().unwrap();
+        assert!(copy.starts_with(".studyaid/trash/"));
+        assert_eq!(v.read_bytes(&copy).unwrap(), b"three");
+        assert_eq!(v.read_bytes("Physics/scan.pdf").unwrap(), b"four!");
+        assert_eq!(v.pdf_text("Physics/scan.pdf").unwrap(), vec!["page one".to_string()]);
+        assert_eq!(v.write_file("Physics/scan.pdf", b"five!!", false).unwrap(), None);
+        assert!(v.write_file("Physics/Physics.md", b"", false).is_err());
+        assert!(v.write_file("Physics/new.pdf", b"", false).is_err());
+        assert!(v.replace_file("Physics/none.pdf", b"").is_err());
+    }
+
+    #[test]
     fn import_never_overwrites() {
         let (_d, v) = vault();
         v.create_topic("", "Physics").unwrap();
         let src_dir = tempfile::tempdir().unwrap();
         let src = src_dir.path().join("lecture.pdf");
         fs::write(&src, b"%PDF-1.4").unwrap();
-        assert_eq!(v.import_file("Physics", &src).unwrap(), "Physics/lecture.pdf");
-        assert_eq!(v.import_file("Physics", &src).unwrap(), "Physics/lecture (2).pdf");
-        assert_eq!(v.read_bytes("Physics/lecture (2).pdf").unwrap(), b"%PDF-1.4");
+        assert_eq!(
+            v.import_file("Physics", &src).unwrap(),
+            "Physics/lecture.pdf"
+        );
+        assert_eq!(
+            v.import_file("Physics", &src).unwrap(),
+            "Physics/lecture (2).pdf"
+        );
+        assert_eq!(
+            v.read_bytes("Physics/lecture (2).pdf").unwrap(),
+            b"%PDF-1.4"
+        );
     }
 
     #[test]
@@ -613,15 +796,20 @@ mod tests {
             Some("Bio/Cells/Membrane.md")
         );
         assert_eq!(
-            v.resolve_link("Membrane|the membrane", "Chem/Chem.md").as_deref(),
+            v.resolve_link("Membrane|the membrane", "Chem/Chem.md")
+                .as_deref(),
             Some("Chem/Membrane.md")
         );
         assert_eq!(
-            v.resolve_link("Chem/Membrane#Structure", "Bio/Bio.md").as_deref(),
+            v.resolve_link("Chem/Membrane#Structure", "Bio/Bio.md")
+                .as_deref(),
             Some("Chem/Membrane.md")
         );
         // Topic names resolve to their folder note.
-        assert_eq!(v.resolve_link("Cells", "Chem/Chem.md").as_deref(), Some("Bio/Cells/Cells.md"));
+        assert_eq!(
+            v.resolve_link("Cells", "Chem/Chem.md").as_deref(),
+            Some("Bio/Cells/Cells.md")
+        );
         assert_eq!(v.resolve_link("nothing here", "Chem/Chem.md"), None);
     }
 

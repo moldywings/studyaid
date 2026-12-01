@@ -2,7 +2,8 @@
 //!
 //! This first version reads the files on each search, which is fast enough
 //! for libraries of a few thousand notes. A saved index (rebuilt from the
-//! files whenever needed) and PDF text search come later.
+//! files whenever needed) comes later. PDFs are searched through the text
+//! the app saved for them (see `pdftext`).
 
 use serde::Serialize;
 
@@ -26,6 +27,9 @@ pub struct Hit {
     /// A short piece of text around the first match.
     pub snippet: String,
     pub score: u32,
+    /// For a PDF, the page with the first match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
 }
 
 impl Vault {
@@ -49,11 +53,17 @@ impl Vault {
             } else {
                 name.clone()
             };
+            let mut pdf_pages = None;
             let body = if is_md {
                 match self.read_text(&path) {
                     Ok(t) => Document::parse(&t).map(|d| d.body).unwrap_or(t),
                     Err(_) => continue,
                 }
+            } else if extension(&name) == "pdf" {
+                let pages = self.pdf_text(&path).unwrap_or_default();
+                let body = pages.join("\n\n");
+                pdf_pages = Some(pages);
+                body
             } else if NodeKind::of_file(&name) == NodeKind::Other && !name.contains('.') {
                 continue;
             } else {
@@ -94,12 +104,35 @@ impl Vault {
             } else {
                 (body, body_l)
             };
+            // The page to open: the first with every word on it, or else the
+            // first with the first word.
+            let page = pdf_pages.as_ref().and_then(|pages| {
+                let lower: Vec<String> = pages.iter().map(|p| p.to_lowercase()).collect();
+                lower
+                    .iter()
+                    .position(|p| terms.iter().all(|t| p.contains(t.as_str())))
+                    .or_else(|| {
+                        lower
+                            .iter()
+                            .position(|p| terms.iter().any(|t| p.contains(t.as_str())))
+                    })
+            });
+            let (text, text_l) = match (page, &pdf_pages) {
+                (Some(i), Some(pages)) => (pages[i].clone(), pages[i].to_lowercase()),
+                _ => (body, body_l),
+            };
+            let first = terms
+                .iter()
+                .find(|t| text_l.contains(t.as_str()))
+                .unwrap_or(&terms[0]);
+            let page = page.map(|i| i as u32 + 1);
             hits.push(Hit {
-                snippet: snippet(&body, &body_l, &terms[0]),
+                snippet: snippet(&text, &text_l, first),
                 path,
                 title,
                 kind,
                 score,
+                page,
             });
         }
         hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.path.cmp(&b.path)));
@@ -145,6 +178,29 @@ fn snippet(body: &str, body_lower: &str, term: &str) -> String {
 mod tests {
     use super::*;
     use crate::cards::CardInput;
+
+    #[test]
+    fn finds_text_inside_pdfs() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::open(dir.path()).unwrap();
+        v.create_topic("", "Bio").unwrap();
+        std::fs::write(dir.path().join("Bio/scan.pdf"), b"%PDF").unwrap();
+        assert!(v.search("osmosis", 10).is_empty());
+        v.save_pdf_text(
+            "Bio/scan.pdf",
+            vec![
+                "Diffusion moves particles.".into(),
+                "Osmosis is the diffusion of water across a membrane.".into(),
+            ],
+        )
+        .unwrap();
+        let hits = v.search("osmosis water", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "Bio/scan.pdf");
+        assert_eq!(hits[0].page, Some(2));
+        assert!(hits[0].snippet.starts_with("Osmosis is"), "{}", hits[0].snippet);
+        assert_eq!(v.search("diffusion", 10)[0].page, Some(1));
+    }
 
     #[test]
     fn finds_notes_cards_and_files() {

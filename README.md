@@ -16,7 +16,14 @@ the same folder in Obsidian, and everything stays readable even without the app.
   `%%comments%%`, `#nested/tags`, callouts, `$math$` and `$$display math$$` (KaTeX), footnotes, task lists and
   tables. Clicking a link to a note that doesn't exist offers to create it. Notes autosave.
 - **PDFs:** import PDFs and images into a topic (button, or drag files onto a topic in the sidebar), read them in the
-  built-in reader, select text and turn it into a flashcard that links back to its page.
+  built-in reader, select text and turn it into a flashcard that links back to its page. Highlight in four colours
+  and add notes; they're saved in the PDF itself, so other PDF apps show them too, and a Highlights panel lists them
+  and can copy them all into a note. With AI connected, "Annotate" highlights the key ideas, definitions and examples
+  and writes a short summary of each section, all of which you can change.
+- **Web pages and videos:** "Add link" saves a web page as a note with its text, tables and pictures, so you can
+  read it, search it and make cards from it offline. A YouTube video is saved with its transcript, each paragraph
+  starting with a link to that moment; the video plays in the note (that part needs internet), and timestamp links
+  in any note or card jump to the moment. If YouTube has no captions for a video, paste its transcript instead.
 - **Flashcards:** write cards by hand (Markdown and math on both sides), one readable file per card. Study them with
   spaced repetition (Again / Hard / Good / Easy, keys 1 to 4). Cards you miss come back in the same session.
   "Practice all" goes through a topic's cards any time without touching their schedule.
@@ -32,7 +39,14 @@ the same folder in Obsidian, and everything stays readable even without the app.
   select text to have it explained more simply, with an example, or with an analogy, have written answers and photos
   of handwritten working graded, and have an uploaded exam and its key read into questions for you to check. A required monthly cap (default $5) is checked
   before every request, so it is never overshot; there's an optional daily limit and a spending bar.
-- **Search:** offline search across notes, cards and file names (<kbd>Ctrl</kbd>+<kbd>K</kbd>).
+- **Assistant:** a chat panel (<kbd>Ctrl</kbd>+<kbd>J</kbd>) that takes requests in your own words, such as
+  "re-organize these topics" or "quiz me on cells". It shows its plan first, changes nothing until you approve, and
+  every change can be undone.
+- **PowerPoint and Word:** import slides and documents as notes with their text, pictures, tables and speaker
+  notes, plus an exact PDF copy when LibreOffice is installed. Word files can be uploaded as exams too.
+- **Scans and photos:** turn photos of pages into a searchable PDF, or add the text to a scanned PDF, read on your
+  computer (no AI, no cost). The text can be selected, copied and searched.
+- **Search:** offline search across notes, cards, file names and the text inside PDFs (<kbd>Ctrl</kbd>+<kbd>K</kbd>).
 - **Look and feel:** a quiet Obsidian-like layout with tabs, dark and light themes, accent colour, text size and line
   spacing.
 

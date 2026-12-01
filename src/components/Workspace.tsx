@@ -15,6 +15,13 @@ import ImageView from "./ImageView";
 import StudyView from "./StudyView";
 import SettingsView from "./SettingsView";
 import SearchModal from "./SearchModal";
+import Assistant from "./Assistant";
+import { ScanModal, type ScanRequest } from "./Scan";
+import AddLinkModal from "./AddLink";
+import { openExternal } from "../lib/external";
+import { setSeek, watchUrl } from "../lib/youtube";
+import { indexPdfs } from "../lib/searchable";
+import { importOffice, OFFICE_TYPES } from "../lib/office";
 import CardEditor, { type CardDraft } from "./CardEditor";
 
 export type TabKind =
@@ -47,6 +54,8 @@ export interface Tab {
   set?: string;
   /** Questions to take again. */
   questions?: string[];
+  /** A PDF that was just imported (the reader offers to annotate it). */
+  fresh?: boolean;
 }
 
 export interface OpenOptions {
@@ -56,6 +65,7 @@ export interface OpenOptions {
   topics?: string[];
   set?: string;
   questions?: string[];
+  fresh?: boolean;
 }
 
 /** Things any view can ask the workspace to do. */
@@ -96,12 +106,27 @@ export interface WorkspaceActions {
    *  sibling topic named `before` (or last). Resolves to the new path. */
   move(path: string, newParent: string, before: string | null): Promise<string | null>;
   trash(path: string): Promise<void>;
+  /** Keeps open tabs pointing at things that were moved or renamed, and
+   *  closes tabs for things moved to the trash. */
+  pathsChanged(moves: { from: string; to: string }[], trashed: string[]): void;
+  /** Makes a searchable PDF from photos in a topic (all of them, or these). */
+  photosToPdf(topic: string, photos?: string[]): void;
+  /** Reads the scanned pages of a PDF so their text can be selected and searched. */
+  makeSearchable(path: string, onDone?: () => void): void;
+  /** Makes a note (and, with LibreOffice, a PDF copy) from a PowerPoint or Word file. */
+  convertOffice(path: string): Promise<void>;
+  /** Saves a web page, PDF link or YouTube video into a topic. */
+  addLink(topic: string): void;
+  /** Opens a video's note at a moment (or YouTube, if it isn't in the library). */
+  openVideo(id: string, seconds: number): Promise<void>;
+  /** Opens or closes the assistant panel. */
+  toggleAssistant(): void;
   refresh(): void;
   /** Bumped whenever files change, so open views can reload. */
   version: number;
 }
 
-const IMPORT_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "md"];
+const IMPORT_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "md", ...OFFICE_TYPES];
 
 function kindForPath(path: string, tree: TreeNode[]): TabKind {
   const e = extOf(path);
@@ -164,6 +189,9 @@ export default function Workspace({
   const [explainReq, setExplainReq] = useState<ExplainRequest | null>(null);
   const [uploadReq, setUploadReq] = useState<{ topic: string } | null>(null);
   const [readReq, setReadReq] = useState<string | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
+  const [linkTopic, setLinkTopic] = useState<string | null>(null);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -171,7 +199,11 @@ export default function Workspace({
   const refresh = useCallback(() => {
     api
       .tree()
-      .then(setTree)
+      .then((t) => {
+        setTree(t);
+        // Keep search's copy of PDF text up to date, in the background.
+        void indexPdfs();
+      })
       .catch((e) => d.toast(String(e.message ?? e), true));
     setVersion((v) => v + 1);
   }, [d]);
@@ -210,11 +242,11 @@ export default function Workspace({
     // Like Obsidian, a click replaces the current tab, except a study
     // session or settings, which stay open.
     if (!opts.newTab && current && !STICKY.includes(current.kind)) {
-      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions } : t)));
+      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions, fresh: opts.fresh } : t)));
       return;
     }
     const id = nextId.current++;
-    setTabs([...ts, { id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions }]);
+    setTabs([...ts, { id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions, fresh: opts.fresh }]);
     setActive(id);
   }, []);
 
@@ -318,7 +350,11 @@ export default function Workspace({
         const added = await api.importFiles(topic, files);
         refresh();
         d.toast(added.length === 1 ? `Imported ${baseName(added[0])}` : `Imported ${added.length} files`);
-        if (added.length === 1) open(added[0], { newTab: true });
+        const office = added.filter((p) => OFFICE_TYPES.includes(extOf(p)));
+        for (const p of office) await actionsRef.current.convertOffice(p);
+        const pdfs = added.filter((p) => extOf(p) === "pdf");
+        if (pdfs.length) open(pdfs[0], { newTab: true, fresh: true });
+        else if (added.length === 1 && !office.length) open(added[0], { newTab: true });
       } catch (e) {
         fail(e);
       }
@@ -372,6 +408,58 @@ export default function Workspace({
         return null;
       }
     },
+    pathsChanged(moves, trashed) {
+      if (moves.length) {
+        const follow = (p: string) => moves.reduce((acc, m) => movePath(acc, m.from, m.to) ?? acc, p);
+        setTabs((ts) => ts.map((t) => ({ ...t, path: follow(t.path), topics: t.topics?.map(follow) })));
+      }
+      if (trashed.length) {
+        const rest = tabsRef.current.filter((t) => t.kind === "settings" || !trashed.some((p) => isInside(t.path, p)));
+        setTabs(rest);
+        if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
+      }
+    },
+    photosToPdf(topic, photos) {
+      setScanReq({ kind: "photos", topic, photos });
+    },
+    addLink(topic) {
+      setLinkTopic(topic);
+    },
+    async openVideo(id, seconds) {
+      const hits = await api.search(`v=${id}`).catch(() => []);
+      for (const h of hits.filter((h) => h.kind === "note")) {
+        const text = await api.readText(h.path).catch(() => "");
+        if (new RegExp(`^video:.*v=${id}`, "m").test(text)) {
+          setSeek(id, seconds);
+          open(h.path, { newTab: true });
+          return;
+        }
+      }
+      void openExternal(watchUrl(id, seconds));
+    },
+    makeSearchable(path, onDone) {
+      setScanReq({ kind: "pdf", path, onDone });
+    },
+    async convertOffice(path) {
+      d.toast(`Reading ${baseName(path)}…`);
+      try {
+        const r = await importOffice(path);
+        refresh();
+        const what = extOf(path) === "pptx" ? `${r.pages} slide${r.pages === 1 ? "" : "s"}` : "the document";
+        const notes: string[] = [];
+        if (r.skipped) notes.push(`${r.skipped} picture${r.skipped === 1 ? " is" : "s are"} in a format notes can't show`);
+        if (r.pdfProblem) notes.push(`no PDF copy: ${r.pdfProblem}`);
+        else if (!r.pdf) notes.push("install LibreOffice to also get an exact PDF copy");
+        d.toast(`Made a note from ${what}${notes.length ? ` (${notes.join("; ")})` : r.pdf ? " and a PDF copy" : ""}.`);
+        open(r.pdf ?? r.note, { newTab: true });
+      } catch (e) {
+        fail(e);
+      }
+    },
+    toggleAssistant() {
+      refreshAi();
+      setAssistantOpen((v) => !v);
+    },
     async trash(path) {
       const ok = await d.confirm(
         `Move "${stripExt(baseName(path))}" to the trash?`,
@@ -411,6 +499,9 @@ export default function Workspace({
       } else if (k === "\\") {
         e.preventDefault();
         setSidebarOpen((v) => !v);
+      } else if (k === "j") {
+        e.preventDefault();
+        actionsRef.current.toggleAssistant();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -436,9 +527,12 @@ export default function Workspace({
           if (p.type === "drop" && topic && p.paths.length) {
             api
               .importFiles(topic, p.paths)
-              .then((added) => {
+              .then(async (added) => {
                 refresh();
                 d.toast(`Imported ${added.length} file${added.length === 1 ? "" : "s"} into ${baseName(topic)}`);
+                for (const p of added.filter((f) => OFFICE_TYPES.includes(extOf(f)))) await actionsRef.current.convertOffice(p);
+                const pdf = added.find((f) => extOf(f) === "pdf");
+                if (pdf) open(pdf, { newTab: true, fresh: true });
               })
               .catch(fail);
           }
@@ -466,7 +560,7 @@ export default function Workspace({
   const body = activeTab;
 
   return (
-    <div className={`workspace${sidebarOpen ? "" : " sidebar-hidden"}`}>
+    <div className={`workspace${sidebarOpen ? "" : " sidebar-hidden"}${assistantOpen ? " assistant-open" : ""}`}>
       {sidebarOpen && (
         <Sidebar
           vault={vault}
@@ -512,14 +606,22 @@ export default function Workspace({
               </button>
             </div>
           ))}
+          <span className="tabbar-spacer" />
+          <button
+            className={`assistant-toggle${assistantOpen ? " is-active" : ""}`}
+            title="Assistant (Ctrl+J)"
+            onClick={() => actions.toggleAssistant()}
+          >
+            ✦ Assistant
+          </button>
         </div>
         <div className="view">
           {!body && <EmptyState onSearch={() => setSearchOpen(true)} onNewSubject={() => actions.newTopic("")} hasContent={tree.length > 0} />}
           {body?.kind === "note" && <NoteView key={`${body.id}:${body.path}`} path={body.path} actions={actions} />}
           {body?.kind === "topic" && <TopicView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
-          {body?.kind === "pdf" && <PdfView key={`${body.id}:${body.path}:${body.page ?? ""}`} path={body.path} actions={actions} initialPage={body.page} />}
+          {body?.kind === "pdf" && <PdfView key={`${body.id}:${body.path}:${body.page ?? ""}`} path={body.path} actions={actions} initialPage={body.page} fresh={body.fresh} />}
           {body?.kind === "image" && <ImageView key={`${body.id}:${body.path}`} path={body.path} />}
-          {body?.kind === "file" && <OtherFile path={body.path} />}
+          {body?.kind === "file" && <OtherFile path={body.path} actions={actions} />}
           {(body?.kind === "study" || body?.kind === "practice") && (
             <StudyView
               key={`${body.id}:${body.kind}:${body.path}`}
@@ -549,6 +651,18 @@ export default function Workspace({
           )}
         </div>
       </main>
+      <Assistant
+        visible={assistantOpen}
+        tree={tree}
+        openKind={activeTab?.kind ?? null}
+        openPath={activeTab?.path ?? null}
+        status={aiStatus}
+        actions={actions}
+        onClose={() => setAssistantOpen(false)}
+        onSetup={openAiSettings}
+      />
+      {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
+      {linkTopic !== null && <AddLinkModal topic={linkTopic} actions={actions} onClose={() => setLinkTopic(null)} />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
       {generateReq && (
         <GenerateCardsModal
@@ -634,8 +748,25 @@ function EmptyState({ onSearch, onNewSubject, hasContent }: { onSearch: () => vo
   );
 }
 
-function OtherFile({ path }: { path: string }) {
+function OtherFile({ path, actions }: { path: string; actions: WorkspaceActions }) {
   const d = useDialogs();
+  if (OFFICE_TYPES.includes(extOf(path))) {
+    return (
+      <div className="empty-state">
+        <h2>{baseName(path)}</h2>
+        <p className="muted">
+          StudyAid can turn this into a note with its text, pictures{extOf(path) === "pptx" ? " and speaker notes, slide by slide" : ""}, and,
+          if LibreOffice is installed, an exact PDF copy. The original stays here.
+        </p>
+        <div className="dialog-buttons centered">
+          <button className="primary" onClick={() => void actions.convertOffice(path)}>
+            Make a note from it
+          </button>
+          <button onClick={() => api.openInSystem(path).catch((e) => d.toast(String(e.message ?? e), true))}>Open in its usual app</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="empty-state">
       <h2>{baseName(path)}</h2>

@@ -148,7 +148,7 @@ function children(dir: string): TreeNode[] {
   for (const d of dirs) {
     if (!d || parent(d) !== dir) continue;
     const name = base(d);
-    if (name === "Cards" || name === "Questions") continue;
+    if (name === "Cards" || name === "Questions" || name === "Attachments") continue;
     if (name === "Exams" && [...dirs].some((x) => Q.examOwner(x) !== null && x.startsWith(`${d}/`))) continue;
     const note = files.has(join(d, `${name}.md`)) ? join(d, `${name}.md`) : undefined;
     const cardCount = [...files.keys()].filter((f) => parent(f) === join(d, "Cards")).length;
@@ -171,6 +171,10 @@ function children(dir: string): TreeNode[] {
 
 // Topic order within each folder, like `.studyaid/order.json`.
 const order = new Map<string, string[]>();
+const trashed = new Map<string, { path: string; dirs: string[]; files: Map<string, string | Uint8Array> }>();
+let trashCount = 1;
+/** PDF text saved for search, by path. */
+const pdfText = new Map<string, string[]>();
 
 /** Moves a folder (and everything in it) or a file, keeping saved orders in step. */
 function moveTree(from: string, to: string) {
@@ -435,9 +439,81 @@ const commands: Record<string, (a: any) => unknown> = {
     return to;
   },
   trash_entry: ({ path }: { path: string }) => {
-    for (const d of [...dirs]) if (d === path || d.startsWith(`${path}/`)) dirs.delete(d);
-    for (const f of [...files.keys()]) if (f === path || f.startsWith(`${path}/`)) files.delete(f);
-    return `.studyaid/trash/${path}`;
+    const t = `.studyaid/trash/${trashCount++}/${path}`;
+    const stash = { dirs: [] as string[], files: new Map<string, string | Uint8Array>() };
+    for (const d of [...dirs]) if (d === path || d.startsWith(`${path}/`)) {
+      dirs.delete(d);
+      stash.dirs.push(d);
+    }
+    for (const [f, c] of [...files]) if (f === path || f.startsWith(`${path}/`)) {
+      files.delete(f);
+      stash.files.set(f, c);
+    }
+    trashed.set(t, { path, ...stash });
+    return t;
+  },
+  add_file: ({ topic, name, bytes }: { topic: string; name: string; bytes: Uint8Array }) => {
+    if (base(topic) === "Attachments" && dirs.has(parent(topic))) mkdirs(topic);
+    if (!topic || !dirs.has(topic)) fail(`${topic} was not found`);
+    let path = join(topic, name);
+    const dot = name.lastIndexOf(".");
+    for (let n = 2; files.has(path); n++) path = join(topic, `${name.slice(0, dot)} (${n})${name.slice(dot)}`);
+    put(path, bytes);
+    return path;
+  },
+  replace_file: ({ path, bytes }: { path: string; bytes: Uint8Array }) => {
+    const old = files.get(path);
+    if (old === undefined) fail(`${path} was not found`);
+    const t = `.studyaid/trash/${trashCount++}/${path}`;
+    trashed.set(t, { path, dirs: [], files: new Map([[path, old!]]) });
+    files.set(path, bytes);
+    pdfText.delete(path);
+    return t;
+  },
+  write_file: ({ path, bytes, "keep-copy": keep }: { path: string; bytes: Uint8Array; "keep-copy"?: string }) => {
+    const old = files.get(path);
+    if (old === undefined || path.endsWith(".md")) fail(`${path} can't be written`);
+    let t: string | null = null;
+    if (keep === "1") {
+      t = `.studyaid/trash/${trashCount++}/${path}`;
+      trashed.set(t, { path, dirs: [], files: new Map([[path, old!]]) });
+    }
+    files.set(path, bytes);
+    return t;
+  },
+  // The browser preview fetches directly, so it works with sites that allow
+  // it (the tests use a local server).
+  web_fetch: async ({ request }: { request: { url: string; method?: string; headers?: Record<string, string>; body?: string } }) => {
+    const res = await fetch(request.url, { method: request.method ?? "GET", headers: request.headers, body: request.body }).catch(() => null);
+    if (!res) fail("Couldn't reach the site. Check your internet connection.");
+    return { status: res!.status, url: res!.url, contentType: res!.headers.get("content-type") ?? "", text: await res!.text() };
+  },
+  web_fetch_bytes: async ({ url }: { url: string }) => {
+    const res = await fetch(url).catch(() => null);
+    if (!res || !res.ok) fail(`Couldn't load ${url}`);
+    return new Uint8Array(await res!.arrayBuffer());
+  },
+  office_available: () => false,
+  office_to_pdf: () => null,
+  unread_pdfs: () => [...files.keys()].filter((f) => f.endsWith(".pdf") && !pdfText.has(f)),
+  save_pdf_text: ({ path, pages }: { path: string; pages: string[] }) => {
+    if (!files.has(path)) fail(`${path} was not found`);
+    pdfText.set(path, pages);
+  },
+  restore_trashed: ({ trashed: t, to }: { trashed: string; to: string }) => {
+    const item = trashed.get(t);
+    if (!item) fail(`${t} was not found`);
+    if (dirs.has(to) || files.has(to)) fail(`${to} already exists`);
+    const from = item!.path;
+    for (const d of item!.dirs) dirs.add(to + d.slice(from.length));
+    for (const [f, c] of item!.files) files.set(to + f.slice(from.length), c);
+    mkdirs(parent(to));
+    trashed.delete(t);
+    return to;
+  },
+  set_order: ({ parent: p, names }: { parent: string; names: string[] }) => {
+    if (!dirs.has(p)) fail(`${p} was not found`);
+    order.set(p, names.filter((n, i) => dirs.has(join(p, n)) && names.indexOf(n) === i));
   },
   import_files: () => fail("Importing files needs the desktop app."),
   // Browser-preview only: lets tests drop a real file into the sample vault.
@@ -460,9 +536,11 @@ const commands: Record<string, (a: any) => unknown> = {
     if (!terms.length) return [];
     const hits: Hit[] = [];
     for (const [path, content] of files) {
-      const text = typeof content === "string" ? content.replace(/^---\n[\s\S]*?\n---\n/, "") : "";
+      const pages = pdfText.get(path);
+      const text = typeof content === "string" ? content.replace(/^---\n[\s\S]*?\n---\n/, "") : (pages ?? []).join("\n\n");
       const hay = `${path}\n${text}`.toLowerCase();
       if (!terms.every((t) => hay.includes(t))) continue;
+      const pageAt = pages?.findIndex((p) => terms.some((t) => p.toLowerCase().includes(t)));
       const isCard = base(parent(path)) === "Cards";
       const at = text.toLowerCase().indexOf(terms[0]);
       hits.push({
@@ -471,6 +549,7 @@ const commands: Record<string, (a: any) => unknown> = {
         kind: isCard ? "card" : path.endsWith(".md") ? "note" : "file",
         snippet: at < 0 ? "" : text.replace(/\n---\n/, "  ·  ").slice(Math.max(0, at - 50), at + 70).replace(/\s+/g, " "),
         score: terms.reduce((n, t) => n + hay.split(t).length - 1, 0),
+        ...(pageAt !== undefined && pageAt >= 0 ? { page: pageAt + 1 } : {}),
       });
     }
     return hits.sort((a, b) => b.score - a.score);
@@ -841,6 +920,74 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       feedback: "Placeholder grade from the browser preview.",
       costUsd: aiCharge(0.01),
     };
+  },
+  ai_estimate_assistant: ({ library }: { library: string }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.smartModel || aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.smartModel} in Settings first.`);
+    const max = ((library.length / 2.5 + 3000) * p!.input + 6000 * p!.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  ai_estimate_annotate: ({ pages }: { pages: { text: string }[] }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.fastModel} in Settings first.`);
+    const chars = pages.reduce((n, pg) => n + pg.text.length, 0);
+    const max = ((chars / 2.5 + 1500) * p!.input + Math.min(12000, 2000 + chars / 8) * p!.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // Marks the first full sentence of each page, and any "Term: meaning" line
+  // as a definition, so annotating can be tried in the browser.
+  ai_annotate: async ({ pages, highlights: hl, summaries: sm }: { pages: { page: number; text: string }[]; highlights: boolean; summaries: boolean }) => {
+    aiReady();
+    await wait(400);
+    const highlights: { page: number; quote: string; kind: string; note: string }[] = [];
+    const summaries: { page: number; heading: string; summary: string }[] = [];
+    for (const { page, text } of pages) {
+      const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (hl) {
+        const def = lines.find((l) => /^[A-Z][\w ]{2,30}:/.test(l));
+        if (def) highlights.push({ page, quote: def.split(":")[0], kind: "definition", note: "A term to know." });
+        const sentence = lines.find((l) => l.split(/\s+/).length >= 4 && l !== def);
+        if (sentence) highlights.push({ page, quote: sentence.split(/\s+/).slice(0, 8).join(" "), kind: "key", note: "" });
+        highlights.push({ page, quote: "words that aren't on the page", kind: "example", note: "" });
+      }
+      if (sm && lines.length) summaries.push({ page, heading: lines[0], summary: `Preview summary of page ${page}: ${lines.slice(1, 3).join(" ").slice(0, 120)}` });
+    }
+    return { highlights, summaries, costUsd: aiCharge(0.002 * pages.length) };
+  },
+  // The browser preview knows a few requests, so the panel can be tried out.
+  ai_assistant: async ({ turns, open }: { turns: { speaker: string; text: string }[]; open: string }) => {
+    aiReady();
+    await wait(500);
+    const cost = aiCharge(0.004);
+    const ask = turns[turns.length - 1].text.toLowerCase();
+    const openPath = /^(?:The note|The topic page for|The file) (.+?)\/?(?::\n|$)/m.exec(open)?.[1] ?? "";
+    const step = (op: string, f: Record<string, unknown> = {}) => ({ op, path: "", parent: "", name: "", before: "", names: [], text: "", ...f });
+    let reply = "In the browser preview the assistant only knows a few requests: re-organize, quiz me, make flashcards, summarize this note, and delete Calculus. Your connected model handles anything in the desktop app.";
+    let steps: ReturnType<typeof step>[] = [];
+    if (/organi[sz]e/.test(ask)) {
+      reply = "I'll put Mitosis in a new **Cell Division** topic and list Math before Biology.";
+      steps = [
+        step("create_topic", { parent: "Biology/Cell Biology", name: "Cell Division" }),
+        step("move", { path: "Biology/Cell Biology/Mitosis", parent: "Biology/Cell Biology/Cell Division" }),
+        step("move", { path: "Biology/Genetics", parent: "Biology/Cell Biology/Cell Division" }),
+        step("reorder", { names: ["Math", "Biology"] }),
+      ];
+    } else if (/quiz/.test(ask)) {
+      reply = "Starting a quiz.";
+      steps = [step("quiz", { path: dirs.has(openPath) ? openPath : "Biology/Cell Biology" })];
+    } else if (/flashcard|cards/.test(ask)) {
+      reply = "Opening the flashcard writer for this note.";
+      steps = [step("make_cards", { path: openPath.endsWith(".md") ? openPath : "Biology/Cell Biology/Mitosis/Mitosis.md" })];
+    } else if (/summar/.test(ask)) {
+      reply = "I'll add a short summary to the end of the note.";
+      steps = [step("append_note", { path: openPath.endsWith(".md") ? openPath : "Biology/Biology.md", text: "## Summary\n\nA placeholder summary from the browser preview." })];
+    } else if (/delete|trash|remove/.test(ask)) {
+      reply = "I'll move Calculus 1 to the trash.";
+      steps = [step("trash", { path: "Math/Calculus 1" })];
+    }
+    return { reply, steps, costUsd: cost };
   },
   ai_explain: async ({ passage, style }: { passage: string; style: string }) => {
     aiReady();

@@ -1,6 +1,8 @@
 //! The desktop shell: exposes the core library to the UI as Tauri commands.
 
 mod ai;
+mod office;
+mod web;
 mod secrets;
 mod settings;
 
@@ -25,7 +27,7 @@ use tauri_plugin_opener::OpenerExt;
 use settings::Settings;
 
 #[derive(Default)]
-struct AppState {
+pub(crate) struct AppState {
     vault: Mutex<Option<Vault>>,
 }
 
@@ -39,7 +41,7 @@ fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
 
-fn with_vault<T>(
+pub(crate) fn with_vault<T>(
     state: &State<AppState>,
     f: impl FnOnce(&Vault) -> studyaid_core::Result<T>,
 ) -> CmdResult<T> {
@@ -252,12 +254,88 @@ fn move_entry(
     new_parent: String,
     before: Option<String>,
 ) -> CmdResult<String> {
-    with_vault(&state, |v| v.move_entry(&path, &new_parent, before.as_deref()))
+    with_vault(&state, |v| {
+        v.move_entry(&path, &new_parent, before.as_deref())
+    })
 }
 
 #[tauri::command]
 fn trash_entry(state: State<AppState>, path: String) -> CmdResult<String> {
     with_vault(&state, |v| v.trash(&path))
+}
+
+/// A text value sent as a header with raw file bytes (percent-encoded, as
+/// headers can only hold plain ASCII).
+fn header(request: &tauri::ipc::Request<'_>, key: &str) -> CmdResult<String> {
+    let raw = request
+        .headers()
+        .get(key)
+        .and_then(|v| v.to_str().ok())
+        .ok_or(format!("missing {key}"))?;
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(err)?;
+            out.push(u8::from_str_radix(hex, 16).map_err(err)?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(err)
+}
+
+fn body<'a>(request: &'a tauri::ipc::Request<'_>) -> CmdResult<&'a [u8]> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(data) => Ok(data),
+        _ => Err("expected the file's bytes".into()),
+    }
+}
+
+#[tauri::command]
+fn add_file(state: State<AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<String> {
+    let (topic, name) = (header(&request, "topic")?, header(&request, "name")?);
+    let data = body(&request)?;
+    with_vault(&state, |v| v.add_file(&topic, &name, data))
+}
+
+#[tauri::command]
+fn replace_file(state: State<AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<String> {
+    let path = header(&request, "path")?;
+    let data = body(&request)?;
+    with_vault(&state, |v| v.replace_file(&path, data))
+}
+
+#[tauri::command]
+fn write_file(state: State<AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<Option<String>> {
+    let path = header(&request, "path")?;
+    let keep_copy = header(&request, "keep-copy").is_ok_and(|v| v == "1");
+    let data = body(&request)?;
+    with_vault(&state, |v| v.write_file(&path, data, keep_copy))
+}
+
+#[tauri::command]
+fn unread_pdfs(state: State<AppState>) -> CmdResult<Vec<String>> {
+    with_vault(&state, |v| Ok(v.unread_pdfs()))
+}
+
+#[tauri::command]
+fn save_pdf_text(state: State<AppState>, path: String, pages: Vec<String>) -> CmdResult<()> {
+    with_vault(&state, |v| v.save_pdf_text(&path, pages))
+}
+
+#[tauri::command]
+fn restore_trashed(state: State<AppState>, trashed: String, to: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.restore_trashed(&trashed, &to))
+}
+
+/// Sets the sidebar order of the topics inside `parent` ("" for subjects).
+#[tauri::command]
+fn set_order(state: State<AppState>, parent: String, names: Vec<String>) -> CmdResult<()> {
+    with_vault(&state, |v| v.set_order(&parent, &names))
 }
 
 /// Copies files picked in the file dialog into a topic.
@@ -318,7 +396,11 @@ fn log_practice(state: State<AppState>, path: String, rating: Rating) -> CmdResu
 }
 
 #[tauri::command]
-fn list_questions(state: State<AppState>, topic: String, recursive: bool) -> CmdResult<Vec<Question>> {
+fn list_questions(
+    state: State<AppState>,
+    topic: String,
+    recursive: bool,
+) -> CmdResult<Vec<Question>> {
     with_vault(&state, |v| v.list_questions(&topic, recursive))
 }
 
@@ -357,7 +439,12 @@ fn preview_question(question: GeneratedQuestion, seed: u64) -> CmdResult<Preview
 }
 
 #[tauri::command]
-fn grade_answer(state: State<AppState>, path: String, seed: u64, response: Response) -> CmdResult<Grade> {
+fn grade_answer(
+    state: State<AppState>,
+    path: String,
+    seed: u64,
+    response: Response,
+) -> CmdResult<Grade> {
     let q = with_vault(&state, |v| v.read_question(&path))?;
     q.grade(seed, &response)
 }
@@ -368,13 +455,20 @@ fn log_attempt(state: State<AppState>, attempt: Attempt) -> CmdResult<()> {
 }
 
 #[tauri::command]
-fn exam_questions(state: State<AppState>, topics: Vec<String>, count: usize, seed: u64) -> CmdResult<Vec<Question>> {
+fn exam_questions(
+    state: State<AppState>,
+    topics: Vec<String>,
+    count: usize,
+    seed: u64,
+) -> CmdResult<Vec<Question>> {
     with_vault(&state, |v| v.exam_questions(&topics, count, seed))
 }
 
 #[tauri::command]
 fn weak_areas(state: State<AppState>, days: u32, topic: Option<String>) -> CmdResult<WeakAreas> {
-    with_vault(&state, |v| Ok(v.weak_areas(today(), days, topic.as_deref())))
+    with_vault(&state, |v| {
+        Ok(v.weak_areas(today(), days, topic.as_deref()))
+    })
 }
 
 #[tauri::command]
@@ -388,7 +482,12 @@ fn read_exam(state: State<AppState>, path: String) -> CmdResult<ExamSet> {
 }
 
 #[tauri::command]
-fn create_exam(state: State<AppState>, topic: String, name: String, group: ExamGroup) -> CmdResult<ExamSet> {
+fn create_exam(
+    state: State<AppState>,
+    topic: String,
+    name: String,
+    group: ExamGroup,
+) -> CmdResult<ExamSet> {
     with_vault(&state, |v| v.create_exam(&topic, &name, group, today()))
 }
 
@@ -398,7 +497,12 @@ fn set_exam_group(state: State<AppState>, path: String, group: ExamGroup) -> Cmd
 }
 
 #[tauri::command]
-fn set_exam_files(state: State<AppState>, path: String, paper: Vec<String>, key: Vec<String>) -> CmdResult<ExamSet> {
+fn set_exam_files(
+    state: State<AppState>,
+    path: String,
+    paper: Vec<String>,
+    key: Vec<String>,
+) -> CmdResult<ExamSet> {
     with_vault(&state, |v| v.set_exam_files(&path, &paper, &key))
 }
 
@@ -452,6 +556,10 @@ pub fn run() {
             ai::ai_test,
             ai::ai_resume,
             ai::ai_estimate_cards,
+            ai::ai_estimate_assistant,
+            ai::ai_assistant,
+            ai::ai_estimate_annotate,
+            ai::ai_annotate,
             ai::ai_estimate_questions,
             ai::ai_generate_cards,
             ai::ai_generate_questions,
@@ -473,6 +581,17 @@ pub fn run() {
             rename_entry,
             move_entry,
             trash_entry,
+            restore_trashed,
+            office::office_available,
+            office::office_to_pdf,
+            web::web_fetch,
+            web::web_fetch_bytes,
+            add_file,
+            replace_file,
+            write_file,
+            unread_pdfs,
+            save_pdf_text,
+            set_order,
             import_files,
             resolve_link,
             open_in_system,

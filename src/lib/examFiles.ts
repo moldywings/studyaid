@@ -3,6 +3,7 @@
 
 import { api } from "./api";
 import { baseName, extOf } from "./paths";
+import { docxText } from "./office";
 import { openPdf } from "./pdf";
 import type { ExamPart } from "./types";
 
@@ -13,7 +14,7 @@ const PICTURE_SIZE = 1600;
 /** A PDF page with less text than this is treated as scanned. */
 const MIN_PAGE_TEXT = 25;
 
-export const EXAM_FILE_TYPES = ["pdf", "png", "jpg", "jpeg", "webp", "gif", "md", "txt"];
+export const EXAM_FILE_TYPES = ["pdf", "png", "jpg", "jpeg", "webp", "gif", "md", "txt", "docx"];
 
 function canvasPicture(canvas: HTMLCanvasElement) {
   const url = canvas.toDataURL("image/jpeg", 0.85);
@@ -82,13 +83,24 @@ export async function readExamPart(paths: string[], label: "paper" | "key"): Pro
       part.text += `\n--- ${name} ---\n${new TextDecoder().decode(bytes)}\n`;
       continue;
     }
+    if (ext === "docx") {
+      const doc = await docxText(bytes);
+      part.text += `\n--- ${name} ---\n${doc.text}\n`;
+      for (const img of doc.images) {
+        if (part.images.length >= MAX_PAGES_AS_PICTURES) break;
+        if (!/^image\/(png|jpe?g|gif|webp|bmp)$/.test(img.contentType)) continue;
+        part.images.push(await imagePicture(img.data, img.contentType));
+        part.text += `\n--- ${name}: a picture in the document, see ${label} picture ${part.images.length} ---\n`;
+      }
+      continue;
+    }
     if (ext === "pdf") {
       await readPdf(bytes, name, part, label);
     } else if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext)) {
       part.images.push(await imagePicture(bytes, ext === "jpg" ? "image/jpeg" : `image/${ext}`));
       part.text += `\n--- ${name}: a photo, see ${label} picture ${part.images.length} ---\n`;
     } else {
-      throw new Error(`${name} can't be read yet. Save it as a PDF and upload that instead.`);
+      throw new Error(`${name} can't be read. Save it as a PDF and upload that instead.`);
     }
   }
   return part;

@@ -1,0 +1,394 @@
+//! The assistant: a chat where the student asks for things in their own
+//! words ("re-organize these topics", "quiz me on cells"). The model answers
+//! with a short reply and a list of steps; the app shows the steps and does
+//! nothing to the library until the student approves them.
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::provider::ChatRequest;
+
+/// Most steps one answer can propose.
+pub const MAX_STEPS: usize = 60;
+/// Characters of each part of the request kept, newest conversation first.
+const LIBRARY_CHARS: usize = 36_000;
+const OPEN_CHARS: usize = 12_000;
+const CONVERSATION_CHARS: usize = 14_000;
+/// A single message longer than this is cut.
+const MESSAGE_CHARS: usize = 4_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Speaker {
+    Student,
+    Assistant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Turn {
+    pub speaker: Speaker,
+    pub text: String,
+}
+
+/// What a step does. Library changes need the student's OK; the others
+/// open something in the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Op {
+    CreateTopic,
+    CreateNote,
+    AppendNote,
+    Rename,
+    Move,
+    Reorder,
+    Trash,
+    Open,
+    Study,
+    Quiz,
+    Exam,
+    MakeCards,
+    MakeQuestions,
+}
+
+impl Op {
+    pub const ALL: [Op; 13] = [
+        Op::CreateTopic,
+        Op::CreateNote,
+        Op::AppendNote,
+        Op::Rename,
+        Op::Move,
+        Op::Reorder,
+        Op::Trash,
+        Op::Open,
+        Op::Study,
+        Op::Quiz,
+        Op::Exam,
+        Op::MakeCards,
+        Op::MakeQuestions,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Op::CreateTopic => "create_topic",
+            Op::CreateNote => "create_note",
+            Op::AppendNote => "append_note",
+            Op::Rename => "rename",
+            Op::Move => "move",
+            Op::Reorder => "reorder",
+            Op::Trash => "trash",
+            Op::Open => "open",
+            Op::Study => "study",
+            Op::Quiz => "quiz",
+            Op::Exam => "exam",
+            Op::MakeCards => "make_cards",
+            Op::MakeQuestions => "make_questions",
+        }
+    }
+}
+
+/// One step. Every field is always present (empty when unused), which keeps
+/// the schema simple enough for every provider's structured output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Step {
+    pub op: Op,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub parent: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub before: String,
+    #[serde(default)]
+    pub names: Vec<String>,
+    #[serde(default)]
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    pub reply: String,
+    pub steps: Vec<Step>,
+}
+
+fn schema() -> Value {
+    let ops: Vec<&str> = Op::ALL.iter().map(|o| o.id()).collect();
+    json!({
+        "type": "object",
+        "properties": {
+            "reply": {"type": "string"},
+            "steps": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "op": {"type": "string", "enum": ops},
+                        "path": {"type": "string"},
+                        "parent": {"type": "string"},
+                        "name": {"type": "string"},
+                        "before": {"type": "string"},
+                        "names": {"type": "array", "items": {"type": "string"}},
+                        "text": {"type": "string"}
+                    },
+                    "required": ["op", "path", "parent", "name", "before", "names", "text"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["reply", "steps"],
+        "additionalProperties": false
+    })
+}
+
+const SYSTEM: &str = r#"You are the assistant inside StudyAid, a study app. The student types requests in their own words, and you answer with a short reply and, when the request needs it, steps for the app to carry out.
+
+The library is a folder of subjects. Subjects contain topics, topics can contain more topics, and topics hold notes (Markdown), PDFs, pictures, flashcards and practice questions. You get the library's outline, with each item's full path, and whatever the student has open.
+
+Steps, and the fields each one uses (leave the others empty: "" or []):
+- "create_topic": a new subject or topic called "name" inside "parent" ("" for a new subject).
+- "create_note": a new note called "name" (no .md) in topic "parent", with "text" as its Markdown body ("" for an empty note).
+- "append_note": add "text" (Markdown) to the end of the note at "path".
+- "rename": rename the topic or file at "path" to "name" (for a file, without its extension).
+- "move": move the topic or file at "path" into the topic "parent" ("" moves a topic to the top level, making it a subject). "before" is the name of the topic it should go just before, or "" for last.
+- "reorder": set the order of the topics directly inside "parent" ("" for the subjects). "names" lists their names in the new order; list every one of them.
+- "trash": move the topic or file at "path" to the trash. Only when the student asks to delete or remove something.
+- "open": open the topic, note or file at "path".
+- "study": review the flashcards that are due in the topic at "path" ("" for all topics).
+- "quiz": a quiz on the practice questions in the topic at "path".
+- "exam": set up an exam; "names" lists the paths of the topics it covers.
+- "make_cards" / "make_questions": write flashcards or practice questions from the note at "path"; the app asks the student how many.
+
+Steps run in order, and later steps see the effect of earlier ones: after creating "Biology/Genetics", you can move things into it, and after a rename or move, use the new path. Use the exact paths from the outline. Each topic has its own note ("its note" in the outline, named after the topic), shown as the topic's page; it moves and renames with its topic, so don't move, rename or trash it on its own, but you can add to it.
+
+When re-organizing, keep every note, file and topic: group, move, rename and reorder rather than delete, and keep names the student chose unless asked to change them. Don't invent topics that have nothing to go in them unless asked. "These" or "this" usually means what the student has open, or the subject it belongs to.
+
+The student approves library changes before they happen and can undo them, so propose the whole change at once rather than asking permission first. If the request is unclear or would mean deleting work, ask in the reply and leave "steps" empty. If you can't do something with these steps (for example, changing a PDF or reading a PDF's text), say so plainly.
+
+The reply is shown in a chat panel: one to three short sentences in plain language, saying what the steps will do or answering the question. Use Markdown only when it helps, and LaTeX between $...$ for math. Don't list the steps in the reply; the app shows them.
+
+Answer with JSON only, in exactly this shape:
+{"reply": "...", "steps": [{"op": "move", "path": "...", "parent": "...", "name": "", "before": "", "names": [], "text": ""}]}"#;
+
+/// Cuts text to at most `max` characters (on a character boundary), marking
+/// the cut.
+fn cut(text: &str, max: usize, note: &str) -> String {
+    let t = text.trim();
+    if t.len() <= max {
+        return t.to_string();
+    }
+    let mut end = max;
+    while !t.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n[{note}]", &t[..end])
+}
+
+/// Builds the request. `library` is the outline of the library, and `open`
+/// describes what the student has open (with a note's text), or "".
+pub fn request(turns: &[Turn], library: &str, open: &str) -> ChatRequest {
+    // Keep the newest messages that fit.
+    let mut kept: Vec<String> = Vec::new();
+    let mut used = 0;
+    for t in turns.iter().rev() {
+        let who = match t.speaker {
+            Speaker::Student => "Student",
+            Speaker::Assistant => "Assistant",
+        };
+        let line = format!(
+            "{who}: {}",
+            cut(&t.text, MESSAGE_CHARS, "message cut short")
+        );
+        if used + line.len() > CONVERSATION_CHARS && !kept.is_empty() {
+            kept.push("[Earlier messages left out]".into());
+            break;
+        }
+        used += line.len();
+        kept.push(line);
+    }
+    kept.reverse();
+    let open = if open.trim().is_empty() {
+        "(nothing)".to_string()
+    } else {
+        cut(open, OPEN_CHARS, "the rest is left out")
+    };
+    ChatRequest {
+        system: SYSTEM.into(),
+        user: format!(
+            "<library>\n{}\n</library>\n\n<open>\n{open}\n</open>\n\n<conversation>\n{}\n</conversation>\n\nAnswer the student's last message.",
+            cut(library, LIBRARY_CHARS, "the outline is too long; the rest is left out"),
+            kept.join("\n\n"),
+        ),
+        max_tokens: 6_000,
+        json_schema: Some(schema()),
+        quick: false,
+        images: vec![],
+    }
+}
+
+fn strip_fence(text: &str) -> &str {
+    let t = text.trim();
+    let Some(rest) = t.strip_prefix("```") else {
+        return t;
+    };
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    rest.trim_end().strip_suffix("```").unwrap_or(rest).trim()
+}
+
+fn clean_path(p: &str) -> String {
+    p.trim().trim_matches('/').to_string()
+}
+
+/// Reads the model's answer. Steps missing what they need are dropped;
+/// the app checks the rest against the library before showing them.
+pub fn parse(text: &str) -> Result<Answer, String> {
+    let mut answer: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid JSON ({e})"))?;
+    answer.reply = answer.reply.trim().to_string();
+    let mut seen = HashSet::new();
+    answer.steps = answer
+        .steps
+        .into_iter()
+        .map(|mut s| {
+            s.path = clean_path(&s.path);
+            s.parent = clean_path(&s.parent);
+            s.before = s.before.trim().to_string();
+            s.name = s.name.trim().to_string();
+            s.names = s
+                .names
+                .iter()
+                .map(|n| clean_path(n))
+                .filter(|n| !n.is_empty())
+                .collect();
+            s
+        })
+        .filter(|s| match s.op {
+            Op::CreateTopic | Op::CreateNote => !s.name.is_empty(),
+            Op::AppendNote => !s.path.is_empty() && !s.text.trim().is_empty(),
+            Op::Rename => !s.path.is_empty() && !s.name.is_empty(),
+            Op::Move | Op::Trash | Op::Open | Op::Quiz | Op::MakeCards | Op::MakeQuestions => {
+                !s.path.is_empty()
+            }
+            Op::Reorder | Op::Exam => !s.names.is_empty(),
+            Op::Study => true,
+        })
+        // The same step twice is a slip.
+        .filter(|s| seen.insert(serde_json::to_string(s).unwrap_or_default()))
+        .take(MAX_STEPS)
+        .collect();
+    if answer.reply.is_empty() && answer.steps.is_empty() {
+        return Err("the answer was empty".into());
+    }
+    Ok(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::tasks::check_size;
+
+    fn turn(speaker: Speaker, text: &str) -> Turn {
+        Turn {
+            speaker,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn request_has_library_open_item_and_conversation() {
+        let r = request(
+            &[
+                turn(Speaker::Student, "hi"),
+                turn(Speaker::Assistant, "Hello"),
+                turn(Speaker::Student, "tidy up biology"),
+            ],
+            "- Biology/ (subject)",
+            "Note Biology/Cells.md:\n# Cells",
+        );
+        assert!(r
+            .user
+            .contains("<library>\n- Biology/ (subject)\n</library>"));
+        assert!(r.user.contains("# Cells"));
+        assert!(r
+            .user
+            .contains("Student: hi\n\nAssistant: Hello\n\nStudent: tidy up biology"));
+        assert!(r.json_schema.is_some());
+        check_size(&r).unwrap();
+    }
+
+    #[test]
+    fn long_inputs_stay_under_the_size_limit() {
+        let big = "word ".repeat(100_000);
+        let turns: Vec<Turn> = (0..50).map(|_| turn(Speaker::Student, &big)).collect();
+        let r = request(&turns, &big, &big);
+        check_size(&r).unwrap();
+        assert!(r.user.contains("[Earlier messages left out]"));
+        assert!(r.user.contains("the outline is too long"));
+        // The newest message is always kept.
+        assert!(r.user.contains("message cut short"));
+    }
+
+    #[test]
+    fn cut_respects_character_boundaries() {
+        let s = "é".repeat(10);
+        let c = cut(&s, 5, "cut");
+        assert!(c.starts_with("éé"));
+        assert!(c.ends_with("[cut]"));
+    }
+
+    #[test]
+    fn parses_steps_and_drops_incomplete_ones() {
+        let text = r#"```json
+{"reply": "I'll group them.", "steps": [
+ {"op": "create_topic", "path": "", "parent": "Biology", "name": " Genetics ", "before": "", "names": [], "text": ""},
+ {"op": "move", "path": "/Biology/DNA/", "parent": "Biology/Genetics", "name": "", "before": "", "names": [], "text": ""},
+ {"op": "move", "path": "/Biology/DNA/", "parent": "Biology/Genetics", "name": "", "before": "", "names": [], "text": ""},
+ {"op": "rename", "path": "Biology/RNA", "parent": "", "name": "", "before": "", "names": [], "text": ""},
+ {"op": "reorder", "path": "", "parent": "", "name": "", "before": "", "names": ["Math", "Biology"], "text": ""},
+ {"op": "study", "path": "", "parent": "", "name": "", "before": "", "names": [], "text": ""}
+]}
+```"#;
+        let a = parse(text).unwrap();
+        assert_eq!(a.reply, "I'll group them.");
+        let ops: Vec<Op> = a.steps.iter().map(|s| s.op).collect();
+        assert_eq!(ops, vec![Op::CreateTopic, Op::Move, Op::Reorder, Op::Study]);
+        assert_eq!(a.steps[0].name, "Genetics");
+        assert_eq!(a.steps[1].path, "Biology/DNA");
+    }
+
+    #[test]
+    fn missing_fields_default_to_empty() {
+        let a = parse(r#"{"reply": "Opening it.", "steps": [{"op": "open", "path": "Math"}]}"#)
+            .unwrap();
+        assert_eq!(a.steps[0].op, Op::Open);
+        assert_eq!(a.steps[0].names, Vec::<String>::new());
+    }
+
+    #[test]
+    fn rejects_unknown_steps_and_empty_answers() {
+        assert!(parse(r#"{"reply": "x", "steps": [{"op": "format_disk", "path": "/"}]}"#).is_err());
+        assert!(parse(r#"{"reply": " ", "steps": []}"#).is_err());
+        assert!(parse("not json").is_err());
+    }
+
+    #[test]
+    fn schema_lists_every_step() {
+        let s = schema();
+        let ops = s["properties"]["steps"]["items"]["properties"]["op"]["enum"]
+            .as_array()
+            .unwrap();
+        assert_eq!(ops.len(), Op::ALL.len());
+        assert!(SYSTEM.contains("\"make_questions\""));
+        for op in Op::ALL {
+            assert!(
+                SYSTEM.contains(&format!("\"{}\"", op.id())),
+                "{} not described",
+                op.id()
+            );
+        }
+    }
+}

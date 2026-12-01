@@ -181,11 +181,122 @@ request carries at most 20 (and a graded answer at most 4 photos). Generated car
 picks which to keep, as ordinary card files with a `source` link. Big jobs (worst case over $0.10 or a quarter of
 what's left) ask for confirmation, and jobs that could pass the limit aren't sent.
 
+### Assistant
+
+A chat panel (the **✦ Assistant** button at the top right, or <kbd>Ctrl</kbd>+<kbd>J</kbd>) where you ask for things in
+your own words: "re-organize these topics", "quiz me on cells", "add a summary to this note". Each message sends the
+library's outline (every topic, note and file by path, with each topic's own note), what's open (with a note's
+text), and the recent conversation, cut to fit the size limit, to the smart model (`ai/assistant.rs`). The model
+answers with a short reply and a list of steps from a fixed set:
+
+- library changes: `create_topic`, `create_note`, `append_note`, `rename`, `move`, `reorder`, `trash`;
+- things to open: `open`, `study`, `quiz`, `exam`, `make_cards`, `make_questions` (the last two open the usual
+  card or question writer, so its own confirm and review still apply).
+
+Nothing in the library changes until you approve. The app first tries the steps in order against a model of the
+library (`src/lib/assistant.ts`), so a step that can't work (a missing topic, a name that's taken, a topic moved into
+itself, a topic's own note moved on its own) is shown struck through with the reason. Unticking a step re-checks
+the steps after it. "Make N changes" runs them through the same commands the sidebar uses, stopping at the first
+failure, and keeps an undo record: creations go to the trash, renames and moves go back (to the same place among
+their siblings), orders and note text are restored, and trashed items come back from `.studyaid/trash`. Open tabs
+follow moved items. Steps that only open something run straight away. A chat whose messages could cost more than
+$0.10 each asks once.
+
+### Searchable PDFs (OCR)
+
+Photos and scanned pages are read on the computer with Tesseract (tesseract.js, WebAssembly, in the app window). The
+engine and the English model ship with the app (copied to `public/tesseract/` by `vite.config.ts`), so it works
+offline and costs nothing. `src/lib/searchable.ts`:
+
+- **Photos to a PDF** (topic page, or a topic's or photo's menu in the sidebar): each photo, scaled to at most 2,400
+  pixels, is read and becomes a page (pdf-lib): the photo as JPEG, with every word laid over it as invisible text
+  sized to its box along the line's baseline. Saved with `add_file` (never overwriting); the photos are kept unless
+  you choose to trash them.
+- **Scanned PDFs**: the reader counts pages with almost no text and offers "Read the text"; so does a PDF's menu.
+  Those pages are rendered, read, and get the same invisible text, placed with PDF.js's page coordinates (so
+  rotated and cropped pages line up). The rest of the PDF is untouched. `replace_file` keeps the original in the
+  trash; page links and card sources keep working since the file keeps its name.
+
+Text that can't be written in the PDF's built-in font (outside Latin-1) becomes `?` in the hidden layer.
+
+**PDF text in search.** The app reads each PDF's text with PDF.js in the background (after the library loads) and
+saves it in `.studyaid/pdf-text/<size>-<modified>.json`. Naming by size and time rather than path means moves and
+renames keep it, and a changed PDF is read again; text for PDFs that are gone is cleared out. Search looks through
+it and opens a PDF at the page that matched.
+
+### PowerPoint and Word
+
+Importing a `.pptx` or `.docx` (or "Make a note from it" on one already in the library) keeps the original and
+makes a note from it, in the window (`src/lib/office.ts`):
+
+- **PowerPoint**: the slides in order (from `ppt/presentation.xml`), each as `## Slide N: title` with its text
+  (bullets keep their levels), tables as Markdown tables, pictures, and the speaker notes as a `[!note]` callout.
+- **Word**: mammoth turns the document into HTML, and turndown into Markdown (headings, lists, tables, pictures).
+
+Pictures go into the topic's `Attachments` folder (hidden from the sidebar, like `Cards`) and are embedded with
+`![[...]]`, so Obsidian shows them too. Old Windows drawing formats (EMF, WMF) are skipped and counted.
+
+When LibreOffice is installed, the desktop shell also makes an exact PDF copy beside it (`src-tauri/src/office.rs`:
+`soffice --headless --convert-to pdf`, with a profile of its own so it works while LibreOffice is open, stopped after
+3 minutes), and the note links to it. Word files can also be uploaded as exams and answer keys: their text and
+pictures are read like a PDF's.
+
+### PDF highlights and notes
+
+Highlights are saved inside the PDF as standard highlight annotations (`src/lib/annotations.ts`, pdf-lib), with
+the note as the annotation's contents and an appearance stream, so Preview, Acrobat, Edge and Obsidian show them
+too, and highlights made in those apps show (and can be changed) in StudyAid. Before the first change in a reading
+session, a copy of the PDF as it was goes to the trash; the saved PDF text (for search) is carried over, since
+highlights don't change it.
+
+The reader draws highlights itself as boxes over the page and tells PDF.js to leave highlight annotations off the
+canvas (`noView` in the annotation storage), so a new or changed highlight shows at once without re-rendering the
+page. A selection becomes one box per line, converted to PDF points through the page's viewport. The words under
+an existing highlight are worked out from the page's text positions. The Highlights panel lists them by page, and
+"Copy to a note" writes `<PDF name> highlights.md` with each excerpt quoted under a `[[file.pdf#page=N|Page N]]`
+heading. Encrypted PDFs can't be changed and say so.
+
+**AI annotation** ("✦ Annotate" in the reader, also offered when a PDF is imported): the pages' text goes to the
+fast model in parts of about 20,000 characters (`crates/studyaid-core/src/ai/annotate.rs`), which answers with
+passages to highlight, quoted word for word with a kind (main idea, definition, example), and a summary per section
+with the section's heading. The app finds each quote on its page by comparing the text with spaces, case, curly
+quotes and line-end hyphens ignored, and turns the characters it covers into one box per line; quotes it can't
+find are left out and counted. Summaries become standard PDF notes (sticky notes) just left of their heading.
+Everything is marked "StudyAid AI" as its author until the student changes it, so running it again replaces the
+AI's earlier marks, and the Highlights panel can remove them all. The cost is worked out for every part before
+anything is sent, like every other AI request. Highlights also turn into practice questions as well as cards.
+
+Text selection in the reader uses PDF.js's end-of-content technique (`src/lib/textSelection.ts`), so in the
+desktop app's web view a drag or double-click selects only the words passed over, not the whole page.
+
+### Web pages and videos
+
+"Add link" on a topic (or "Add a web page or video…" in the sidebar menu) saves a link as a note in the topic
+(`src/lib/web.ts`). The desktop shell fetches it (`src-tauri/src/web.rs`: http and https only, a browser user
+agent, at most 25 MB), so pages that don't allow other sites to read them still work.
+
+- **A web page** goes through Mozilla's Readability (the reader mode in Firefox) to keep the article and drop menus,
+  ads and cookie banners, then through the same turndown setup as Word files. The note starts with `source:` and
+  `saved:` frontmatter and a "Saved from" line, keeps headings, lists, tables and links to other sites, and its
+  pictures are downloaded into `Attachments`, so it reads, searches and makes cards with no internet.
+- **A link to a PDF** saves the PDF itself and opens it with the offer to annotate it.
+- **A YouTube video** (`src/lib/youtube.ts`) becomes a note with `video:` frontmatter, the video as `![](link)`
+  (Obsidian embeds it the same way) and the transcript in paragraphs of about half a minute, each starting with a
+  timestamp link such as `[1:15](https://www.youtube.com/watch?v=…&t=75)`. Captions come from YouTube's player
+  data (made by people in your language first, then English, then automatic ones), in any of the three formats
+  YouTube serves. When a video has none, or YouTube won't share them, the dialog asks for the transcript copied from
+  YouTube's "Show transcript" panel instead.
+
+In a note, the video plays in YouTube's privacy-enhanced player (`youtube-nocookie.com`), with "Copy link to
+m:ss" for the moment it's at and "Open on YouTube". A timestamp link seeks the player when the video is on the same
+note, and anywhere else (a card, another note, a question) opens the video's note at that moment. Offline, the player
+is replaced by a notice and the transcript still works.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
 not rendered**, so a note pasted from the web can't run scripts inside the app (which has access to your files).
-Mermaid and plugin blocks such as Dataview are shown as labelled code for now. Web links open in the system browser.
+Mermaid and plugin blocks such as Dataview are shown as labelled code for now. Web links open in the system browser; YouTube links written as `![](…)` become a player.
 
 ## Roadmap
 
@@ -200,14 +311,15 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    setup guidance for a provider-side limit, AI card generation and "Explain this". Still to come in this area:
    "Sign in with OpenRouter" (no key to copy), topic summaries, a model check that verifies a new model, prompt
    caching for the tutor, and stopping multi-request jobs part way.
-3. **Questions and exams** (this PR): question files (multiple choice, true/false, short answer, fill in the blank),
+3. **Questions and exams** (done): question files (multiple choice, true/false, short answer, fill in the blank),
    templated problems with locally generated values, AI-written questions, quiz mode, exam mode (pick topics and
    count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
    past exams, kept apart from generated ones), the weak-areas view, and dragging topics to reorder or move them.
-4. **Import and annotation:** photos to searchable PDFs (local OCR), PowerPoint and Word import, PDF highlights and
-   notes, AI annotation, web pages and YouTube transcripts.
-5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains
-   and prerequisite review exams.
+4. **Assistant, import and annotation** (done): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import (done), PDF highlights and
+   notes (done), AI annotation (done), web pages and YouTube transcripts (done).
+5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains,
+   a view of a topic with its prerequisites (major topics only), and "Review prerequisites", one exam combining the
+   prerequisites' questions and exams (direct prerequisites or the whole chain).
 6. **Tutor, graphing and the rest of the first version:** hints-first tutor that cites your notes, function plots and
    charts, backups, version history, stats, the welcome tour.
 7. **Later:** study packs, sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.

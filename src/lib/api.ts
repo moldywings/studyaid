@@ -3,7 +3,12 @@
 // sample vault instead, so the screens can be tried without the desktop app.
 
 import type {
+  AiHighlight,
   AiSettings,
+  AiSummary,
+  PageText,
+  AssistantStep,
+  AssistantTurn,
   AiStatus,
   Card,
   CardInput,
@@ -59,6 +64,22 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   }
 }
 
+/** Sends file bytes as they are (not as JSON), with small text values as
+ *  headers. */
+async function callRaw<T>(cmd: string, bytes: Uint8Array, values: Record<string, string>): Promise<T> {
+  try {
+    if (inTauri) {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const headers = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, encodeURIComponent(v)]));
+      return await invoke<T>(cmd, bytes, { headers });
+    }
+    const { mockInvoke } = await import("./mock");
+    return await mockInvoke<T>(cmd, { ...values, bytes });
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+  }
+}
+
 export const api = {
   startup: () => call<Startup>("startup"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
@@ -69,6 +90,13 @@ export const api = {
 
   tree: () => call<TreeNode[]>("tree"),
   readText: (path: string) => call<string>("read_text", { path }),
+  /** Fetches a page or API answer from the web (for saving pages and videos). */
+  webFetch: (request: { url: string; method?: "GET" | "POST"; headers?: Record<string, string>; body?: string }) =>
+    call<{ status: number; url: string; contentType: string; text: string }>("web_fetch", { request }),
+  webFetchBytes: async (url: string): Promise<Uint8Array> => {
+    const data = await call<ArrayBuffer | number[] | Uint8Array>("web_fetch_bytes", { url });
+    return data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
+  },
   readBytes: async (path: string): Promise<Uint8Array> => {
     const data = await call<ArrayBuffer | number[] | Uint8Array>("read_bytes", { path });
     return data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
@@ -82,6 +110,24 @@ export const api = {
   move: (path: string, newParent: string, before: string | null) =>
     call<string>("move_entry", { path, newParent, before }),
   trash: (path: string) => call<string>("trash_entry", { path }),
+  /** Puts something back from the trash. */
+  restoreTrashed: (trashed: string, to: string) => call<string>("restore_trashed", { trashed, to }),
+  /** Saves a file the app made into a topic (never overwriting). Resolves to its path. */
+  addFile: (topic: string, name: string, bytes: Uint8Array) => callRaw<string>("add_file", bytes, { topic, name }),
+  /** Replaces a file, keeping the old version in the trash. Resolves to where the old one went. */
+  replaceFile: (path: string, bytes: Uint8Array) => callRaw<string>("replace_file", bytes, { path }),
+  /** Whether LibreOffice is installed (for exact PDF copies of slides and documents). */
+  officeAvailable: () => call<boolean>("office_available"),
+  /** Makes a PDF copy of a PowerPoint or Word file with LibreOffice; null without it. */
+  officeToPdf: (path: string) => call<string | null>("office_to_pdf", { path }),
+  /** Saves a new version of a file in place (such as a PDF with new highlights), keeping its saved PDF text. With keepCopy, the old version is copied to the trash first; resolves to where. */
+  writeFile: (path: string, bytes: Uint8Array, keepCopy = false) =>
+    callRaw<string | null>("write_file", bytes, keepCopy ? { path, "keep-copy": "1" } : { path }),
+  /** PDFs whose text search doesn't have yet. */
+  unreadPdfs: () => call<string[]>("unread_pdfs"),
+  savePdfText: (path: string, pages: string[]) => call<void>("save_pdf_text", { path, pages }),
+  /** Sets the sidebar order of the topics inside `parent` ("" for subjects). */
+  setOrder: (parent: string, names: string[]) => call<void>("set_order", { parent, names }),
   importFiles: (topic: string, files: string[]) => call<string[]>("import_files", { topic, files }),
   resolveLink: (target: string, from: string) => call<string | null>("resolve_link", { target, from }),
   openInSystem: (path: string) => call<void>("open_in_system", { path }),
@@ -146,6 +192,14 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_exam", { owner, topics, paper, key }),
   readExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null) =>
     call<{ questions: ExamQuestion[]; costUsd: number }>("ai_read_exam", { owner, topics, paper, key }),
+  estimateAssistant: (turns: AssistantTurn[], library: string, open: string) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_assistant", { turns, library, open }),
+  assistant: (turns: AssistantTurn[], library: string, open: string) =>
+    call<{ reply: string; steps: AssistantStep[]; costUsd: number }>("ai_assistant", { turns, library, open }),
+  estimateAnnotate: (title: string, pages: PageText[], highlights: boolean, summaries: boolean) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_annotate", { title, pages, highlights, summaries }),
+  annotate: (title: string, pages: PageText[], highlights: boolean, summaries: boolean) =>
+    call<{ highlights: AiHighlight[]; summaries: AiSummary[]; costUsd: number }>("ai_annotate", { title, pages, highlights, summaries }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };

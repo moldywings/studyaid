@@ -83,6 +83,9 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
           <button onClick={() => actions.editCard({ topic })}>Add card</button>
           <button onClick={() => actions.newNote(topic)}>New note</button>
           <button onClick={() => actions.importInto(topic)}>Import</button>
+          <button onClick={() => actions.addLink(topic)} title="Save a web page, PDF link or YouTube video into this topic">
+            Add link
+          </button>
           <button onClick={() => actions.newTopic(topic)}>New topic</button>
         </div>
         <div className="segmented" role="tablist">
@@ -165,7 +168,14 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
               )}
               {files.length > 0 && (
                 <section>
-                  <h3>Material</h3>
+                  <div className="section-head">
+                    <h3>Material</h3>
+                    {files.some((f) => f.kind === "image") && (
+                      <button className="small" onClick={() => actions.photosToPdf(topic)}>
+                        Photos to a searchable PDF
+                      </button>
+                    )}
+                  </div>
                   <ul className="file-list">
                     {files.map((f) => (
                       <li key={f.path}>

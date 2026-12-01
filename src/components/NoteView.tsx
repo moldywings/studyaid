@@ -63,6 +63,23 @@ export default function NoteView({
   // Save on the way out.
   useEffect(() => () => void flush(), [flush]);
 
+  // Pick up changes made elsewhere in the app (such as an added transcript),
+  // unless the note is being edited here.
+  const version = actions.version;
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  useEffect(() => {
+    if (editingRef.current || pending.current !== null) return;
+    let cancelled = false;
+    api
+      .readText(path)
+      .then((t) => !cancelled && !editingRef.current && pending.current === null && setText((prev) => (prev === t ? prev : t)))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [version, path]);
+
   useEffect(() => {
     if (editing) textarea.current?.focus();
   }, [editing]);

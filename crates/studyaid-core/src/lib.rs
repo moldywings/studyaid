@@ -14,6 +14,7 @@ pub mod frontmatter;
 pub mod known_vaults;
 pub mod order;
 pub mod paths;
+pub mod pdftext;
 pub mod questions;
 pub mod search;
 pub mod srs;

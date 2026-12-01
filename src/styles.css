@@ -579,7 +579,7 @@ kbd {
   max-width: none;
 }
 .note-view.is-embedded .view-header {
-  margin-bottom: 0;
+  margin-bottom: 10px;
 }
 .note-editor {
   flex: 1;
@@ -598,6 +598,10 @@ kbd {
   border: 1px solid var(--border) !important;
   padding: 10px !important;
   border-radius: var(--radius);
+  outline: none;
+}
+.note-view.is-embedded .note-editor:focus {
+  border-color: var(--accent) !important;
 }
 .placeholder {
   cursor: text;

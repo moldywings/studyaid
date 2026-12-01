@@ -17,7 +17,8 @@ Everything lives in one folder the user picks. It stays readable in any text edi
 
 ```text
 My Vault/
-  .studyaid/                  app data: trash/, reviews.jsonl (the review log)
+  .studyaid/                  app data: trash/, reviews.jsonl and attempts.jsonl (what you answered),
+                              order.json (topic order), moves.jsonl (topic moves and renames)
   .obsidian/                  ignored if present
   Biology/                    a subject (top-level folder)
     Biology.md                the subject's overview note ("folder note")
@@ -26,11 +27,19 @@ My Vault/
       Lecture 3.pdf           imported material sits next to the notes
       Cards/                  flashcards, one file per card
         powerhouse-3f2a9c1d.md
-      Questions/              (milestone 2) practice questions, one file each
+      Questions/              practice questions, one file each
+    Exams/                    exams you upload (see "Uploaded exams")
+      My exams/
+        Unit 3 quiz/          the paper, its answer key, a note and Questions/
+      Past exams/
 ```
 
 - **Topics are folders.** Hidden folders (starting with `.`) are skipped. `Cards` and `Questions` are reserved names
-  inside a topic.
+  inside a topic. A folder named `Exams` is a topic's exams (not a topic) once it holds `My exams` or `Past exams`.
+- **Topic order.** Folders have no order of their own, so the order you set by dragging in the sidebar is kept in
+  `.studyaid/order.json` as a list of names per folder. Obsidian ignores it and sorts by name. Topics not in a list
+  (new, or made outside the app) come after the listed ones, by name. Dragging onto a topic moves it inside; moves and
+  renames are appended to `.studyaid/moves.jsonl`, so history logged under the old path still counts for the topic.
 - **A topic's overview** is the note named like its folder (`Cell Biology/Cell Biology.md`). Links to a topic open its
   page.
 - **Links** follow Obsidian's rules: an exact path first, then the file with that name closest to the linking note,
@@ -76,6 +85,69 @@ and the weak-areas view. A switch to FSRS can come later without changing the ca
 time. It never changes a card's schedule: answers only go into the review log, marked `"practice": true`, so stats can
 use them without affecting what's due.
 
+### Question files
+
+```markdown
+---
+id: 6f0e…
+type: question
+kind: template          # multiple-choice, true-false, short-answer, fill-blank or template
+created: 2026-12-01
+decimals: 1             # templates: decimal places the answer is checked to
+unit: km/h
+---
+A car travels {{d}} km in {{t}} hours. What is its average speed?
+
+## Variables
+- d: 60 to 300 step 10
+- t: 2 to 5
+- v = d / t
+
+## Conditions
+- v < 120
+
+## Answer
+d / t
+
+## Explanation
+Speed = distance ÷ time = {{d}} ÷ {{t}} = {{v}} km/h.
+```
+
+- **Multiple choice** lists choices as a task list under `## Choices` (`- [x]` marks the right ones; several ticked
+  means "select all that apply"). Choices are shuffled each time, except "all of the above" style ones.
+- **True/false** and **short answer** put the answer under `## Answer`. **Fill in the blank** writes blanks inline as
+  `{{answer|other accepted answer}}`.
+- **Templates** (math problems) get fresh numbers each time, generated on the computer: `name: a to b [step s]`,
+  `name: one of 2, 3, 5`, or a derived `name = formula`, retried (up to 500 times) until every condition holds.
+  Placeholders `{{formula}}` in the prompt and explanation are filled in. The calculator (`expr.rs`) has + − × ÷ ^,
+  comparisons, `and`/`or`/`not`, implicit multiplication (`2x`), the usual functions (including degree versions
+  `sind`, `cosd`, `tand`), `pi` and `e`. A seed picks the version, so the same seed always grades the same way.
+- **Grading** is local for everything except short answers: numbers within half a unit of the last checked decimal
+  place (fractions like `3/4` and thousands separators accepted), blanks ignoring case, articles and punctuation.
+  Short answers and photos of handwritten working are graded by the stronger AI model, or self-marked without AI.
+- Every answer is appended to `.studyaid/attempts.jsonl` with the question, its topic, the score and, in an exam, the
+  exam's id. The **weak-areas view** ranks topics and items by accuracy over the last 90 days, with answers halving
+  in weight every 30 days, from both this log and the flashcard review log.
+
+### Exams
+
+- **Generated exams** pick questions from the chosen topics (round robin across topics so each is represented, no
+  repeats), show them all at once with no timer, and grade at the end. They aren't stored as files: each run is in
+  the attempts log under its id, which is how the Exams page lists past runs and offers "Retake these questions".
+- **Uploaded exams** each have a folder `Topic/Exams/My exams/<name>/` (or `Past exams/`, kept apart as a folder of
+  their own) holding the paper and answer key as uploaded, a note (`type: exam`, `created`, and `paper:`/`key:` lists
+  naming which files are which) and a `Questions/` folder in the usual format. Their questions also carry `number`
+  (as printed) and `covers` (the topic each tests, so mistakes are filed there). They stay out of the topic's own
+  question pool and the sidebar tree. Choices keep the paper's order.
+- **Reading an exam** (`ai/tasks.rs::exam_request`): the paper and key are read in the app with PDF.js. Pages with
+  text are sent as text; scanned or handwritten pages and photos are sent as pictures (at most 1,600 px, at most 20
+  per request) and labelled in the text ("key picture 2") so the model can match them. The stronger model copies each
+  question, takes the answer from the key by number (or works it out and says "Not in the answer key"), chooses a
+  kind and files it under one of the topic's subtopics. Questions with a single numeric answer become templates with
+  no variables, so they're checked automatically. Anything that can't be marked automatically becomes a short answer
+  rather than being dropped, and the student checks every question before it's saved. Runs of an uploaded exam use
+  the id `<exam folder>#<time>`.
+
 ### AI
 
 Bring your own provider: Claude, OpenAI, Gemini, OpenRouter (all with an API key) or Ollama (local, free, no key).
@@ -102,8 +174,10 @@ Every request takes the same path (`ai.rs::run`):
 Prices: built in for Claude models; read from OpenRouter's model list; entered by the user for OpenAI and Gemini
 models (their price lists change too often to hard-code). Ollama is free and doesn't count toward the cap.
 
-All providers get the same model-neutral instructions (`ai/tasks.rs`). The cheaper "fast" model does cards and
-explanations; the "smart" model is for grading and tutoring later. Generated cards are only saved after the user
+All providers get the same model-neutral instructions (`ai/tasks.rs`). The cheaper "fast" model does cards,
+questions and explanations; the "smart" model grades written answers and photos of working, and reads uploaded
+exams. Pictures go to every provider in its own format; the 30,000-token text limit doesn't count them, but a
+request carries at most 20 (and a graded answer at most 4 photos). Generated cards are only saved after the user
 picks which to keep, as ordinary card files with a `source` link. Big jobs (worst case over $0.10 or a quarter of
 what's left) ask for confirmation, and jobs that could pass the limit aren't sent.
 
@@ -119,16 +193,17 @@ Each milestone is a pull request (or a few) that leaves the app usable.
 
 1. **Library, notes, PDFs and flashcards** (done): vault, topic tree, notes, PDF reader, cards made by hand and
    from PDF selections, spaced repetition, search, settings.
-2. **Bring-your-own AI, with spending safeguards first** (this PR): provider setup (Claude, OpenAI, Gemini,
+2. **Bring-your-own AI, with spending safeguards first** (done): provider setup (Claude, OpenAI, Gemini,
    OpenRouter, Ollama), keys in the OS keychain, a required monthly cap with a low default, a worst-case cost check
    before every request so the cap is never overshot, an optional daily limit, request size limits, rate limiting
    with at most 2 retries and a loop pause, confirm for big jobs, spending tracked from provider-reported usage,
    setup guidance for a provider-side limit, AI card generation and "Explain this". Still to come in this area:
    "Sign in with OpenRouter" (no key to copy), topic summaries, a model check that verifies a new model, prompt
    caching for the tutor, and stopping multi-request jobs part way.
-3. **Questions and exams:** question files (multiple choice, true/false, short answer, fill in the blank), templated
-   problems with locally generated values, quiz mode, exam mode (pick topics and count, graded at the end), photo
-   grading, the weak-areas view.
+3. **Questions and exams** (this PR): question files (multiple choice, true/false, short answer, fill in the blank),
+   templated problems with locally generated values, AI-written questions, quiz mode, exam mode (pick topics and
+   count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
+   past exams, kept apart from generated ones), the weak-areas view, and dragging topics to reorder or move them.
 4. **Import and annotation:** photos to searchable PDFs (local OCR), PowerPoint and Word import, PDF highlights and
    notes, AI annotation, web pages and YouTube transcripts.
 5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains

@@ -5,9 +5,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ai, api } from "../lib/api";
 import { baseName } from "../lib/paths";
-import type { AiStatus, ExplainStyle, GeneratedCard } from "../lib/types";
+import type { AiStatus, ExplainStyle, GeneratedCard, QuestionFields, QuestionKind } from "../lib/types";
+import { QUESTION_KINDS } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
+import { KIND_LABEL, QuestionFieldsEditor } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
 
 export interface GenerateRequest {
@@ -215,6 +217,211 @@ export function GenerateCardsModal({
               </button>
               <button className="primary" disabled={!kept || phase === "saving"} onClick={save}>
                 {phase === "saving" ? "Saving…" : `Add ${kept} card${kept === 1 ? "" : "s"}`}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const QUESTION_COUNTS = [3, 5, 10, 15, 20];
+
+export function GenerateQuestionsModal({
+  req,
+  status,
+  actions,
+  onClose,
+  onSetup,
+  onSpent,
+}: {
+  req: GenerateRequest;
+  status: AiStatus | null;
+  actions: WorkspaceActions;
+  onClose: () => void;
+  onSetup: () => void;
+  onSpent: () => void;
+}) {
+  const d = useDialogs();
+  const [count, setCount] = useState(5);
+  const [kinds, setKinds] = useState<QuestionKind[]>(QUESTION_KINDS.map((k) => k.id));
+  const [phase, setPhase] = useState<"setup" | "working" | "review" | "saving">("setup");
+  const [error, setError] = useState<string | null>(null);
+  const [items, setItems] = useState<(QuestionFields & { keep: boolean })[]>([]);
+  const [open, setOpen] = useState<number | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const topicName = baseName(req.topic);
+  const generate = async () => {
+    setError(null);
+    try {
+      const est = await ai.estimateQuestions(req.material, topicName, count, kinds);
+      if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd) {
+        setError(
+          `This could take you past your spending limit (${money(Math.max(0, est.remainingUsd))} left), so it wasn't sent. Choose fewer questions, or raise the limit in Settings.`,
+        );
+        return;
+      }
+      if (est.remainingUsd !== null && (est.maxCostUsd > CONFIRM_ABOVE_USD || est.maxCostUsd > est.remainingUsd * 0.25)) {
+        const ok = await d.confirm(
+          "This is a bigger job",
+          `It could cost up to ${money(est.maxCostUsd)} (usually much less). You have ${money(est.remainingUsd)} left this month.`,
+          { confirm: "Generate" },
+        );
+        if (!ok) return;
+      }
+      setPhase("working");
+      const r = await ai.generateQuestions(req.material, topicName, count, kinds);
+      if (!alive.current) return;
+      setItems(r.questions.map((q) => ({ ...q, keep: true })));
+      setPhase("review");
+    } catch (e) {
+      if (!alive.current) return;
+      setError(message(e));
+      setPhase("setup");
+    } finally {
+      onSpent();
+    }
+  };
+
+  const save = async () => {
+    const keep = items.filter((q) => q.keep);
+    setPhase("saving");
+    let saved = 0;
+    const failed: string[] = [];
+    for (const { keep: _k, ...q } of keep) {
+      try {
+        await api.saveQuestion({ ...q, path: null, topic: req.topic, source: req.source ?? null });
+        saved++;
+      } catch (e) {
+        failed.push(message(e));
+      }
+    }
+    actions.refresh();
+    if (failed.length) {
+      d.toast(`Added ${saved} of ${keep.length}. ${failed[0]}`, true);
+      setPhase("review");
+    } else {
+      d.toast(`Added ${saved} question${saved === 1 ? "" : "s"} to ${topicName}`);
+      onClose();
+    }
+  };
+
+  const kept = items.filter((q) => q.keep).length;
+  const update = (i: number, patch: Partial<QuestionFields & { keep: boolean }>) =>
+    setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && phase !== "saving" && onClose()}>
+      <div className="modal ai-modal" role="dialog" aria-label="Generate questions">
+        <div className="modal-header">
+          <h2>Generate practice questions</h2>
+          <span className="muted small ai-from" title={req.label}>
+            From {req.label}
+          </span>
+        </div>
+        {!status?.ready ? (
+          <NotReady status={status} onSetup={onSetup} />
+        ) : phase === "setup" || phase === "working" ? (
+          <>
+            <p className="muted small">
+              Your model reads this material and writes questions for {topicName}, each with an answer and an explanation. You check them before
+              anything is saved.
+            </p>
+            <blockquote className="ai-material">
+              {req.material.trim().slice(0, 600)}
+              {req.material.trim().length > 600 ? "…" : ""}
+            </blockquote>
+            <fieldset className="kind-picker" disabled={phase === "working"}>
+              <legend className="muted small">Kinds of question</legend>
+              {QUESTION_KINDS.map((k) => (
+                <label key={k.id} className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={kinds.includes(k.id)}
+                    onChange={(e) => setKinds((ks) => (e.target.checked ? [...ks, k.id] : ks.filter((x) => x !== k.id)))}
+                  />
+                  {k.label}
+                </label>
+              ))}
+            </fieldset>
+            <label className="field inline">
+              <span>Up to</span>
+              <select value={count} disabled={phase === "working"} onChange={(e) => setCount(Number(e.target.value))}>
+                {QUESTION_COUNTS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} questions
+                  </option>
+                ))}
+              </select>
+            </label>
+            {error && <p className="ai-error">{error}</p>}
+            <div className="dialog-buttons">
+              <button onClick={onClose}>{phase === "working" ? "Stop" : "Cancel"}</button>
+              <button className="primary" disabled={phase === "working" || !kinds.length} onClick={generate}>
+                {phase === "working" ? "Writing questions…" : "Generate"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <ol className="ai-cards ai-questions">
+              {items.map((q, i) => (
+                <li key={i} className={q.keep ? "" : "is-skipped"}>
+                  <input type="checkbox" checked={q.keep} onChange={(e) => update(i, { keep: e.target.checked })} aria-label={`Keep question ${i + 1}`} />
+                  <div className="ai-card-fields">
+                    <div className="ai-question-head">
+                      <span className="pill">{KIND_LABEL[q.kind]}</span>
+                      <button className="link small" onClick={() => setOpen(open === i ? null : i)}>
+                        {open === i ? "Done" : "Edit"}
+                      </button>
+                    </div>
+                    {open === i ? (
+                      <QuestionFieldsEditor fields={q} onChange={(f) => update(i, f)} sourcePath={req.topic} compact />
+                    ) : (
+                      <div className="ai-question-summary">
+                        <Markdown text={q.prompt} sourcePath={req.topic} />
+                        {q.kind === "multiple-choice" && (
+                          <ul className="preview-choices">
+                            {q.choices.map((c, j) => (
+                              <li key={j} className={c.correct ? "is-correct" : ""}>
+                                <Markdown text={c.text} sourcePath={req.topic} />
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {(q.kind === "true-false" || q.kind === "short-answer") && (
+                          <p className="muted small">Answer: {q.answer}</p>
+                        )}
+                        {q.kind === "template" && (
+                          <p className="muted small mono">
+                            {q.variables.join(" · ")} → {q.answer}
+                            {q.unit ? ` ${q.unit}` : ""}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+            <div className="dialog-buttons">
+              <button className="link" onClick={() => setItems((xs) => xs.map((x) => ({ ...x, keep: kept < xs.length })))}>
+                {kept < items.length ? "Select all" : "Select none"}
+              </button>
+              <span className="spacer" />
+              <button onClick={onClose} disabled={phase === "saving"}>
+                Discard
+              </button>
+              <button className="primary" disabled={!kept || phase === "saving"} onClick={save}>
+                {phase === "saving" ? "Saving…" : `Add ${kept} question${kept === 1 ? "" : "s"}`}
               </button>
             </div>
           </>

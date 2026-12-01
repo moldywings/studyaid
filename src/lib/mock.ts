@@ -4,6 +4,8 @@
 
 import type { AiSettings, Card, CardInput, DeckSummary, Hit, ModelInfo, ProviderKind, Rating, Schedule, Settings, TreeNode } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
+import type { ExamGroup, ExamPart, ExamRun, ExamSet, QuestionFields, QuestionInput, Response } from "./types";
+import * as Q from "./mockQuestions";
 
 const files = new Map<string, string | Uint8Array>();
 const dirs = new Set<string>([""]);
@@ -147,6 +149,7 @@ function children(dir: string): TreeNode[] {
     if (!d || parent(d) !== dir) continue;
     const name = base(d);
     if (name === "Cards" || name === "Questions") continue;
+    if (name === "Exams" && [...dirs].some((x) => Q.examOwner(x) !== null && x.startsWith(`${d}/`))) continue;
     const note = files.has(join(d, `${name}.md`)) ? join(d, `${name}.md`) : undefined;
     const cardCount = [...files.keys()].filter((f) => parent(f) === join(d, "Cards")).length;
     topics.push({ name, path: d, kind: "topic", note, cardCount, children: children(d) });
@@ -157,7 +160,45 @@ function children(dir: string): TreeNode[] {
     out.push({ name: base(f), path: f, kind: kindOf(f), cardCount: 0, children: [] });
   }
   const byName = (a: TreeNode, b: TreeNode) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
-  return [...topics.sort(byName), ...out.sort(byName)];
+  topics.sort(byName);
+  const saved = order.get(dir);
+  if (saved) {
+    const rank = (n: TreeNode) => (saved.includes(n.name) ? saved.indexOf(n.name) : Infinity);
+    topics.sort((a, b) => rank(a) - rank(b));
+  }
+  return [...topics, ...out.sort(byName)];
+}
+
+// Topic order within each folder, like `.studyaid/order.json`.
+const order = new Map<string, string[]>();
+
+/** Moves a folder (and everything in it) or a file, keeping saved orders in step. */
+function moveTree(from: string, to: string) {
+  if (dirs.has(from)) {
+    for (const d of [...dirs]) if (d === from || d.startsWith(`${from}/`)) {
+      dirs.delete(d);
+      dirs.add(to + d.slice(from.length));
+    }
+    for (const [f, c] of [...files]) if (f.startsWith(`${from}/`)) {
+      files.delete(f);
+      let nf = to + f.slice(from.length);
+      if (nf === join(to, `${base(from)}.md`)) nf = join(to, `${base(to)}.md`);
+      files.set(nf, c);
+    }
+    for (const [k, v] of [...order]) if (k === from || k.startsWith(`${from}/`)) {
+      order.delete(k);
+      order.set(to + k.slice(from.length), v);
+    }
+    const list = order.get(parent(from));
+    if (list) {
+      if (parent(from) === parent(to)) order.set(parent(from), list.map((n) => (n === base(from) ? base(to) : n)));
+      else order.set(parent(from), list.filter((n) => n !== base(from)));
+    }
+  } else {
+    const c = files.get(from)!;
+    files.delete(from);
+    files.set(to, c);
+  }
 }
 
 // ---- Cards -----------------------------------------------------------------
@@ -266,6 +307,58 @@ function fail(msg: string): never {
   throw msg;
 }
 
+const qfs: Q.MockFs = { files, put, parent, base, today, fail };
+Q.seedQuestions(qfs);
+
+function logCard(path: string, rating: Rating) {
+  const c = parseCard(path);
+  Q.attempts.push({ date: today(), path, topic: c.topic, correct: rating !== "again", kind: "card", label: c.front });
+}
+
+const shuffled = <T,>(xs: T[]) => xs.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+
+function examRuns(): ExamRun[] {
+  const runs = new Map<string, ExamRun>();
+  for (const a of Q.attempts) {
+    if (!a.exam) continue;
+    let r = runs.get(a.exam);
+    if (!r) {
+      r = { id: a.exam, exam: a.exam.includes("#") ? a.exam.slice(0, a.exam.indexOf("#")) : null, date: a.date, score: 0, total: 0, questions: [], topics: [] };
+      runs.set(a.exam, r);
+    }
+    if (!r.questions.includes(a.path)) {
+      r.questions.push(a.path);
+      r.total++;
+    }
+    r.score += a.score ?? (a.correct ? 1 : 0);
+    if (!r.topics.includes(a.topic)) r.topics.push(a.topic);
+  }
+  return [...runs.values()].reverse();
+}
+
+// Which files of each uploaded exam are the paper and the key (the desktop
+// app keeps this in the exam's note).
+const examFiles = new Map<string, { paper: string[]; key: string[] }>();
+
+function readExam(path: string): ExamSet {
+  const name = base(path);
+  const note = files.has(`${path}/${name}.md`) ? `${path}/${name}.md` : null;
+  const created = note ? (/created: (\S+)/.exec(files.get(note) as string)?.[1] ?? null) : null;
+  return {
+    path,
+    name,
+    topic: Q.examOwner(path)!,
+    group: parent(path).endsWith("Past exams") ? "past" : "mine",
+    created,
+    note,
+    files: [...files.keys()].filter((f) => parent(f) === path && f !== note).sort(),
+    paper: (examFiles.get(path)?.paper ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
+    key: (examFiles.get(path)?.key ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
+    questions: Q.questionsUnder(qfs, path, false).length,
+    runs: examRuns().filter((r) => r.exam === path),
+  };
+}
+
 const commands: Record<string, (a: any) => unknown> = {
   startup: () => ({ settings, vault: vaultOpen ? { name: "Sample vault (browser preview)", path: "(in memory)" } : null }),
   save_settings: ({ settings: s }: { settings: Settings }) => {
@@ -319,21 +412,25 @@ const commands: Record<string, (a: any) => unknown> = {
     if (!isDir && ext(path) && ext(name) !== ext(path)) name = `${name}.${ext(path)}`;
     const to = join(parent(path), name);
     if (dirs.has(to) || files.has(to)) fail(`${to} already exists`);
+    moveTree(path, to);
+    return to;
+  },
+  move_entry: ({ path, newParent, before }: { path: string; newParent: string; before: string | null }) => {
+    const isDir = dirs.has(path);
+    if (newParent === path || newParent.startsWith(`${path}/`)) fail("a topic can't go inside itself");
+    if (!isDir && !newParent) fail("files belong inside a subject or topic");
+    if (!dirs.has(newParent)) fail(`${newParent} was not found`);
+    const name = base(path);
+    const to = join(newParent, name);
+    if (to !== path) {
+      if (dirs.has(to) || files.has(to)) fail(`${to} already exists`);
+      moveTree(path, to);
+    }
     if (isDir) {
-      for (const d of [...dirs]) if (d === path || d.startsWith(`${path}/`)) {
-        dirs.delete(d);
-        dirs.add(to + d.slice(path.length));
-      }
-      for (const [f, c] of [...files]) if (f.startsWith(`${path}/`)) {
-        files.delete(f);
-        let nf = to + f.slice(path.length);
-        if (nf === join(to, `${base(path)}.md`)) nf = join(to, `${name}.md`);
-        files.set(nf, c);
-      }
-    } else {
-      const c = files.get(path)!;
-      files.delete(path);
-      files.set(to, c);
+      const names = children(newParent).filter((n) => n.kind === "topic" && n.name !== name).map((n) => n.name);
+      const at = before && names.includes(before) ? names.indexOf(before) : names.length;
+      names.splice(at, 0, name);
+      order.set(newParent, names);
     }
     return to;
   },
@@ -343,6 +440,10 @@ const commands: Record<string, (a: any) => unknown> = {
     return `.studyaid/trash/${path}`;
   },
   import_files: () => fail("Importing files needs the desktop app."),
+  // Browser-preview only: lets tests drop a real file into the sample vault.
+  mock_put_file: ({ path, base64 }: { path: string; base64: string }) => {
+    put(path, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+  },
   resolve_link: ({ target, from }: { target: string; from: string }) => {
     const t = target.split("|")[0].split("#")[0].trim().toLowerCase();
     if (!t) return null;
@@ -396,9 +497,80 @@ const commands: Record<string, (a: any) => unknown> = {
   review_card: ({ path, rating }: { path: string; rating: Rating }) => {
     const c = parseCard(path);
     writeCard({ ...c, schedule: review(c.schedule, rating) });
+    logCard(path, rating);
     return parseCard(path);
   },
-  log_practice: () => undefined,
+  log_practice: ({ path, rating }: { path: string; rating: Rating }) => logCard(path, rating),
+  list_questions: ({ topic, recursive }: { topic: string; recursive: boolean }) => Q.questionsUnder(qfs, topic, recursive),
+  save_question: ({ input }: { input: QuestionInput }) => {
+    try {
+      return Q.parseQuestion(qfs, Q.writeQuestion(qfs, input));
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    }
+  },
+  read_question: ({ path }: { path: string }) => {
+    if (!files.has(path)) fail(`${path} was not found`);
+    return Q.parseQuestion(qfs, path);
+  },
+  question_instance: ({ path, seed }: { path: string; seed: number }) => Q.instance(Q.parseQuestion(qfs, path), seed),
+  preview_question: ({ question, seed }: { question: QuestionFields; seed: number }) => {
+    const q = { ...question, id: `preview-${question.prompt}`, path: "", topic: "", decimals: question.decimals ?? 2, source: null, created: null, exam: null, number: null };
+    try {
+      Q.validate(q);
+      return { instance: Q.instance(q, seed), expected: Q.grade(q, seed, { choices: [], text: "", blanks: [] }).expected };
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    }
+  },
+  grade_answer: ({ path, seed, response }: { path: string; seed: number; response: Response }) =>
+    Q.grade(Q.parseQuestion(qfs, path), seed, response),
+  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean; score?: number; exam?: string } }) => {
+    const q = Q.parseQuestion(qfs, attempt.path);
+    Q.attempts.push({ exam: attempt.exam, score: attempt.score ?? (attempt.correct ? 1 : 0), date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
+  },
+  exam_questions: ({ topics, count }: { topics: string[]; count: number }) => {
+    const seen = new Set<string>();
+    const all = topics.flatMap((t) => Q.questionsUnder(qfs, t, true)).filter((q) => !seen.has(q.path) && seen.add(q.path));
+    return shuffled(all).slice(0, count);
+  },
+  weak_areas: ({ topic }: { topic: string | null }) => Q.weakAreas(qfs, topic),
+  list_exams: () => {
+    const out: ExamSet[] = [];
+    for (const d of dirs) if (Q.examOwner(d) !== null) out.push(readExam(d));
+    return out.sort((a, b) => a.topic.localeCompare(b.topic) || Number(a.group === "past") - Number(b.group === "past") || a.name.localeCompare(b.name));
+  },
+  read_exam: ({ path }: { path: string }) => {
+    if (!dirs.has(path) || Q.examOwner(path) === null) fail(`${path} was not found`);
+    return readExam(path);
+  },
+  create_exam: ({ topic, name, group }: { topic: string; name: string; group: ExamGroup }) => {
+    const n = name.trim();
+    if (!n || /[\\/:*?"<>|#^[\]]/.test(n)) fail(`invalid name: ${name}`);
+    const path = `${topic}/Exams/${group === "past" ? "Past exams" : "My exams"}/${n}`;
+    if (dirs.has(path)) fail(`${path} already exists`);
+    mkdirs(path);
+    files.set(`${path}/${n}.md`, `---\ntype: exam\ncreated: ${today()}\n---\n# ${n}\n\n`);
+    return readExam(path);
+  },
+  set_exam_group: ({ path, group }: { path: string; group: ExamGroup }) => {
+    const owner = Q.examOwner(path)!;
+    const to = `${owner}/Exams/${group === "past" ? "Past exams" : "My exams"}/${base(path)}`;
+    if (to === path) return to;
+    if (dirs.has(to)) fail(`${to} already exists`);
+    mkdirs(parent(to));
+    moveTree(path, to);
+    const meta = examFiles.get(path);
+    if (meta) examFiles.set(to, meta);
+    for (const a of Q.attempts) if (a.exam?.startsWith(`${path}#`)) a.exam = to + a.exam.slice(path.length);
+    for (const a of Q.attempts) if (a.path.startsWith(`${path}/`)) a.path = to + a.path.slice(path.length);
+    return to;
+  },
+  set_exam_files: ({ path, paper, key }: { path: string; paper: string[]; key: string[] }) => {
+    examFiles.set(path, { paper: paper.map(base), key: key.map(base) });
+    return readExam(path);
+  },
+  exam_runs: () => examRuns(),
   review_preview: ({ path }: { path: string }) => {
     const s = parseCard(path).schedule;
     return {
@@ -572,6 +744,104 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     if (!cards.length) fail("The model's answer didn't have the expected shape: the answer had no usable cards.");
     return { cards, costUsd: cost };
   },
+  ai_estimate_questions: ({ material, count }: { material: string; count: number }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.fastModel} in Settings first.`);
+    const max = ((material.length / 2.5 + 2000) * p.input + (2000 + 600 * count) * p.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  ai_generate_questions: async ({ material, count }: { material: string; count: number }) => {
+    aiReady();
+    await wait(700);
+    const cost = aiCharge(0.003);
+    const ss = sentences(material).slice(0, count);
+    if (!ss.length) fail("The model's answer didn't have the expected shape: the answer had no usable questions.");
+    const blank = { choices: [], answer: "", explanation: "", variables: [], conditions: [], decimals: null, unit: null };
+    const questions = ss.map((s, i) => {
+      const words = s.replace(/[.!?]$/, "").split(" ");
+      const long = words.reduce((a, b) => (b.length > a.length ? b : a), "");
+      if (i % 3 === 0)
+        return { ...blank, kind: "fill-blank", prompt: s.replace(long, `{{${long}}}`), explanation: `Your material says: "${s}"` };
+      if (i % 3 === 1) return { ...blank, kind: "true-false", prompt: s, answer: "True", explanation: "This is stated in your material." };
+      return { ...blank, kind: "short-answer", prompt: `In your own words, explain: "${words.slice(0, 6).join(" ")}…"`, answer: s };
+    });
+    return { questions, costUsd: cost };
+  },
+  ai_grade_written: async ({ answers }: { answers: { question: string; expected: string; given: string }[] }) => {
+    aiReady();
+    await wait(600);
+    const cost = aiCharge(0.002 * answers.length);
+    const grades = answers.map((a) => {
+      const want = new Set(a.expected.toLowerCase().match(/\w{4,}/g) ?? []);
+      const got = a.given.toLowerCase().match(/\w{4,}/g) ?? [];
+      const hit = want.size ? got.filter((w) => want.has(w)).length / want.size : 0;
+      const score = Math.min(1, Math.round(hit * 10) / 10);
+      return {
+        correct: score >= 0.7,
+        score,
+        expected: "",
+        feedback: score >= 0.7 ? "Good: you covered the key points." : "Some key points are missing. Compare with the model answer.",
+      };
+    });
+    return { grades, costUsd: cost };
+  },
+  ai_estimate_exam: ({ paper, key }: { paper: ExamPart; key: ExamPart | null }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.smartModel || aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.smartModel || aiSettings.fastModel} in Settings first.`);
+    const pics = paper.images.length + (key?.images.length ?? 0);
+    const max = (((paper.text.length + (key?.text.length ?? 0)) / 2.5 + 2500 + pics * 5000) * p.input + 16000 * p.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // Pretend reading: "1. Question" lines on the paper, "1. Answer" lines in
+  // the key, and "A) choice" lines under a question.
+  ai_read_exam: async ({ topics, paper, key }: { topics: string[]; paper: ExamPart; key: ExamPart | null }) => {
+    aiReady();
+    await wait(900);
+    const numbered = (text: string) => {
+      const out: { n: string; text: string; choices: string[] }[] = [];
+      for (const line of text.split("\n")) {
+        const q = /^\s*(?:Q(?:uestion)?\s*)?(\d+[a-z]?)[.):]\s+(.*)$/i.exec(line);
+        const c = /^\s*\(?([A-Ea-e])[.)]\s+(.*)$/.exec(line);
+        if (q) out.push({ n: q[1], text: q[2].trim(), choices: [] });
+        else if (c && out.length) out[out.length - 1].choices.push(c[2].trim());
+        else if (line.trim() && out.length) out[out.length - 1].text += `\n${line.trim()}`;
+      }
+      return out;
+    };
+    const answers = new Map(numbered(key?.text ?? "").map((a) => [a.n, a.text]));
+    const blank = { choices: [], answer: "", explanation: "", variables: [], conditions: [], decimals: null, unit: null };
+    const questions = numbered(paper.text).map((q, i) => {
+      const a = answers.get(q.n) ?? "";
+      const topic = topics.length ? topics[i % topics.length] : "";
+      const explanation = a ? "" : "Not in the answer key. (Browser preview: no real model read this.)";
+      if (q.choices.length) {
+        const letter = a.trim().charAt(0).toUpperCase();
+        return { ...blank, number: q.n, topic, kind: "multiple-choice", prompt: q.text, explanation, choices: q.choices.map((t, j) => ({ text: t, correct: "ABCDE"[j] === letter })) };
+      }
+      if (/^(true|false)$/i.test(a.trim())) return { ...blank, number: q.n, topic, kind: "true-false", prompt: q.text, answer: a.trim(), explanation };
+      if (/^-?[\d.]+\s*[a-zA-Z/%]*$/.test(a.trim()) && a.trim()) {
+        const [, num, unit] = /^(-?[\d.]+)\s*(.*)$/.exec(a.trim())!;
+        return { ...blank, number: q.n, topic, kind: "template", prompt: q.text, answer: num, decimals: (num.split(".")[1] ?? "").length, unit: unit || null, explanation };
+      }
+      return { ...blank, number: q.n, topic, kind: "short-answer", prompt: q.text, answer: a || "(No answer in the key.)", explanation };
+    });
+    if (!questions.length) fail("The model's answer didn't have the expected shape: no questions were found in the exam.");
+    return { questions, costUsd: aiCharge(0.02) };
+  },
+  ai_grade_photo: async () => {
+    aiReady();
+    await wait(800);
+    return {
+      transcription: "(The browser preview can't read photos. In the desktop app your model reads your working here.)",
+      correct: false,
+      score: 0.5,
+      expected: "",
+      feedback: "Placeholder grade from the browser preview.",
+      costUsd: aiCharge(0.01),
+    };
+  },
   ai_explain: async ({ passage, style }: { passage: string; style: string }) => {
     aiReady();
     await wait(600);
@@ -594,3 +864,6 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
   if (!fn) throw `unknown command ${cmd}`;
   return structuredClone(await fn(args)) as T;
 }
+
+// Lets browser tests reach the same sample vault the app is using.
+(globalThis as { __studyaidMock?: typeof mockInvoke }).__studyaidMock = mockInvoke;

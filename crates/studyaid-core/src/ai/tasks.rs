@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::pricing::estimate_tokens;
-use super::provider::ChatRequest;
+use super::provider::{ChatRequest, Image};
+use crate::questions::{Choice, Grade, Question, QuestionKind};
 
 /// The largest request the app sends, in (estimated) tokens. Bigger material
 /// has to be split by the user, so nothing is silently cut off.
@@ -31,8 +32,18 @@ pub fn fingerprint(task: &str, model: &str, req: &ChatRequest) -> u64 {
     model.hash(&mut h);
     req.system.hash(&mut h);
     req.user.hash(&mut h);
+    req.images.hash(&mut h);
     h.finish()
 }
+
+/// What one picture is counted as, on the high side. Providers charge
+/// roughly 1,000 to 5,000 tokens for a photo depending on its size, and
+/// the app shrinks photos to at most 1,600 pixels before sending them.
+pub const IMAGE_TOKENS: u64 = 5_000;
+/// Pictures per request (pages of a scanned exam, or photos of working),
+/// and the largest picture accepted (base64 bytes).
+pub const MAX_IMAGES: usize = 20;
+pub const MAX_IMAGE_BYTES: usize = 6_000_000;
 
 pub fn input_estimate(req: &ChatRequest) -> u64 {
     let schema = req
@@ -40,11 +51,21 @@ pub fn input_estimate(req: &ChatRequest) -> u64 {
         .as_ref()
         .map(|s| s.to_string())
         .unwrap_or_default();
-    estimate_tokens(&req.system) + estimate_tokens(&req.user) + estimate_tokens(&schema)
+    estimate_tokens(&req.system)
+        + estimate_tokens(&req.user)
+        + estimate_tokens(&schema)
+        + IMAGE_TOKENS * req.images.len() as u64
 }
 
 pub fn check_size(req: &ChatRequest) -> Result<(), String> {
-    let n = input_estimate(req);
+    if req.images.len() > MAX_IMAGES {
+        return Err(format!("Send at most {MAX_IMAGES} pages or photos at a time."));
+    }
+    if req.images.iter().any(|i| i.data.len() > MAX_IMAGE_BYTES) {
+        return Err("That photo is too large. Try a smaller one.".into());
+    }
+    // Pictures are limited by count above; this limits the text.
+    let n = input_estimate(req) - IMAGE_TOKENS * req.images.len() as u64;
     if n > MAX_INPUT_TOKENS {
         Err(format!(
             "That's too much text for one request (about {} words; the limit is about {}). Select a smaller part and try again.",
@@ -63,6 +84,7 @@ pub fn test_request() -> ChatRequest {
         max_tokens: 512,
         json_schema: None,
         quick: true,
+        images: vec![],
     }
 }
 
@@ -114,6 +136,7 @@ pub fn cards_request(material: &str, topic: &str, count: u32) -> ChatRequest {
         max_tokens: 1_500 + 350 * count,
         json_schema: Some(cards_schema()),
         quick: true,
+        images: vec![],
     }
 }
 
@@ -191,7 +214,522 @@ pub fn explain_request(passage: &str, context: &str, style: ExplainStyle) -> Cha
         max_tokens: 3_000,
         json_schema: None,
         quick: true,
+        images: vec![],
     }
+}
+
+// ---- Practice questions ---------------------------------------------------
+
+pub const MAX_QUESTIONS: u32 = 20;
+
+/// A question as the model writes it. It has the same fields as the
+/// question editor, so the student can review and edit it before saving.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratedQuestion {
+    pub kind: QuestionKind,
+    pub prompt: String,
+    #[serde(default)]
+    pub choices: Vec<Choice>,
+    #[serde(default)]
+    pub answer: String,
+    #[serde(default)]
+    pub explanation: String,
+    #[serde(default)]
+    pub variables: Vec<String>,
+    #[serde(default)]
+    pub conditions: Vec<String>,
+    #[serde(default)]
+    pub decimals: Option<u32>,
+    #[serde(default)]
+    pub unit: Option<String>,
+}
+
+fn questions_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "questions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": ["multiple-choice", "true-false", "short-answer", "fill-blank", "template"]},
+                        "prompt": {"type": "string"},
+                        "choices": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {"text": {"type": "string"}, "correct": {"type": "boolean"}},
+                                "required": ["text", "correct"],
+                                "additionalProperties": false
+                            }
+                        },
+                        "answer": {"type": "string"},
+                        "explanation": {"type": "string"},
+                        "variables": {"type": "array", "items": {"type": "string"}},
+                        "conditions": {"type": "array", "items": {"type": "string"}},
+                        "decimals": {"type": "integer"},
+                        "unit": {"type": "string"}
+                    },
+                    "required": ["kind", "prompt", "choices", "answer", "explanation", "variables", "conditions", "decimals", "unit"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["questions"],
+        "additionalProperties": false
+    })
+}
+
+const QUESTIONS_SYSTEM: &str = r#"You write practice questions for a student, from their own study material.
+
+Write questions only from the material given. Each question tests one idea, has one defensible answer, and comes with a short explanation of why the answer is right (and, for multiple choice, why the tempting wrong choices are wrong). Prefer questions that check understanding and application over recall of trivia. Use Markdown, and LaTeX between $...$ (inline) or $$...$$ (display) for math.
+
+Kinds, and which fields each uses (leave the others empty: "" or [] or 0):
+- "multiple-choice": "choices" has 3 to 5 options with "correct": true on the right one (on several only if the question says "select all that apply"). Wrong options should be plausible.
+- "true-false": "answer" is "True" or "False". Make about half of them false.
+- "short-answer": "answer" is a model answer of one to three sentences that a grader can compare against.
+- "fill-blank": the blank is written in "prompt" as {{answer}}, with accepted alternatives separated by |, as in "Cells divide by {{mitosis}}." Use short, unambiguous blanks.
+- "template": a calculation problem whose numbers change each time it is shown.
+  - In "prompt", write each changing number as a placeholder {{name}}. A placeholder can hold a formula, as in {{2*a}}.
+  - "variables" lists one variable per item: "name: 2 to 20" (whole numbers), "name: 0.5 to 5 step 0.5", "name: one of 2, 3, 5", or a derived value "name = a * b".
+  - "conditions" (optional) lists formulas that must hold, such as "b^2 - 4*a*c >= 0" or "a != b".
+  - "answer" is a formula using the variables, such as "d / t".
+  - "decimals" is how many decimal places the answer is checked to (0 for whole numbers). "unit" is the answer's unit, or "".
+  - Formulas use + - * / ^ ( ), comparisons, and sqrt, abs, sin, cos, tan (radians), sind, cosd, tand (degrees), asin, acos, atan, ln, log10, log(x, base), exp, round(x, places), floor, ceil, min, max, gcd, lcm, pi and e.
+  - Choose ranges that give sensible, realistic numbers, and add conditions to rule out impossible cases such as dividing by zero.
+  - In "explanation", show the method using placeholders, as in "Speed = {{d}} / {{t}} = {{d/t}} km/h."
+
+Answer with JSON only, in exactly this shape:
+{"questions": [{"kind": "...", "prompt": "...", "choices": [{"text": "...", "correct": false}], "answer": "...", "explanation": "...", "variables": [], "conditions": [], "decimals": 0, "unit": ""}]}"#;
+
+pub fn questions_request(
+    material: &str,
+    topic: &str,
+    count: u32,
+    kinds: &[QuestionKind],
+) -> ChatRequest {
+    let count = count.clamp(1, MAX_QUESTIONS);
+    let mut kinds: Vec<&str> = kinds.iter().map(|k| k.id()).collect();
+    if kinds.is_empty() {
+        kinds = vec![
+            "multiple-choice",
+            "true-false",
+            "short-answer",
+            "fill-blank",
+            "template",
+        ];
+    }
+    let template_note = if kinds.contains(&"template") {
+        " Use \"template\" only for problems that involve calculating a number."
+    } else {
+        ""
+    };
+    ChatRequest {
+        system: QUESTIONS_SYSTEM.into(),
+        user: format!(
+            "Topic: {topic}\nWrite up to {count} practice questions from this material, mixing these kinds: {}.{template_note} Fewer is fine if the material is short.\n\n<material>\n{}\n</material>",
+            kinds.join(", "),
+            material.trim()
+        ),
+        max_tokens: 2_000 + 600 * count,
+        json_schema: Some(questions_schema()),
+        quick: true,
+        images: vec![],
+    }
+}
+
+/// Trims a question's fields and empties the ones its kind doesn't use.
+fn clean_question(q: &mut GeneratedQuestion) {
+    q.prompt = q.prompt.trim().to_string();
+    q.answer = q.answer.trim().to_string();
+    q.explanation = q.explanation.trim().to_string();
+    q.choices.retain(|c| !c.text.trim().is_empty());
+    q.variables.retain(|v| !v.trim().is_empty());
+    q.conditions.retain(|c| !c.trim().is_empty());
+    q.unit = q.unit.take().filter(|u| !u.trim().is_empty());
+    if q.kind != QuestionKind::Template {
+        q.variables.clear();
+        q.conditions.clear();
+        q.decimals = None;
+        q.unit = None;
+    }
+    if q.kind != QuestionKind::MultipleChoice {
+        q.choices.clear();
+    }
+}
+
+/// Reads the model's questions and keeps only those the app can show and
+/// mark, so a broken template never reaches the student.
+pub fn parse_questions(text: &str, max: u32) -> Result<Vec<GeneratedQuestion>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        questions: Vec<GeneratedQuestion>,
+    }
+    let answer: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid question JSON ({e})"))?;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for mut q in answer.questions {
+        clean_question(&mut q);
+        if !seen.insert(q.prompt.to_lowercase()) {
+            continue;
+        }
+        if Question::preview(&q).validate().is_ok() {
+            out.push(q);
+        }
+        if out.len() >= max.clamp(1, MAX_QUESTIONS) as usize {
+            break;
+        }
+    }
+    if out.is_empty() {
+        return Err("the answer had no usable questions".into());
+    }
+    Ok(out)
+}
+
+// ---- Uploaded exams -------------------------------------------------------
+
+/// Most questions read from one exam.
+pub const MAX_EXAM_QUESTIONS: usize = 150;
+
+/// A question read from an uploaded exam, with its number on the paper and
+/// the topic it tests ("" when none fits).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamQuestion {
+    #[serde(default)]
+    pub number: String,
+    #[serde(default)]
+    pub topic: String,
+    #[serde(flatten)]
+    pub question: GeneratedQuestion,
+}
+
+/// Text from the exam paper or its answer key. Scanned pages are sent as
+/// pictures; the text says where they go.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamPart {
+    pub text: String,
+    #[serde(default)]
+    pub images: Vec<Image>,
+}
+
+fn exam_schema() -> Value {
+    let mut schema = questions_schema();
+    let item = &mut schema["properties"]["questions"]["items"];
+    item["properties"]["number"] = json!({"type": "string"});
+    item["properties"]["topic"] = json!({"type": "string"});
+    let required = item["required"].as_array_mut().expect("required is a list");
+    required.insert(0, json!("topic"));
+    required.insert(0, json!("number"));
+    schema
+}
+
+const EXAM_SYSTEM: &str = r#"You turn a student's exam or quiz, and its answer key, into questions for their study app, so they can take it again and have it graded.
+
+Copy every question on the paper, in order. Keep the wording, numbers and choices as printed; fix only obvious scanning errors. Make one entry for each part that has its own answer, numbered as on the paper ("3", "3b", "4ii"). When parts share a setup (a passage, table or scenario), repeat what each part needs in its prompt. If a question depends on a diagram or picture you can't reproduce, describe what it shows in the prompt, in square brackets. Leave out instructions to the candidate, mark allocations and blank answer lines.
+
+Take each answer from the answer key, matched by question number. If the key has no answer for a question, or there is no key, work out the answer yourself and begin the explanation with "Not in the answer key." Keep explanations short: why the answer is right, using the key's working when it shows some.
+
+Kinds, and which fields each uses (leave the others empty: "" or [] or 0):
+- "multiple-choice": "choices" as printed and in the same order, without their letters, with "correct": true on the right one (on several only if the question asks for more than one).
+- "true-false": "answer" is "True" or "False".
+- "fill-blank": the blank is written in "prompt" as {{answer}}, with accepted alternatives separated by |.
+- "template": a question whose answer is one number. "answer" is that number, or a plain calculation such as 3/4; "variables" and "conditions" stay empty; "decimals" is how many decimal places it should be checked to (0 for whole numbers); "unit" is its unit, or "".
+- "short-answer": anything else, such as an explanation, a proof, several values or a multi-step answer. "answer" is the model answer from the key, including the key's working.
+
+"topic" is the topic from the list that the question tests, copied exactly, or "" if none fits.
+
+Use Markdown, and LaTeX between $...$ (inline) or $$...$$ (display) for math.
+
+Answer with JSON only, in exactly this shape:
+{"questions": [{"number": "1", "topic": "...", "kind": "...", "prompt": "...", "choices": [{"text": "...", "correct": false}], "answer": "...", "explanation": "...", "variables": [], "conditions": [], "decimals": 0, "unit": ""}]}"#;
+
+/// Reads an uploaded exam and its answer key into questions. `topics` are
+/// the topics a question can be filed under.
+pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option<ExamPart>) -> ChatRequest {
+    let topic_list = if topics.is_empty() {
+        format!("- {owner}")
+    } else {
+        topics.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n")
+    };
+    let (paper_pics, key_pics) = (paper.images.len(), key.as_ref().map_or(0, |k| k.images.len()));
+    let key_text = match &key {
+        Some(k) if !k.text.trim().is_empty() || !k.images.is_empty() => k.text.trim().to_string(),
+        _ => "(No answer key was uploaded. If the paper itself shows answers, use those.)".to_string(),
+    };
+    let mut user = format!(
+        "This exam belongs to the topic {owner}. Its topics:\n{topic_list}\n\n<exam_paper>\n{}\n</exam_paper>\n\n<answer_key>\n{key_text}\n</answer_key>\n",
+        paper.text.trim(),
+    );
+    if paper_pics + key_pics > 0 {
+        user.push_str(&format!(
+            "\nScanned pages and photos are attached as pictures, in order: {}. The text says where each one goes (\"paper picture 2\" is the second picture from the paper).\n",
+            [
+                (paper_pics, "from the exam paper"),
+                (key_pics, "from the answer key"),
+            ]
+            .iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, what)| format!("{n} {what}"))
+            .collect::<Vec<_>>()
+            .join(", then ")
+        ));
+    }
+    let mut images = paper.images;
+    images.extend(key.map(|k| k.images).unwrap_or_default());
+    ChatRequest {
+        system: EXAM_SYSTEM.into(),
+        user,
+        max_tokens: 16_000,
+        json_schema: Some(exam_schema()),
+        quick: false,
+        images,
+    }
+}
+
+/// Reads the model's exam questions. Unlike generated questions, none are
+/// dropped for being imperfect: one that can't be marked automatically
+/// becomes a short-answer question, since the student reviews them all.
+pub fn parse_exam_questions(text: &str, topics: &[String]) -> Result<Vec<ExamQuestion>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        questions: Vec<ExamQuestion>,
+    }
+    let answer: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid question JSON ({e})"))?;
+    let mut out = Vec::new();
+    for mut e in answer.questions.into_iter().take(MAX_EXAM_QUESTIONS) {
+        let q = &mut e.question;
+        // Exam questions keep the paper's numbers.
+        q.variables.clear();
+        q.conditions.clear();
+        clean_question(q);
+        if q.prompt.is_empty() {
+            continue;
+        }
+        if Question::preview(q).validate().is_err() {
+            if q.kind == QuestionKind::MultipleChoice {
+                let letters = "ABCDEFGHIJ".chars();
+                let listed: Vec<String> = q
+                    .choices
+                    .iter()
+                    .zip(letters)
+                    .map(|(c, l)| format!("{l}. {}", c.text))
+                    .collect();
+                if q.answer.is_empty() {
+                    q.answer = q
+                        .choices
+                        .iter()
+                        .filter(|c| c.correct)
+                        .map(|c| c.text.clone())
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                }
+                if !listed.is_empty() {
+                    q.prompt = format!("{}\n\n{}", q.prompt, listed.join("\n"));
+                }
+            } else if q.kind == QuestionKind::FillBlank {
+                q.prompt = q.prompt.replace("{{", "").replace("}}", "");
+            }
+            q.kind = QuestionKind::ShortAnswer;
+            clean_question(q);
+        }
+        e.number = e.number.trim().trim_end_matches(['.', ')']).trim().to_string();
+        let t = e.topic.trim().trim_matches('/');
+        e.topic = topics.iter().find(|x| x.as_str() == t).cloned().unwrap_or_default();
+        out.push(e);
+    }
+    if out.is_empty() {
+        return Err("no questions were found in the exam".into());
+    }
+    Ok(out)
+}
+
+// ---- Grading --------------------------------------------------------------
+
+/// One written answer to mark.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WrittenAnswer {
+    pub question: String,
+    /// The model answer, if the question has one.
+    #[serde(default)]
+    pub expected: String,
+    pub given: String,
+}
+
+const GRADE_SYSTEM: &str = "You grade a student's answers to practice questions.
+
+For each answer, decide how much of it is right, from 0 (wrong or blank) to 1 (fully right). Judge the meaning, not the wording: different phrasing, spelling slips and extra correct detail are fine. Compare against the model answer when there is one, but accept other correct answers too. An answer counts as correct when its score is 0.7 or more.
+
+Write feedback to the student in one to three sentences: what was right, what was missing or wrong, and the key point to remember. Use Markdown, and LaTeX between $...$ for math.
+
+Answer with JSON only, in exactly this shape, with one grade per answer in the same order:
+{\"grades\": [{\"score\": 0.5, \"correct\": false, \"feedback\": \"...\"}]}";
+
+fn grades_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "grades": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "score": {"type": "number"},
+                        "correct": {"type": "boolean"},
+                        "feedback": {"type": "string"}
+                    },
+                    "required": ["score", "correct", "feedback"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["grades"],
+        "additionalProperties": false
+    })
+}
+
+/// Grades several written answers in one request.
+pub fn grade_request(answers: &[WrittenAnswer]) -> ChatRequest {
+    let mut user = format!("Grade these {} answers.\n", answers.len());
+    for (i, a) in answers.iter().enumerate() {
+        let expected = if a.expected.trim().is_empty() {
+            "(none given)".to_string()
+        } else {
+            a.expected.trim().to_string()
+        };
+        user.push_str(&format!(
+            "\n<answer number=\"{}\">\n<question>\n{}\n</question>\n<model_answer>\n{expected}\n</model_answer>\n<student_answer>\n{}\n</student_answer>\n</answer>\n",
+            i + 1,
+            a.question.trim(),
+            a.given.trim(),
+        ));
+    }
+    ChatRequest {
+        system: GRADE_SYSTEM.into(),
+        user,
+        max_tokens: 1_000 + 500 * answers.len() as u32,
+        json_schema: Some(grades_schema()),
+        quick: false,
+        images: vec![],
+    }
+}
+
+fn clean_grade(score: f64, correct: bool, feedback: String) -> Grade {
+    let score = if score.is_finite() {
+        score.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    Grade {
+        // Trust the score over the flag when they disagree.
+        correct: Some((correct && score >= 0.5) || score >= 0.7),
+        score,
+        expected: String::new(),
+        feedback: feedback.trim().to_string(),
+    }
+}
+
+pub fn parse_grades(text: &str, count: usize) -> Result<Vec<Grade>, String> {
+    #[derive(Deserialize)]
+    struct One {
+        score: f64,
+        correct: bool,
+        #[serde(default)]
+        feedback: String,
+    }
+    #[derive(Deserialize)]
+    struct Answer {
+        grades: Vec<One>,
+    }
+    let answer: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid grading JSON ({e})"))?;
+    if answer.grades.len() != count {
+        return Err(format!(
+            "expected {count} grades but got {}",
+            answer.grades.len()
+        ));
+    }
+    Ok(answer
+        .grades
+        .into_iter()
+        .map(|g| clean_grade(g.score, g.correct, g.feedback))
+        .collect())
+}
+
+const PHOTO_SYSTEM: &str = "You grade a photo of a student's handwritten work on one problem.
+
+First read the work in the photo and write it out (\"transcription\"), using LaTeX between $...$ for math. Then check every step, not just the final answer. Score from 0 to 1: full marks need a correct method and a correct final answer; give partial credit for a sound method with a slip, and little for a right answer with no valid working. An answer counts as correct when its score is 0.7 or more.
+
+In \"feedback\", speak to the student in a few sentences: name the first step that goes wrong (if any) and why, and what the correct step is. If the photo is unreadable or shows a different problem, say so and score 0.
+
+Answer with JSON only, in exactly this shape:
+{\"transcription\": \"...\", \"score\": 0.5, \"correct\": false, \"feedback\": \"...\"}";
+
+fn photo_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "transcription": {"type": "string"},
+            "score": {"type": "number"},
+            "correct": {"type": "boolean"},
+            "feedback": {"type": "string"}
+        },
+        "required": ["transcription", "score", "correct", "feedback"],
+        "additionalProperties": false
+    })
+}
+
+/// Grades handwritten working from one or more photos.
+pub fn photo_grade_request(question: &str, expected: &str, images: Vec<Image>) -> ChatRequest {
+    let expected = if expected.trim().is_empty() {
+        "(none given)".to_string()
+    } else {
+        expected.trim().to_string()
+    };
+    ChatRequest {
+        system: PHOTO_SYSTEM.into(),
+        user: format!(
+            "<question>\n{}\n</question>\n<correct_answer>\n{expected}\n</correct_answer>\nThe student's working is in the attached photo{}.",
+            question.trim(),
+            if images.len() > 1 { "s, in order" } else { "" },
+        ),
+        max_tokens: 4_000,
+        json_schema: Some(photo_schema()),
+        quick: false,
+        images,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoGrade {
+    pub transcription: String,
+    #[serde(flatten)]
+    pub grade: Grade,
+}
+
+pub fn parse_photo_grade(text: &str) -> Result<PhotoGrade, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        transcription: String,
+        score: f64,
+        correct: bool,
+        #[serde(default)]
+        feedback: String,
+    }
+    let a: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid grading JSON ({e})"))?;
+    Ok(PhotoGrade {
+        transcription: a.transcription.trim().to_string(),
+        grade: clean_grade(a.score, a.correct, a.feedback),
+    })
 }
 
 #[cfg(test)]
@@ -231,6 +769,105 @@ mod tests {
     }
 
     #[test]
+    fn generated_questions_are_checked_before_use() {
+        let text = r#"{"questions":[
+            {"kind":"multiple-choice","prompt":"Which is a vector?","choices":[{"text":"Speed","correct":false},{"text":"Velocity","correct":true}],"answer":"","explanation":"Direction.","variables":["junk"],"conditions":[],"decimals":0,"unit":"x"},
+            {"kind":"multiple-choice","prompt":"No right choice","choices":[{"text":"A","correct":false},{"text":"B","correct":false}],"answer":"","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+            {"kind":"template","prompt":"A car goes {{d}} km in {{t}} h. Speed?","choices":[],"answer":"d / t","explanation":"{{d}}/{{t}}","variables":["d: 60 to 300 step 10","t: 2 to 5"],"conditions":[],"decimals":1,"unit":"km/h"},
+            {"kind":"template","prompt":"Broken {{x}}","choices":[],"answer":"x / y","explanation":"","variables":["x: 1 to 5"],"conditions":[],"decimals":0,"unit":""},
+            {"kind":"fill-blank","prompt":"Cells divide by {{mitosis}}.","choices":[],"answer":"","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+            {"kind":"true-false","prompt":"which is a vector?","choices":[],"answer":"True","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}
+        ]}"#;
+        let qs = parse_questions(text, 10).unwrap();
+        let prompts: Vec<&str> = qs.iter().map(|q| q.prompt.as_str()).collect();
+        assert_eq!(
+            prompts,
+            vec![
+                "Which is a vector?",
+                "A car goes {{d}} km in {{t}} h. Speed?",
+                "Cells divide by {{mitosis}}."
+            ]
+        );
+        // Fields that don't belong to a kind are cleared.
+        assert!(qs[0].variables.is_empty() && qs[0].unit.is_none());
+        assert_eq!(qs[1].decimals, Some(1));
+        assert_eq!(qs[1].unit.as_deref(), Some("km/h"));
+        assert_eq!(parse_questions(text, 1).unwrap().len(), 1);
+        assert!(parse_questions(r#"{"questions":[]}"#, 5).is_err());
+
+        let r = questions_request(
+            "Speed is distance over time.",
+            "Motion",
+            50,
+            &[QuestionKind::MultipleChoice],
+        );
+        assert!(r.user.contains("up to 20 practice questions"));
+        assert!(r.user.contains("multiple-choice") && !r.user.contains("template"));
+        assert_eq!(r.max_tokens, 2_000 + 600 * MAX_QUESTIONS);
+    }
+
+    #[test]
+    fn grades_are_read_and_kept_in_range() {
+        let answers = vec![
+            WrittenAnswer {
+                question: "Q1".into(),
+                expected: "A1".into(),
+                given: "a1".into(),
+            },
+            WrittenAnswer {
+                question: "Q2".into(),
+                expected: String::new(),
+                given: "?".into(),
+            },
+        ];
+        let r = grade_request(&answers);
+        assert!(r.user.contains("<answer number=\"2\">") && r.user.contains("(none given)"));
+        assert!(!r.quick);
+        let g = parse_grades(r#"{"grades":[{"score":1.4,"correct":true,"feedback":" Good. "},{"score":0.8,"correct":false,"feedback":"Mostly."}]}"#, 2).unwrap();
+        assert_eq!(g[0].score, 1.0);
+        assert_eq!(g[0].correct, Some(true));
+        assert_eq!(g[0].feedback, "Good.");
+        assert_eq!(
+            g[1].correct,
+            Some(true),
+            "a high score counts even if the flag says no"
+        );
+        assert!(parse_grades(r#"{"grades":[]}"#, 2).is_err());
+
+        let img = Image {
+            media_type: "image/jpeg".into(),
+            data: "QUJD".into(),
+        };
+        let p = photo_grade_request("Solve x^2 = 4", "x = ±2", vec![img.clone(), img]);
+        assert_eq!(p.images.len(), 2);
+        assert!(p.user.contains("photos, in order"));
+        assert_eq!(
+            input_estimate(&p),
+            input_estimate(&ChatRequest {
+                images: vec![],
+                ..p.clone()
+            }) + 2 * IMAGE_TOKENS
+        );
+        let pg = parse_photo_grade(
+            r#"{"transcription":"x = 2","score":0.5,"correct":true,"feedback":"Missed -2."}"#,
+        )
+        .unwrap();
+        assert_eq!(pg.grade.correct, Some(true));
+        assert_eq!(pg.transcription, "x = 2");
+        let too_many = ChatRequest {
+            images: vec![
+                Image {
+                    media_type: "image/png".into(),
+                    data: String::new()
+                };
+                MAX_IMAGES + 1
+            ],
+            ..Default::default()
+        };
+        assert!(check_size(&too_many).is_err());
+    }
+
+    #[test]
     fn oversized_requests_are_refused_not_truncated() {
         let big = "lorem ipsum ".repeat(10_000);
         assert!(check_size(&cards_request(&big, "t", 5)).is_err());
@@ -249,5 +886,53 @@ mod tests {
             fingerprint("explain", "m", &a),
             fingerprint("explain", "m", &a.clone())
         );
+    }
+
+    #[test]
+    fn exam_request_lists_topics_and_pictures() {
+        let topics = vec!["Biology/Cells".to_string(), "Biology/Genetics".to_string()];
+        let pic = Image { media_type: "image/jpeg".into(), data: "abc".into() };
+        let req = exam_request(
+            "Biology",
+            &topics,
+            ExamPart { text: "1. What is a cell?\n[page 2 is a picture]".into(), images: vec![pic.clone()] },
+            Some(ExamPart { text: "1. The unit of life".into(), images: vec![pic.clone(), pic] }),
+        );
+        assert!(req.user.contains("- Biology/Genetics"));
+        assert!(req.user.contains("<answer_key>\n1. The unit of life"));
+        assert!(req.user.contains("1 from the exam paper, then 2 from the answer key"));
+        assert_eq!(req.images.len(), 3);
+        assert!(check_size(&req).is_ok());
+        let schema = req.json_schema.unwrap();
+        assert_eq!(schema["properties"]["questions"]["items"]["required"][0], "number");
+
+        let no_key = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None);
+        assert!(no_key.user.contains("No answer key was uploaded"));
+        assert!(no_key.user.contains("- Biology"));
+    }
+
+    #[test]
+    fn exam_questions_are_kept_and_downgraded_when_needed() {
+        let topics = vec!["Biology/Cells".to_string()];
+        let text = r#"{"questions":[
+          {"number":"1.","topic":"Biology/Cells","kind":"multiple-choice","prompt":"Powerhouse?","choices":[{"text":"Nucleus","correct":false},{"text":"Mitochondria","correct":true}],"answer":"","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"2a","topic":"Nowhere","kind":"template","prompt":"How many chromosomes?","choices":[],"answer":"46","explanation":"","variables":["x: 1 to 3"],"conditions":[],"decimals":0,"unit":""},
+          {"number":"2b","topic":"","kind":"multiple-choice","prompt":"Pick one","choices":[{"text":"Red","correct":false},{"text":"Blue","correct":false}],"answer":"Blue","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"3","topic":"","kind":"template","prompt":"Explain osmosis","choices":[],"answer":"water moves","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"4","topic":"","kind":"short-answer","prompt":"  ","choices":[],"answer":"","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}
+        ]}"#;
+        let qs = parse_exam_questions(text, &topics).unwrap();
+        assert_eq!(qs.len(), 4);
+        assert_eq!((qs[0].number.as_str(), qs[0].topic.as_str()), ("1", "Biology/Cells"));
+        assert_eq!(qs[1].topic, "", "unknown topics are dropped");
+        assert_eq!(qs[1].question.kind, QuestionKind::Template);
+        assert!(qs[1].question.variables.is_empty(), "the paper's numbers are kept");
+        // No right choice ticked: becomes a written question with the choices listed.
+        assert_eq!(qs[2].question.kind, QuestionKind::ShortAnswer);
+        assert!(qs[2].question.prompt.contains("A. Red\nB. Blue"));
+        assert_eq!(qs[2].question.answer, "Blue");
+        // Not a number: written answer.
+        assert_eq!(qs[3].question.kind, QuestionKind::ShortAnswer);
+        assert_eq!(qs[3].question.answer, "water moves");
     }
 }

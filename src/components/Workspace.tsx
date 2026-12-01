@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ai, api, dialogs, inTauri } from "../lib/api";
 import { baseName, extOf, isInside, movePath, parentOf, stripExt } from "../lib/paths";
 import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
-import { ExplainModal, GenerateCardsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
+import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
+import { QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
+import { ExamView, WeakAreasView } from "./Exam";
+import { ExamSetView, ExamsHome, ReadExamModal, UploadExamModal } from "./ExamSets";
 import { useDialogs } from "./Dialogs";
 import Sidebar from "./Sidebar";
 import NoteView from "./NoteView";
@@ -14,7 +17,23 @@ import SettingsView from "./SettingsView";
 import SearchModal from "./SearchModal";
 import CardEditor, { type CardDraft } from "./CardEditor";
 
-export type TabKind = "note" | "topic" | "pdf" | "image" | "file" | "study" | "practice" | "settings";
+export type TabKind =
+  | "note"
+  | "topic"
+  | "pdf"
+  | "image"
+  | "file"
+  | "study"
+  | "practice"
+  | "quiz"
+  | "exam"
+  | "exams"
+  | "examset"
+  | "weak"
+  | "settings";
+
+/** Tabs that stay open when you click something else, instead of being replaced. */
+const STICKY: TabKind[] = ["study", "practice", "quiz", "exam", "settings"];
 
 export interface Tab {
   id: number;
@@ -22,12 +41,21 @@ export interface Tab {
   path: string;
   /** For PDFs opened from a `#page=N` link. */
   page?: number;
+  /** Topics an exam starts with. */
+  topics?: string[];
+  /** An uploaded exam to take. */
+  set?: string;
+  /** Questions to take again. */
+  questions?: string[];
 }
 
 export interface OpenOptions {
   newTab?: boolean;
   kind?: TabKind;
   page?: number;
+  topics?: string[];
+  set?: string;
+  questions?: string[];
 }
 
 /** Things any view can ask the workspace to do. */
@@ -38,6 +66,24 @@ export interface WorkspaceActions {
   /** Go through every card in a topic, whatever its schedule. */
   practice(topic: string): void;
   editCard(draft: CardDraft): void;
+  editQuestion(draft: QuestionDraft): void;
+  /** Questions from a topic, one at a time, checked as you go. */
+  quiz(topic: string): void;
+  /** A new exam from your questions, optionally with these topics ticked. */
+  exam(topics?: string[]): void;
+  /** The exams page: your uploaded exams and past generated ones. */
+  exams(): void;
+  /** Take an uploaded exam. */
+  takeExam(set: string): void;
+  /** Take the same questions as an earlier exam. */
+  retakeExam(questions: string[]): void;
+  uploadExam(topic?: string): void;
+  /** Have the AI read an uploaded exam's paper and key into questions. */
+  readExam(set: string): void;
+  weakAreas(): void;
+  generateQuestions(req: GenerateRequest): void;
+  /** Call after an AI request so the spending bar updates. */
+  aiSpent(): void;
   /** Whether AI features work right now, and why not. */
   ai: { ready: boolean; problem: string | null };
   generateCards(req: GenerateRequest): void;
@@ -46,6 +92,9 @@ export interface WorkspaceActions {
   newNote(topic: string): Promise<void>;
   newTopic(parent: string): Promise<void>;
   rename(path: string): Promise<void>;
+  /** Moves a topic or file into `newParent` ("" = top level), before the
+   *  sibling topic named `before` (or last). Resolves to the new path. */
+  move(path: string, newParent: string, before: string | null): Promise<string | null>;
   trash(path: string): Promise<void>;
   refresh(): void;
   /** Bumped whenever files change, so open views can reload. */
@@ -70,6 +119,16 @@ function tabTitle(tab: Tab): string {
       return `Study: ${baseName(tab.path) || "All"}`;
     case "practice":
       return `Practice: ${baseName(tab.path) || "All"}`;
+    case "quiz":
+      return `Quiz: ${baseName(tab.path)}`;
+    case "exam":
+      return tab.set ? `Exam: ${baseName(tab.set)}` : "Exam";
+    case "exams":
+      return "Exams";
+    case "examset":
+      return `📝 ${baseName(tab.path)}`;
+    case "weak":
+      return "Weak areas";
     case "settings":
       return "Settings";
     case "note":
@@ -97,10 +156,14 @@ export default function Workspace({
   const [version, setVersion] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
+  const [questionDraft, setQuestionDraft] = useState<QuestionDraft | null>(null);
+  const [questionsReq, setQuestionsReq] = useState<GenerateRequest | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [generateReq, setGenerateReq] = useState<GenerateRequest | null>(null);
   const [explainReq, setExplainReq] = useState<ExplainRequest | null>(null);
+  const [uploadReq, setUploadReq] = useState<{ topic: string } | null>(null);
+  const [readReq, setReadReq] = useState<string | null>(null);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -136,7 +199,8 @@ export default function Workspace({
     const kind = opts.kind ?? kindForPath(path, treeRef.current);
     const page = opts.page;
     const ts = tabsRef.current;
-    const existing = ts.find((t) => t.path === path && t.kind === kind);
+    // A new exam always gets its own tab, so one in progress isn't lost.
+    const existing = kind === "exam" ? undefined : ts.find((t) => t.path === path && t.kind === kind);
     if (existing) {
       if (page && existing.page !== page) setTabs(ts.map((t) => (t.id === existing.id ? { ...t, page } : t)));
       setActive(existing.id);
@@ -145,12 +209,12 @@ export default function Workspace({
     const current = ts.find((t) => t.id === activeRef.current);
     // Like Obsidian, a click replaces the current tab, except a study
     // session or settings, which stay open.
-    if (!opts.newTab && current && current.kind !== "study" && current.kind !== "practice" && current.kind !== "settings") {
-      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page } : t)));
+    if (!opts.newTab && current && !STICKY.includes(current.kind)) {
+      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions } : t)));
       return;
     }
     const id = nextId.current++;
-    setTabs([...ts, { id, kind, path, page }]);
+    setTabs([...ts, { id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions }]);
     setActive(id);
   }, []);
 
@@ -197,6 +261,43 @@ export default function Workspace({
       open(topic, { kind: "practice", newTab: true });
     },
     editCard: setCardDraft,
+    editQuestion: setQuestionDraft,
+    quiz(topic) {
+      refreshAi();
+      open(topic, { kind: "quiz", newTab: true });
+    },
+    exam(topics) {
+      refreshAi();
+      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, topics: topics ?? [] });
+    },
+    exams() {
+      refreshAi();
+      open("exams", { kind: "exams" });
+    },
+    takeExam(set) {
+      refreshAi();
+      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, set });
+    },
+    retakeExam(questions) {
+      refreshAi();
+      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, questions });
+    },
+    uploadExam(topic) {
+      refreshAi();
+      setUploadReq({ topic: topic ?? "" });
+    },
+    readExam(set) {
+      refreshAi();
+      setReadReq(set);
+    },
+    weakAreas() {
+      open("", { kind: "weak", newTab: true });
+    },
+    generateQuestions(req) {
+      refreshAi();
+      setQuestionsReq(req);
+    },
+    aiSpent: refreshAi,
     ai: { ready: !!aiStatus?.ready, problem: aiStatus?.problem ?? null },
     generateCards(req) {
       refreshAi();
@@ -257,6 +358,18 @@ export default function Workspace({
         refresh();
       } catch (e) {
         fail(e);
+      }
+    },
+    async move(path, newParent, before) {
+      try {
+        const to = await api.move(path, newParent, before);
+        const moved = (p: string) => movePath(p, path, to) ?? p;
+        if (to !== path) setTabs((ts) => ts.map((t) => ({ ...t, path: moved(t.path), topics: t.topics?.map(moved) })));
+        refresh();
+        return to;
+      } catch (e) {
+        fail(e);
+        return null;
       }
     },
     async trash(path) {
@@ -340,7 +453,9 @@ export default function Workspace({
 
   const openAiSettings = () => {
     setGenerateReq(null);
+    setQuestionsReq(null);
     setExplainReq(null);
+    setReadReq(null);
     open("", { kind: "settings", newTab: true });
     requestAnimationFrame(() => document.getElementById("settings-ai")?.scrollIntoView());
   };
@@ -414,6 +529,21 @@ export default function Workspace({
               actions={actions}
             />
           )}
+          {body?.kind === "quiz" && <QuizView key={`${body.id}:${body.path}`} topic={body.path} actions={actions} />}
+          {body?.kind === "exam" && (
+            <ExamView
+              key={body.id}
+              tree={tree}
+              initialTopics={body.topics ?? []}
+              defaultCount={settings.examQuestions ?? 20}
+              set={body.set}
+              questions={body.questions}
+              actions={actions}
+            />
+          )}
+          {body?.kind === "exams" && <ExamsHome key={body.id} tree={tree} actions={actions} />}
+          {body?.kind === "examset" && <ExamSetView key={`${body.id}:${body.path}`} path={body.path} tree={tree} actions={actions} />}
+          {body?.kind === "weak" && <WeakAreasView key={body.id} actions={actions} />}
           {body?.kind === "settings" && (
             <SettingsView settings={settings} onChange={onSettings} vault={vault} onAiChange={refreshAi} />
           )}
@@ -430,6 +560,16 @@ export default function Workspace({
           onSpent={refreshAi}
         />
       )}
+      {questionsReq && (
+        <GenerateQuestionsModal
+          req={questionsReq}
+          status={aiStatus}
+          actions={actions}
+          onClose={() => setQuestionsReq(null)}
+          onSetup={openAiSettings}
+          onSpent={refreshAi}
+        />
+      )}
       {explainReq && (
         <ExplainModal
           req={explainReq}
@@ -440,6 +580,19 @@ export default function Workspace({
           onSpent={refreshAi}
         />
       )}
+      {uploadReq && <UploadExamModal tree={tree} initialTopic={uploadReq.topic} actions={actions} onClose={() => setUploadReq(null)} />}
+      {readReq && (
+        <ReadExamModal
+          path={readReq}
+          tree={tree}
+          status={aiStatus}
+          actions={actions}
+          onClose={() => setReadReq(null)}
+          onSetup={openAiSettings}
+          onSpent={refreshAi}
+        />
+      )}
+      {questionDraft && <QuestionEditor draft={questionDraft} onClose={() => setQuestionDraft(null)} onSaved={() => refresh()} />}
       {cardDraft && (
         <CardEditor
           draft={cardDraft}

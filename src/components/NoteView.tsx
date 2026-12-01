@@ -139,6 +139,18 @@ export default function NoteView({
               ✦ Cards
             </button>
           )}
+          {topic && (
+            <button
+              className={`ai-button${actions.ai.ready ? "" : " ai-off"}`}
+              title={actions.ai.ready ? "Write practice questions from this note" : actions.ai.problem ?? ""}
+              onClick={() => {
+                void flush();
+                actions.generateQuestions({ topic, material: body, source, label: stripExt(baseName(path)) });
+              }}
+            >
+              ✦ Questions
+            </button>
+          )}
           <button
             className="toggle"
             title="Switch between reading and editing (Ctrl+E)"
@@ -207,6 +219,17 @@ export default function NoteView({
               }}
             >
               ✦ Cards
+            </button>
+          )}
+          {topic && (
+            <button
+              className={actions.ai.ready ? "" : "ai-off"}
+              onClick={() => {
+                actions.generateQuestions({ topic, material: selection.text, source, label: `a selection in ${stripExt(baseName(path))}` });
+                done();
+              }}
+            >
+              ✦ Questions
             </button>
           )}
         </div>

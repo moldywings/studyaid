@@ -60,6 +60,8 @@ export interface Settings {
   fontSize: number;
   lineHeight: number;
   newCardsPerSession: number;
+  /** Default number of questions in a new exam. */
+  examQuestions: number;
   checkForUpdates: boolean;
 }
 
@@ -90,6 +92,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: 16,
   lineHeight: 1.6,
   newCardsPerSession: 20,
+  examQuestions: 20,
   checkForUpdates: true,
 };
 
@@ -152,3 +155,148 @@ export interface GeneratedCard {
 }
 
 export type ExplainStyle = "simpler" | "example" | "analogy";
+
+export type QuestionKind = "multiple-choice" | "true-false" | "short-answer" | "fill-blank" | "template";
+
+export const QUESTION_KINDS: { id: QuestionKind; label: string }[] = [
+  { id: "multiple-choice", label: "Multiple choice" },
+  { id: "true-false", label: "True or false" },
+  { id: "short-answer", label: "Short answer" },
+  { id: "fill-blank", label: "Fill in the blank" },
+  { id: "template", label: "Math problem (new numbers each time)" },
+];
+
+export interface Choice {
+  text: string;
+  correct: boolean;
+}
+
+/** The editable fields of a question, as the editor and the AI write them. */
+export interface QuestionFields {
+  kind: QuestionKind;
+  prompt: string;
+  choices: Choice[];
+  answer: string;
+  explanation: string;
+  variables: string[];
+  conditions: string[];
+  decimals: number | null;
+  unit: string | null;
+}
+
+export interface Question extends QuestionFields {
+  id: string;
+  path: string;
+  topic: string;
+  decimals: number;
+  source: string | null;
+  created: string | null;
+  /** For a question in an uploaded exam: the exam's folder. `topic` is then
+   *  the topic it tests. */
+  exam: string | null;
+  /** Its number on the exam paper. */
+  number: string | null;
+}
+
+export interface QuestionInput extends QuestionFields {
+  path: string | null;
+  /** Where it's kept: a topic, or an uploaded exam's folder. */
+  topic: string;
+  source: string | null;
+  /** For an exam question: the topic it tests. */
+  covers?: string | null;
+  number?: string | null;
+}
+
+export type ExamGroup = "mine" | "past";
+
+/** One time an exam was taken. */
+export interface ExamRun {
+  id: string;
+  /** The uploaded exam it was a run of; null for a generated exam. */
+  exam: string | null;
+  date: string;
+  score: number;
+  total: number;
+  questions: string[];
+  topics: string[];
+}
+
+/** An exam you uploaded, with its paper, answer key and questions. */
+export interface ExamSet {
+  path: string;
+  name: string;
+  topic: string;
+  group: ExamGroup;
+  created: string | null;
+  note: string | null;
+  files: string[];
+  /** Which of `files` are the exam paper, and which its answer key. */
+  paper: string[];
+  key: string[];
+  questions: number;
+  runs: ExamRun[];
+}
+
+/** A question the AI read from an uploaded exam. */
+export interface ExamQuestion extends QuestionFields {
+  number: string;
+  /** The topic it tests, or "". */
+  topic: string;
+}
+
+/** Text from an exam paper or answer key; scanned pages go as pictures. */
+export interface ExamPart {
+  text: string;
+  images: { mediaType: string; data: string }[];
+}
+
+/** A version of a question as shown: values filled in, choices shuffled. */
+export interface Instance {
+  seed: number;
+  prompt: string;
+  choices: string[];
+  multiple: boolean;
+  blanks: number;
+  explanation: string;
+  unit: string | null;
+}
+
+export interface Response {
+  choices: number[];
+  text: string;
+  blanks: string[];
+}
+
+export interface Grade {
+  /** null when it couldn't be marked offline (short answers). */
+  correct: boolean | null;
+  score: number;
+  expected: string;
+  feedback: string;
+}
+
+export interface WeakTopic {
+  topic: string;
+  answers: number;
+  misses: number;
+  accuracy: number;
+  last: string;
+}
+
+export interface WeakItem {
+  path: string;
+  kind: "card" | "question";
+  topic: string;
+  label: string;
+  answers: number;
+  misses: number;
+  lastCorrect: boolean;
+  last: string;
+}
+
+export interface WeakAreas {
+  since: string;
+  topics: WeakTopic[];
+  items: WeakItem[];
+}

@@ -10,16 +10,29 @@ import type {
   DeckSummary,
   ExplainStyle,
   GeneratedCard,
+  Grade,
   Hit,
+  Instance,
   KeyStorage,
   KnownVault,
   ModelInfo,
   ProviderKind,
+  ExamGroup,
+  ExamPart,
+  ExamQuestion,
+  ExamRun,
+  ExamSet,
+  Question,
+  QuestionFields,
+  QuestionInput,
+  QuestionKind,
   Rating,
+  Response,
   Settings,
   Startup,
   TreeNode,
   VaultInfo,
+  WeakAreas,
 } from "./types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -64,6 +77,10 @@ export const api = {
   createTopic: (parent: string, name: string) => call<string>("create_topic", { parent, name }),
   createNote: (topic: string, name: string) => call<string>("create_note", { topic, name }),
   rename: (path: string, newName: string) => call<string>("rename_entry", { path, newName }),
+  /** Moves a topic or file into `newParent` ("" = top level), just before the
+   *  topic named `before` (or last). Returns the new path. */
+  move: (path: string, newParent: string, before: string | null) =>
+    call<string>("move_entry", { path, newParent, before }),
   trash: (path: string) => call<string>("trash_entry", { path }),
   importFiles: (topic: string, files: string[]) => call<string[]>("import_files", { topic, files }),
   resolveLink: (target: string, from: string) => call<string | null>("resolve_link", { target, from }),
@@ -77,7 +94,32 @@ export const api = {
   reviewPreview: (path: string) => call<Record<Rating, number>>("review_preview", { path }),
   studyQueue: (topic: string, newLimit: number) => call<Card[]>("study_queue", { topic, newLimit }),
   deckSummary: (topic: string) => call<DeckSummary>("deck_summary", { topic }),
+
+  listQuestions: (topic: string, recursive: boolean) => call<Question[]>("list_questions", { topic, recursive }),
+  saveQuestion: (input: QuestionInput) => call<Question>("save_question", { input }),
+  readQuestion: (path: string) => call<Question>("read_question", { path }),
+  questionInstance: (path: string, seed: number) => call<Instance>("question_instance", { path, seed }),
+  previewQuestion: (question: QuestionFields, seed: number) =>
+    call<{ instance: Instance; expected: string }>("preview_question", { question, seed }),
+  gradeAnswer: (path: string, seed: number, response: Response) => call<Grade>("grade_answer", { path, seed, response }),
+  logAttempt: (attempt: { path: string; correct: boolean; score?: number; mode: "quiz" | "exam"; exam?: string }) =>
+    call<void>("log_attempt", { attempt }),
+  examQuestions: (topics: string[], count: number, seed: number) =>
+    call<Question[]>("exam_questions", { topics, count, seed }),
+  weakAreas: (days: number, topic: string | null) => call<WeakAreas>("weak_areas", { days, topic }),
+
+  listExams: () => call<ExamSet[]>("list_exams"),
+  readExam: (path: string) => call<ExamSet>("read_exam", { path }),
+  createExam: (topic: string, name: string, group: ExamGroup) => call<ExamSet>("create_exam", { topic, name, group }),
+  setExamGroup: (path: string, group: ExamGroup) => call<string>("set_exam_group", { path, group }),
+  setExamFiles: (path: string, paper: string[], key: string[]) => call<ExamSet>("set_exam_files", { path, paper, key }),
+  examRuns: () => call<ExamRun[]>("exam_runs"),
 };
+
+/** A seed for a fresh version of a question (whole numbers JavaScript can hold exactly). */
+export function newSeed() {
+  return Math.floor(Math.random() * 2 ** 32);
+}
 
 /** Bring-your-own AI. Every request is checked against the spending limits first. */
 export const ai = {
@@ -92,6 +134,18 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_cards", { material, topic, count }),
   generateCards: (material: string, topic: string, count: number) =>
     call<{ cards: GeneratedCard[]; costUsd: number }>("ai_generate_cards", { material, topic, count }),
+  estimateQuestions: (material: string, topic: string, count: number, kinds: QuestionKind[]) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_questions", { material, topic, count, kinds }),
+  generateQuestions: (material: string, topic: string, count: number, kinds: QuestionKind[]) =>
+    call<{ questions: QuestionFields[]; costUsd: number }>("ai_generate_questions", { material, topic, count, kinds }),
+  gradeWritten: (answers: { question: string; expected: string; given: string }[]) =>
+    call<{ grades: Grade[]; costUsd: number }>("ai_grade_written", { answers }),
+  gradePhoto: (question: string, expected: string, photos: { mediaType: string; data: string }[]) =>
+    call<Grade & { transcription: string; costUsd: number }>("ai_grade_photo", { question, expected, photos }),
+  estimateExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_exam", { owner, topics, paper, key }),
+  readExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null) =>
+    call<{ questions: ExamQuestion[]; costUsd: number }>("ai_read_exam", { owner, topics, paper, key }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };

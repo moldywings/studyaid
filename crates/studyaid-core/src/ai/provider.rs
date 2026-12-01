@@ -87,7 +87,7 @@ impl ProviderKind {
 }
 
 /// One question to a model: instructions, the material, and the limits.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ChatRequest {
     pub system: String,
     pub user: String,
@@ -96,6 +96,18 @@ pub struct ChatRequest {
     pub json_schema: Option<Value>,
     /// Ask for a quick answer where the model supports it.
     pub quick: bool,
+    /// Pictures sent along with the text (for photo grading). Only models
+    /// that can read images accept them.
+    pub images: Vec<Image>,
+}
+
+/// A picture, base64-encoded.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Image {
+    /// `image/jpeg`, `image/png`, `image/webp` or `image/gif`.
+    pub media_type: String,
+    pub data: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -166,6 +178,40 @@ fn anthropic_supports_effort(model: &str) -> bool {
     model.starts_with("claude-") && !model.contains("-4-") && !model.contains("-3-")
 }
 
+fn anthropic_content(req: &ChatRequest) -> Value {
+    if req.images.is_empty() {
+        return json!(req.user);
+    }
+    let mut parts: Vec<Value> = req
+        .images
+        .iter()
+        .map(|i| json!({"type": "image", "source": {"type": "base64", "media_type": i.media_type, "data": i.data}}))
+        .collect();
+    parts.push(json!({"type": "text", "text": req.user}));
+    Value::Array(parts)
+}
+
+fn openai_content(req: &ChatRequest) -> Value {
+    if req.images.is_empty() {
+        return json!(req.user);
+    }
+    let mut parts = vec![json!({"type": "text", "text": req.user})];
+    parts.extend(req.images.iter().map(|i| {
+        json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", i.media_type, i.data)}})
+    }));
+    Value::Array(parts)
+}
+
+fn gemini_parts(req: &ChatRequest) -> Value {
+    let mut parts: Vec<Value> = req
+        .images
+        .iter()
+        .map(|i| json!({"inlineData": {"mimeType": i.media_type, "data": i.data}}))
+        .collect();
+    parts.push(json!({"text": req.user}));
+    Value::Array(parts)
+}
+
 pub fn build_chat(
     kind: ProviderKind,
     base_url: &str,
@@ -180,7 +226,7 @@ pub fn build_chat(
                 "model": model,
                 "max_tokens": req.max_tokens,
                 "system": req.system,
-                "messages": [{"role": "user", "content": req.user}],
+                "messages": [{"role": "user", "content": anthropic_content(req)}],
             });
             let mut output_config = serde_json::Map::new();
             if req.quick && anthropic_supports_effort(model) {
@@ -212,7 +258,7 @@ pub fn build_chat(
                 "model": model,
                 "messages": [
                     {"role": "system", "content": req.system},
-                    {"role": "user", "content": req.user},
+                    {"role": "user", "content": openai_content(req)},
                 ],
             });
             body[limit_field] = json!(req.max_tokens);
@@ -239,7 +285,7 @@ pub fn build_chat(
             }
             let body = json!({
                 "systemInstruction": {"parts": [{"text": req.system}]},
-                "contents": [{"role": "user", "parts": [{"text": req.user}]}],
+                "contents": [{"role": "user", "parts": gemini_parts(req)}],
                 "generationConfig": config,
             });
             HttpRequest {
@@ -525,7 +571,48 @@ mod tests {
             max_tokens: 100,
             json_schema: schema.then(|| json!({"type": "object"})),
             quick: true,
+            images: vec![],
         }
+    }
+
+    #[test]
+    fn images_go_with_the_text_for_every_provider() {
+        let mut r = req(false);
+        r.images = vec![Image {
+            media_type: "image/jpeg".into(),
+            data: "QUJD".into(),
+        }];
+        let a = build_chat(ProviderKind::Anthropic, "", "k", "claude-sonnet-5-5", &r)
+            .body
+            .unwrap();
+        let content = &a["messages"][0]["content"];
+        assert_eq!(content[0]["source"]["data"], "QUJD");
+        assert_eq!(content[0]["source"]["media_type"], "image/jpeg");
+        assert_eq!(content[1]["text"], "hello");
+        for kind in [
+            ProviderKind::OpenAi,
+            ProviderKind::OpenRouter,
+            ProviderKind::Ollama,
+        ] {
+            let o = build_chat(kind, "", "k", "m", &r).body.unwrap();
+            let content = &o["messages"][1]["content"];
+            assert_eq!(content[0]["text"], "hello");
+            assert_eq!(
+                content[1]["image_url"]["url"],
+                "data:image/jpeg;base64,QUJD"
+            );
+        }
+        let g = build_chat(ProviderKind::Gemini, "", "k", "gemini-x", &r)
+            .body
+            .unwrap();
+        let parts = &g["contents"][0]["parts"];
+        assert_eq!(parts[0]["inlineData"]["data"], "QUJD");
+        assert_eq!(parts[1]["text"], "hello");
+        // Without images the content stays a plain string.
+        let plain = build_chat(ProviderKind::OpenAi, "", "k", "m", &req(false))
+            .body
+            .unwrap();
+        assert_eq!(plain["messages"][1]["content"], "hello");
     }
 
     #[test]

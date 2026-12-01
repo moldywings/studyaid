@@ -91,6 +91,19 @@ export default function SettingsView({
             onChange={(e) => set("newCardsPerSession", Math.max(0, Math.min(500, Number(e.target.value) || 0)))}
           />
         </div>
+        <div className="setting">
+          <div>
+            <div className="setting-name">Questions per exam</div>
+            <div className="setting-desc">How many questions a new exam starts with. You can change it each time.</div>
+          </div>
+          <input
+            type="number"
+            min={1}
+            max={200}
+            value={settings.examQuestions ?? 20}
+            onChange={(e) => set("examQuestions", Math.max(1, Math.min(200, Number(e.target.value) || 1)))}
+          />
+        </div>
       </section>
 
       <section id="settings-ai">

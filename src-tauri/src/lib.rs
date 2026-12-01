@@ -9,11 +9,15 @@ use std::sync::Mutex;
 
 use chrono::NaiveDate;
 use serde::Serialize;
+use studyaid_core::ai::tasks::GeneratedQuestion;
 use studyaid_core::cards::{Card, CardInput, DeckSummary, ReviewPreview};
+use studyaid_core::exams::{ExamGroup, ExamRun, ExamSet};
 use studyaid_core::known_vaults::{self, RecentVault};
+use studyaid_core::questions::{Attempt, Grade, Instance, Question, QuestionInput, Response};
 use studyaid_core::search::Hit;
 use studyaid_core::srs::Rating;
 use studyaid_core::vault::TreeNode;
+use studyaid_core::weak::WeakAreas;
 use studyaid_core::Vault;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -239,6 +243,18 @@ fn rename_entry(state: State<AppState>, path: String, new_name: String) -> CmdRe
     with_vault(&state, |v| v.rename(&path, &new_name))
 }
 
+/// Moves a topic or file into another topic (or a topic to the top level
+/// with `new_parent` ""), placing it before `before` in the sidebar.
+#[tauri::command]
+fn move_entry(
+    state: State<AppState>,
+    path: String,
+    new_parent: String,
+    before: Option<String>,
+) -> CmdResult<String> {
+    with_vault(&state, |v| v.move_entry(&path, &new_parent, before.as_deref()))
+}
+
 #[tauri::command]
 fn trash_entry(state: State<AppState>, path: String) -> CmdResult<String> {
     with_vault(&state, |v| v.trash(&path))
@@ -302,6 +318,97 @@ fn log_practice(state: State<AppState>, path: String, rating: Rating) -> CmdResu
 }
 
 #[tauri::command]
+fn list_questions(state: State<AppState>, topic: String, recursive: bool) -> CmdResult<Vec<Question>> {
+    with_vault(&state, |v| v.list_questions(&topic, recursive))
+}
+
+#[tauri::command]
+fn save_question(state: State<AppState>, input: QuestionInput) -> CmdResult<Question> {
+    with_vault(&state, |v| v.save_question(&input, today()))
+}
+
+#[tauri::command]
+fn read_question(state: State<AppState>, path: String) -> CmdResult<Question> {
+    with_vault(&state, |v| v.read_question(&path))
+}
+
+#[tauri::command]
+fn question_instance(state: State<AppState>, path: String, seed: u64) -> CmdResult<Instance> {
+    let q = with_vault(&state, |v| v.read_question(&path))?;
+    q.instance(seed)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Preview {
+    instance: Instance,
+    expected: String,
+}
+
+/// Shows how an unsaved question will look, or says what to fix.
+#[tauri::command]
+fn preview_question(question: GeneratedQuestion, seed: u64) -> CmdResult<Preview> {
+    let q = Question::preview(&question);
+    q.validate()?;
+    Ok(Preview {
+        instance: q.instance(seed)?,
+        expected: q.expected(seed)?,
+    })
+}
+
+#[tauri::command]
+fn grade_answer(state: State<AppState>, path: String, seed: u64, response: Response) -> CmdResult<Grade> {
+    let q = with_vault(&state, |v| v.read_question(&path))?;
+    q.grade(seed, &response)
+}
+
+#[tauri::command]
+fn log_attempt(state: State<AppState>, attempt: Attempt) -> CmdResult<()> {
+    with_vault(&state, |v| v.log_attempt(&attempt, today()))
+}
+
+#[tauri::command]
+fn exam_questions(state: State<AppState>, topics: Vec<String>, count: usize, seed: u64) -> CmdResult<Vec<Question>> {
+    with_vault(&state, |v| v.exam_questions(&topics, count, seed))
+}
+
+#[tauri::command]
+fn weak_areas(state: State<AppState>, days: u32, topic: Option<String>) -> CmdResult<WeakAreas> {
+    with_vault(&state, |v| Ok(v.weak_areas(today(), days, topic.as_deref())))
+}
+
+#[tauri::command]
+fn list_exams(state: State<AppState>) -> CmdResult<Vec<ExamSet>> {
+    with_vault(&state, |v| v.list_exams())
+}
+
+#[tauri::command]
+fn read_exam(state: State<AppState>, path: String) -> CmdResult<ExamSet> {
+    with_vault(&state, |v| v.read_exam(&path))
+}
+
+#[tauri::command]
+fn create_exam(state: State<AppState>, topic: String, name: String, group: ExamGroup) -> CmdResult<ExamSet> {
+    with_vault(&state, |v| v.create_exam(&topic, &name, group, today()))
+}
+
+#[tauri::command]
+fn set_exam_group(state: State<AppState>, path: String, group: ExamGroup) -> CmdResult<String> {
+    with_vault(&state, |v| v.set_exam_group(&path, group))
+}
+
+#[tauri::command]
+fn set_exam_files(state: State<AppState>, path: String, paper: Vec<String>, key: Vec<String>) -> CmdResult<ExamSet> {
+    with_vault(&state, |v| v.set_exam_files(&path, &paper, &key))
+}
+
+/// Every exam taken, newest first (generated ones and uploaded ones).
+#[tauri::command]
+fn exam_runs(state: State<AppState>) -> CmdResult<Vec<ExamRun>> {
+    with_vault(&state, |v| Ok(v.exam_runs()))
+}
+
+#[tauri::command]
 fn review_preview(state: State<AppState>, path: String) -> CmdResult<ReviewPreview> {
     with_vault(&state, |v| v.review_preview(&path, today()))
 }
@@ -345,7 +452,13 @@ pub fn run() {
             ai::ai_test,
             ai::ai_resume,
             ai::ai_estimate_cards,
+            ai::ai_estimate_questions,
             ai::ai_generate_cards,
+            ai::ai_generate_questions,
+            ai::ai_grade_written,
+            ai::ai_grade_photo,
+            ai::ai_estimate_exam,
+            ai::ai_read_exam,
             ai::ai_explain,
             open_vault,
             close_vault,
@@ -358,6 +471,7 @@ pub fn run() {
             create_topic,
             create_note,
             rename_entry,
+            move_entry,
             trash_entry,
             import_files,
             resolve_link,
@@ -365,6 +479,21 @@ pub fn run() {
             search,
             list_cards,
             save_card,
+            list_questions,
+            save_question,
+            read_question,
+            question_instance,
+            preview_question,
+            grade_answer,
+            log_attempt,
+            exam_questions,
+            weak_areas,
+            list_exams,
+            read_exam,
+            create_exam,
+            set_exam_group,
+            set_exam_files,
+            exam_runs,
             review_card,
             review_preview,
             log_practice,

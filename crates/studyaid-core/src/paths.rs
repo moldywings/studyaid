@@ -62,6 +62,15 @@ pub fn parent(rel: &str) -> &str {
     }
 }
 
+/// The last part of a vault-relative path.
+pub fn file_name(rel: &str) -> &str {
+    let t = rel.trim_end_matches('/');
+    match t.rfind('/') {
+        Some(i) => &t[i + 1..],
+        None => t,
+    }
+}
+
 /// Joins two vault-relative paths.
 pub fn join(a: &str, b: &str) -> String {
     let a = a.trim_matches('/');

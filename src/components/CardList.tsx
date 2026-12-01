@@ -34,7 +34,7 @@ export default function CardList({ topic, actions }: { topic: string; actions: W
         <div className="empty-state small">
           <p className="muted">No flashcards here yet.</p>
           <p className="muted small">
-            Write one by hand, or select text in a PDF and choose "Make flashcard". AI-generated cards come in a later version.
+            Write one by hand, select text in a PDF and choose "Make flashcard", or use "✦ Cards" on a note or PDF to have your AI write some for you to review.
           </p>
         </div>
       ) : (

@@ -309,6 +309,14 @@ fn replace_file(state: State<AppState>, request: tauri::ipc::Request<'_>) -> Cmd
 }
 
 #[tauri::command]
+fn write_file(state: State<AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<Option<String>> {
+    let path = header(&request, "path")?;
+    let keep_copy = header(&request, "keep-copy").is_ok_and(|v| v == "1");
+    let data = body(&request)?;
+    with_vault(&state, |v| v.write_file(&path, data, keep_copy))
+}
+
+#[tauri::command]
 fn unread_pdfs(state: State<AppState>) -> CmdResult<Vec<String>> {
     with_vault(&state, |v| Ok(v.unread_pdfs()))
 }
@@ -575,6 +583,7 @@ pub fn run() {
             office::office_to_pdf,
             add_file,
             replace_file,
+            write_file,
             unread_pdfs,
             save_pdf_text,
             set_order,

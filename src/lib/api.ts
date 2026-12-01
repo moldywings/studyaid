@@ -110,6 +110,9 @@ export const api = {
   officeAvailable: () => call<boolean>("office_available"),
   /** Makes a PDF copy of a PowerPoint or Word file with LibreOffice; null without it. */
   officeToPdf: (path: string) => call<string | null>("office_to_pdf", { path }),
+  /** Saves a new version of a file in place (such as a PDF with new highlights), keeping its saved PDF text. With keepCopy, the old version is copied to the trash first; resolves to where. */
+  writeFile: (path: string, bytes: Uint8Array, keepCopy = false) =>
+    callRaw<string | null>("write_file", bytes, keepCopy ? { path, "keep-copy": "1" } : { path }),
   /** PDFs whose text search doesn't have yet. */
   unreadPdfs: () => call<string[]>("unread_pdfs"),
   savePdfText: (path: string, pages: string[]) => call<void>("save_pdf_text", { path, pages }),

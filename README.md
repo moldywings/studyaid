@@ -16,7 +16,9 @@ the same folder in Obsidian, and everything stays readable even without the app.
   `%%comments%%`, `#nested/tags`, callouts, `$math$` and `$$display math$$` (KaTeX), footnotes, task lists and
   tables. Clicking a link to a note that doesn't exist offers to create it. Notes autosave.
 - **PDFs:** import PDFs and images into a topic (button, or drag files onto a topic in the sidebar), read them in the
-  built-in reader, select text and turn it into a flashcard that links back to its page.
+  built-in reader, select text and turn it into a flashcard that links back to its page. Highlight in four colours
+  and add notes; they're saved in the PDF itself, so other PDF apps show them too, and a Highlights panel lists them
+  and can copy them all into a note.
 - **Flashcards:** write cards by hand (Markdown and math on both sides), one readable file per card. Study them with
   spaced repetition (Again / Hard / Good / Easy, keys 1 to 4). Cards you miss come back in the same session.
   "Practice all" goes through a topic's cards any time without touching their schedule.

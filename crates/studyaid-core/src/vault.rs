@@ -300,6 +300,13 @@ impl Vault {
         if !from.exists() {
             return Err(Error::NotFound(rel.to_string()));
         }
+        let dest = self.trash_slot(rel)?;
+        fs::rename(&from, &dest).at(&from)?;
+        Ok(self.rel(&dest).unwrap_or_default())
+    }
+
+    /// A free place in the trash for `rel`, under a folder named for now.
+    fn trash_slot(&self, rel: &str) -> Result<std::path::PathBuf> {
         let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S").to_string();
         let mut dest = self.app_dir().join("trash").join(&stamp).join(rel);
         let mut n = 2;
@@ -314,8 +321,7 @@ impl Vault {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).at(parent)?;
         }
-        fs::rename(&from, &dest).at(&from)?;
-        Ok(self.rel(&dest).unwrap_or_default())
+        Ok(dest)
     }
 
     /// Puts something back from the trash at `to` (its old place, or
@@ -409,6 +415,33 @@ impl Vault {
         };
         fs::rename(&fresh, &p).at(&p)?;
         Ok(old)
+    }
+
+    /// Saves a new version of a file the app changed (such as a PDF with new
+    /// highlights), in place. With `keep_copy`, a copy of the old version goes
+    /// to the trash first, and its place there is returned. A PDF keeps its
+    /// saved text, since highlights and notes don't change it.
+    pub fn write_file(&self, rel: &str, data: &[u8], keep_copy: bool) -> Result<Option<String>> {
+        let p = self.abs(rel)?;
+        if !p.is_file() {
+            return Err(Error::NotFound(rel.to_string()));
+        }
+        if extension(rel) == "md" || rel.starts_with(&format!("{APP_DIR}/")) {
+            return Err(Error::InvalidPath(rel.to_string()));
+        }
+        let copy = if keep_copy {
+            let dest = self.trash_slot(rel)?;
+            fs::copy(&p, &dest).at(&p)?;
+            Some(self.rel(&dest).unwrap_or_default())
+        } else {
+            None
+        };
+        let text = if extension(rel) == "pdf" { self.pdf_text(rel) } else { None };
+        write_atomic(&p, data)?;
+        if let Some(pages) = text {
+            let _ = self.save_pdf_text(rel, pages);
+        }
+        Ok(copy)
     }
 
     // ---- Links ----------------------------------------------------------
@@ -716,6 +749,15 @@ mod tests {
         assert_eq!(v.read_bytes("Physics/scan.pdf").unwrap(), b"three");
         assert_eq!(v.read_bytes(&old).unwrap(), b"one");
         assert!(v.replace_file("Physics/Physics.md", b"").is_err());
+        v.save_pdf_text("Physics/scan.pdf", vec!["page one".into()]).unwrap();
+        let copy = v.write_file("Physics/scan.pdf", b"four!", true).unwrap().unwrap();
+        assert!(copy.starts_with(".studyaid/trash/"));
+        assert_eq!(v.read_bytes(&copy).unwrap(), b"three");
+        assert_eq!(v.read_bytes("Physics/scan.pdf").unwrap(), b"four!");
+        assert_eq!(v.pdf_text("Physics/scan.pdf").unwrap(), vec!["page one".to_string()]);
+        assert_eq!(v.write_file("Physics/scan.pdf", b"five!!", false).unwrap(), None);
+        assert!(v.write_file("Physics/Physics.md", b"", false).is_err());
+        assert!(v.write_file("Physics/new.pdf", b"", false).is_err());
         assert!(v.replace_file("Physics/none.pdf", b"").is_err());
     }
 

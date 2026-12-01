@@ -241,6 +241,24 @@ When LibreOffice is installed, the desktop shell also makes an exact PDF copy be
 3 minutes), and the note links to it. Word files can also be uploaded as exams and answer keys: their text and
 pictures are read like a PDF's.
 
+### PDF highlights and notes
+
+Highlights are saved inside the PDF as standard highlight annotations (`src/lib/annotations.ts`, pdf-lib), with
+the note as the annotation's contents and an appearance stream, so Preview, Acrobat, Edge and Obsidian show them
+too, and highlights made in those apps show (and can be changed) in StudyAid. Before the first change in a reading
+session, a copy of the PDF as it was goes to the trash; the saved PDF text (for search) is carried over, since
+highlights don't change it.
+
+The reader draws highlights itself as boxes over the page and tells PDF.js to leave highlight annotations off the
+canvas (`noView` in the annotation storage), so a new or changed highlight shows at once without re-rendering the
+page. A selection becomes one box per line, converted to PDF points through the page's viewport. The words under
+an existing highlight are worked out from the page's text positions. The Highlights panel lists them by page, and
+"Copy to a note" writes `<PDF name> highlights.md` with each excerpt quoted under a `[[file.pdf#page=N|Page N]]`
+heading. Encrypted PDFs can't be changed and say so.
+
+Text selection in the reader uses PDF.js's end-of-content technique (`src/lib/textSelection.ts`), so in the
+desktop app's web view a drag or double-click selects only the words passed over, not the whole page.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
@@ -265,7 +283,7 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
    past exams, kept apart from generated ones), the weak-areas view, and dragging topics to reorder or move them.
 4. **Assistant, import and annotation** (in progress): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import (done), PDF highlights and
-   notes, AI annotation, web pages and YouTube transcripts.
+   notes (done), AI annotation, web pages and YouTube transcripts.
 5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains,
    a view of a topic with its prerequisites (major topics only), and "Review prerequisites", one exam combining the
    prerequisites' questions and exams (direct prerequisites or the whole chain).

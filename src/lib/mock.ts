@@ -470,6 +470,17 @@ const commands: Record<string, (a: any) => unknown> = {
     pdfText.delete(path);
     return t;
   },
+  write_file: ({ path, bytes, "keep-copy": keep }: { path: string; bytes: Uint8Array; "keep-copy"?: string }) => {
+    const old = files.get(path);
+    if (old === undefined || path.endsWith(".md")) fail(`${path} can't be written`);
+    let t: string | null = null;
+    if (keep === "1") {
+      t = `.studyaid/trash/${trashCount++}/${path}`;
+      trashed.set(t, { path, dirs: [], files: new Map([[path, old!]]) });
+    }
+    files.set(path, bytes);
+    return t;
+  },
   office_available: () => false,
   office_to_pdf: () => null,
   unread_pdfs: () => [...files.keys()].filter((f) => f.endsWith(".pdf") && !pdfText.has(f)),

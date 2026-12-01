@@ -1,5 +1,6 @@
 // The built-in PDF reader. Pages render as you scroll, text can be selected,
-// and a selection can be turned into a flashcard that links back to its page.
+// and a selection can be turned into a flashcard that links back to its page,
+// explained, or turned into AI-written cards.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as pdfjs from "pdfjs-dist";
@@ -100,7 +101,7 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
     setSelection({
       text,
       page: Number(pageEl.dataset.page),
-      x: Math.min(r.left - box.left + r.width / 2, box.width - 90),
+      x: Math.max(150, Math.min(r.left - box.left + r.width / 2, box.width - 150)),
       y: r.top - box.top + scroller.current!.scrollTop - 44,
     });
   };
@@ -115,6 +116,65 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
     actions.editCard({ topic, back: selection.text, source: `[[${baseName(path)}#page=${selection.page}]]` });
     window.getSelection()?.removeAllRanges();
     setSelection(null);
+  };
+
+  const topicOrWarn = () => {
+    const topic = parentOf(path);
+    if (!topic) d.toast("Move this PDF into a subject or topic to make cards from it.", true);
+    return topic;
+  };
+
+  const clearSelection = () => {
+    window.getSelection()?.removeAllRanges();
+    setSelection(null);
+  };
+
+  const explainSelection = () => {
+    if (!selection) return;
+    actions.explain({
+      passage: selection.text,
+      topic: parentOf(path) || undefined,
+      source: `[[${baseName(path)}#page=${selection.page}]]`,
+    });
+    clearSelection();
+  };
+
+  const cardsFromSelection = () => {
+    const topic = topicOrWarn();
+    if (!selection || !topic) return;
+    actions.generateCards({
+      topic,
+      material: selection.text,
+      source: `[[${baseName(path)}#page=${selection.page}]]`,
+      label: `${baseName(path)}, page ${selection.page}`,
+    });
+    clearSelection();
+  };
+
+  const cardsFromPage = async () => {
+    const topic = topicOrWarn();
+    if (!doc || !topic) return;
+    try {
+      const p = await doc.getPage(page);
+      const content = await p.getTextContent();
+      const text = content.items
+        .map((it) => ("str" in it ? it.str + (it.hasEOL ? "\n" : " ") : ""))
+        .join("")
+        .replace(/[ \t]+/g, " ")
+        .trim();
+      if (!text) {
+        d.toast("This page has no selectable text. Scanned pages need text recognition, which comes later.", true);
+        return;
+      }
+      actions.generateCards({
+        topic,
+        material: text,
+        source: `[[${baseName(path)}#page=${page}]]`,
+        label: `${baseName(path)}, page ${page}`,
+      });
+    } catch (e) {
+      d.toast(e instanceof Error ? e.message : String(e), true);
+    }
   };
 
   const step = (dir: 1 | -1) => {
@@ -139,6 +199,14 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
           {baseName(path)}
         </span>
         <span className="muted small">{doc ? `Page ${page} of ${doc.numPages}` : "Loading…"}</span>
+        <button
+          className={`small ai-button${actions.ai.ready ? "" : " ai-off"}`}
+          title={actions.ai.ready ? "Write flashcards from the page you're on" : actions.ai.problem ?? ""}
+          disabled={!doc}
+          onClick={cardsFromPage}
+        >
+          ✦ Cards from this page
+        </button>
         <div className="pdf-zoom">
           <button className="icon-button" title="Zoom out" onClick={() => step(-1)}>
             −
@@ -157,14 +225,17 @@ export default function PdfView({ path, actions, initialPage }: { path: string; 
             <PdfPage key={`${i}-${scale}`} doc={doc} number={i + 1} scale={scale} root={scroller} />
           ))}
         {selection && (
-          <button
-            className="selection-action primary"
-            style={{ left: selection.x, top: selection.y }}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={makeCard}
-          >
-            Make flashcard
-          </button>
+          <div className="selection-action" style={{ left: selection.x, top: selection.y }} onMouseDown={(e) => e.preventDefault()}>
+            <button className="primary" onClick={makeCard}>
+              Make flashcard
+            </button>
+            <button className={actions.ai.ready ? "" : "ai-off"} onClick={explainSelection} title={actions.ai.problem ?? "Explain with AI"}>
+              ✦ Explain
+            </button>
+            <button className={actions.ai.ready ? "" : "ai-off"} onClick={cardsFromSelection} title={actions.ai.problem ?? "Write cards with AI"}>
+              ✦ Cards
+            </button>
+          </div>
         )}
       </div>
     </div>

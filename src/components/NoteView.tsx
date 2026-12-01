@@ -25,6 +25,8 @@ export default function NoteView({
   const pending = useRef<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [selection, setSelection] = useState<{ text: string; x: number; y: number } | null>(null);
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
@@ -78,13 +80,34 @@ export default function NoteView({
 
   if (text === null) return <div className="note-view loading" />;
 
+  const topic = parentOf(path);
+  const source = `[[${stripExt(baseName(path))}]]`;
+
+  const onMouseUp = () => {
+    const sel = window.getSelection();
+    const picked = sel?.toString().trim() ?? "";
+    if (!sel || !picked || !sel.rangeCount || !root.current) return setSelection(null);
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    const box = root.current.getBoundingClientRect();
+    setSelection({
+      text: picked,
+      x: Math.max(110, Math.min(r.left - box.left + r.width / 2, box.width - 110)),
+      y: r.top - box.top + root.current.scrollTop - 44,
+    });
+  };
+
+  const done = () => {
+    window.getSelection()?.removeAllRanges();
+    setSelection(null);
+  };
+
   const { props, body: fullBody } = splitFrontmatter(text);
   // On a topic page the topic's name is already the page title.
   const title = `# ${stripExt(baseName(path))}`;
   const body = embedded && fullBody.trimStart().startsWith(`${title}\n`) ? fullBody.trimStart().slice(title.length) : fullBody;
 
   return (
-    <div className={`note-view${embedded ? " is-embedded" : ""}`} onKeyDown={onKey} tabIndex={-1}>
+    <div ref={root} className={`note-view${embedded ? " is-embedded" : ""}`} onKeyDown={onKey} tabIndex={-1}>
       <div className="view-header">
         {!embedded && (
           <div className="breadcrumb">
@@ -104,6 +127,18 @@ export default function NoteView({
         )}
         <div className="view-actions">
           <span className={`save-status is-${status}`}>{status === "saved" ? "" : status === "saving" ? "Saving…" : "Unsaved"}</span>
+          {topic && (
+            <button
+              className={`ai-button${actions.ai.ready ? "" : " ai-off"}`}
+              title={actions.ai.ready ? "Write flashcards from this note" : actions.ai.problem ?? ""}
+              onClick={() => {
+                void flush();
+                actions.generateCards({ topic, material: body, source, label: stripExt(baseName(path)) });
+              }}
+            >
+              ✦ Cards
+            </button>
+          )}
           <button
             className="toggle"
             title="Switch between reading and editing (Ctrl+E)"
@@ -132,7 +167,7 @@ export default function NoteView({
           onBlur={() => void flush()}
         />
       ) : (
-        <div className="note-reading" onDoubleClick={() => setEditing(true)}>
+        <div className="note-reading" onDoubleClick={() => setEditing(true)} onMouseUp={onMouseUp}>
           {props.length > 0 && (
             <dl className="properties">
               {props.map(([k, v]) => (
@@ -149,6 +184,30 @@ export default function NoteView({
             <p className="muted placeholder" onClick={() => setEditing(true)}>
               Empty note. Click Edit or press Ctrl+E to start writing.
             </p>
+          )}
+        </div>
+      )}
+      {selection && !editing && (
+        <div className="selection-action" style={{ left: selection.x, top: selection.y }} onMouseDown={(e) => e.preventDefault()}>
+          <button
+            className={actions.ai.ready ? "" : "ai-off"}
+            onClick={() => {
+              actions.explain({ passage: selection.text, context: body.slice(0, 4000), topic: topic || undefined, source });
+              done();
+            }}
+          >
+            ✦ Explain
+          </button>
+          {topic && (
+            <button
+              className={actions.ai.ready ? "" : "ai-off"}
+              onClick={() => {
+                actions.generateCards({ topic, material: selection.text, source, label: `a selection in ${stripExt(baseName(path))}` });
+                done();
+              }}
+            >
+              ✦ Cards
+            </button>
           )}
         </div>
       )}

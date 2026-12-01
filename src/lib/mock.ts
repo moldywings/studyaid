@@ -2,7 +2,7 @@
 // (`npm run dev` without Tauri). It mimics the Rust commands closely enough to
 // click through every screen. Nothing here is used by the desktop app.
 
-import type { Card, CardInput, DeckSummary, Hit, Rating, Schedule, Settings, TreeNode } from "./types";
+import type { AiSettings, Card, CardInput, DeckSummary, Hit, ModelInfo, ProviderKind, Rating, Schedule, Settings, TreeNode } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 
 const files = new Map<string, string | Uint8Array>();
@@ -423,8 +423,174 @@ const commands: Record<string, (a: any) => unknown> = {
   },
 };
 
+
+// ---- AI (browser preview) ----------------------------------------------------
+// A pretend provider so the AI screens can be tried without a key. Nothing
+// leaves the browser, and the "cards" are simple rewrites of the material.
+
+const PROVIDERS: { id: ProviderKind; label: string; needsKey: boolean; free: boolean; url: string; fast?: string; smart?: string }[] = [
+  { id: "anthropic", label: "Claude", needsKey: true, free: false, url: "https://api.anthropic.com/v1", fast: "claude-haiku-5-5", smart: "claude-opus-5-5" },
+  { id: "openai", label: "OpenAI", needsKey: true, free: false, url: "https://api.openai.com/v1" },
+  { id: "gemini", label: "Gemini", needsKey: true, free: false, url: "https://generativelanguage.googleapis.com/v1beta" },
+  { id: "openrouter", label: "OpenRouter", needsKey: true, free: false, url: "https://openrouter.ai/api/v1" },
+  { id: "ollama", label: "Ollama", needsKey: false, free: true, url: "http://localhost:11434/v1" },
+];
+
+const CLAUDE_PRICES: Record<string, { input: number; output: number }> = {
+  "claude-haiku-5-5": { input: 0.1, output: 0.5 },
+  "claude-sonnet-5-5": { input: 2, output: 10 },
+  "claude-opus-5-5": { input: 4, output: 20 },
+};
+
+let aiSettings: AiSettings = { provider: null, baseUrl: "", fastModel: "", smartModel: "", monthlyCap: 5, dailyLimit: null, prices: {} };
+const aiKeys = new Map<ProviderKind, string>();
+let aiSpent = 0;
+let aiPaused: string | null = null;
+
+function aiPrice(model: string) {
+  if (aiSettings.provider === "ollama") return { input: 0, output: 0 };
+  return aiSettings.prices[model] ?? CLAUDE_PRICES[model] ?? null;
+}
+
+function aiCharge(dollars: number) {
+  if (aiSettings.provider === "ollama") return 0;
+  if (!aiPrice(aiSettings.fastModel))
+    fail(`StudyAid doesn't know what ${aiSettings.fastModel} costs yet. Enter its price in Settings, so your spending cap can be enforced.`);
+  if (aiSpent + dollars > aiSettings.monthlyCap)
+    fail(`This could take you past your $${aiSettings.monthlyCap.toFixed(2)} monthly cap, so it wasn't sent. Raise the cap in Settings, or wait until next month.`);
+  aiSpent += dollars;
+  return dollars;
+}
+
+function aiReady() {
+  const p = aiSettings.provider;
+  if (!p) fail("AI isn't set up yet. Connect a provider in Settings.");
+  if (p !== "ollama" && !aiKeys.has(p)) fail("Add your API key in Settings.");
+  if (!aiSettings.fastModel) fail("Choose a model in Settings first.");
+  if (aiPaused) fail(`AI is paused: ${aiPaused} Resume it in Settings.`);
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function sentences(text: string): string[] {
+  return text
+    .replace(/^---[\s\S]*?---/, "")
+    .replace(/[#>*_`$[\]]/g, "")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => s.split(" ").length >= 5);
+}
+
+const aiCommands: Record<string, (a: any) => unknown> = {
+  ai_status: () => {
+    const p = aiSettings.provider;
+    const fastPrice = p ? aiPrice(aiSettings.fastModel) : null;
+    const problem = !p
+      ? "Connect an AI provider to use AI features."
+      : p !== "ollama" && !aiKeys.has(p)
+        ? `Add your ${PROVIDERS.find((x) => x.id === p)!.label} API key.`
+        : !aiSettings.fastModel
+          ? "Choose a model."
+          : !fastPrice
+            ? `Enter the price of ${aiSettings.fastModel}.`
+            : aiPaused
+              ? `AI is paused: ${aiPaused}`
+              : null;
+    return {
+      settings: aiSettings,
+      keyStorage: p && aiKeys.has(p) ? "sessionOnly" : null,
+      spentMonth: aiSpent,
+      spentToday: aiSpent,
+      paused: aiPaused,
+      ready: !problem,
+      problem,
+      fastPrice,
+      smartPrice: p ? aiPrice(aiSettings.smartModel) : null,
+      providers: PROVIDERS.map((x) => ({
+        id: x.id,
+        label: x.label,
+        needsKey: x.needsKey,
+        free: x.free,
+        defaultBaseUrl: x.url,
+        suggestedFast: x.fast ?? null,
+        suggestedSmart: x.smart ?? null,
+      })),
+    };
+  },
+  ai_save_settings: ({ ai }: { ai: AiSettings }) => {
+    aiSettings = ai;
+  },
+  ai_set_key: ({ provider, key }: { provider: ProviderKind; key: string }) => {
+    if (!key.trim()) fail("Paste a key first.");
+    aiKeys.set(provider, key.trim());
+    return "sessionOnly";
+  },
+  ai_clear_key: ({ provider }: { provider: ProviderKind }) => {
+    aiKeys.delete(provider);
+  },
+  ai_list_models: async ({ provider }: { provider: ProviderKind }): Promise<ModelInfo[]> => {
+    await wait(300);
+    if (provider !== "ollama" && provider !== "openrouter" && !aiKeys.has(provider)) fail("Add your API key first.");
+    if (provider === "anthropic")
+      return Object.entries(CLAUDE_PRICES).map(([id, p]) => ({ id, name: id, vision: true, price: p }));
+    if (provider === "openrouter")
+      return [
+        { id: "demo/fast-model", name: "Demo fast model", vision: false, price: { input: 0.2, output: 0.8 } },
+        { id: "demo/smart-model", name: "Demo smart model", vision: true, price: { input: 3, output: 15 } },
+      ];
+    if (provider === "ollama") return [{ id: "llama-demo", name: "llama-demo", vision: null, price: { input: 0, output: 0 } }];
+    return [
+      { id: `${provider}-demo-mini`, name: `${provider}-demo-mini`, vision: null, price: null },
+      { id: `${provider}-demo-large`, name: `${provider}-demo-large`, vision: null, price: null },
+    ];
+  },
+  ai_test: async () => {
+    aiReady();
+    await wait(400);
+    return { reply: "OK", costUsd: aiCharge(0.0001) };
+  },
+  ai_resume: () => {
+    aiPaused = null;
+  },
+  ai_estimate_cards: ({ material, count }: { material: string; count: number }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.fastModel} in Settings first.`);
+    const max = ((material.length / 2.5) * p.input + (1500 + 350 * count) * p.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  ai_generate_cards: async ({ material, count }: { material: string; count: number }) => {
+    aiReady();
+    await wait(700);
+    const cost = aiCharge(0.002);
+    const cards = sentences(material)
+      .slice(0, count)
+      .map((s) => {
+        const key = s.replace(/[.!?]$/, "").split(" ").slice(0, 3).join(" ");
+        return { front: `What does your material say about "${key}…"?`, back: s };
+      });
+    if (!cards.length) fail("The model's answer didn't have the expected shape: the answer had no usable cards.");
+    return { cards, costUsd: cost };
+  },
+  ai_explain: async ({ passage, style }: { passage: string; style: string }) => {
+    aiReady();
+    await wait(600);
+    const cost = aiCharge(0.001);
+    const lead =
+      style === "example"
+        ? "**Example.** Here is how this plays out in practice:"
+        : style === "analogy"
+          ? "**Analogy.** Think of it like a recipe:"
+          : "**In simpler words:**";
+    return {
+      text: `${lead}\n\n> ${passage.slice(0, 200)}\n\nThis is the browser preview, so this explanation is a placeholder. In the desktop app your connected model writes it.`,
+      costUsd: cost,
+    };
+  },
+};
+
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  const fn = commands[cmd];
+  const fn = commands[cmd] ?? aiCommands[cmd];
   if (!fn) throw `unknown command ${cmd}`;
-  return structuredClone(fn(args)) as T;
+  return structuredClone(await fn(args)) as T;
 }

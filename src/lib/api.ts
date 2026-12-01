@@ -3,11 +3,18 @@
 // sample vault instead, so the screens can be tried without the desktop app.
 
 import type {
+  AiSettings,
+  AiStatus,
   Card,
   CardInput,
   DeckSummary,
+  ExplainStyle,
+  GeneratedCard,
   Hit,
+  KeyStorage,
   KnownVault,
+  ModelInfo,
+  ProviderKind,
   Rating,
   Settings,
   Startup,
@@ -70,6 +77,23 @@ export const api = {
   reviewPreview: (path: string) => call<Record<Rating, number>>("review_preview", { path }),
   studyQueue: (topic: string, newLimit: number) => call<Card[]>("study_queue", { topic, newLimit }),
   deckSummary: (topic: string) => call<DeckSummary>("deck_summary", { topic }),
+};
+
+/** Bring-your-own AI. Every request is checked against the spending limits first. */
+export const ai = {
+  status: () => call<AiStatus>("ai_status"),
+  saveSettings: (settings: AiSettings) => call<void>("ai_save_settings", { ai: settings }),
+  setKey: (provider: ProviderKind, key: string) => call<KeyStorage>("ai_set_key", { provider, key }),
+  clearKey: (provider: ProviderKind) => call<void>("ai_clear_key", { provider }),
+  listModels: (provider: ProviderKind, baseUrl: string) => call<ModelInfo[]>("ai_list_models", { provider, baseUrl }),
+  test: () => call<{ reply: string; costUsd: number }>("ai_test"),
+  resume: () => call<void>("ai_resume"),
+  estimateCards: (material: string, topic: string, count: number) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_cards", { material, topic, count }),
+  generateCards: (material: string, topic: string, count: number) =>
+    call<{ cards: GeneratedCard[]; costUsd: number }>("ai_generate_cards", { material, topic, count }),
+  explain: (passage: string, context: string, style: ExplainStyle) =>
+    call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };
 
 /** Native folder and file pickers (desktop only). */

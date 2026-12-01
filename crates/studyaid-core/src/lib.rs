@@ -5,6 +5,7 @@
 //! This crate has no UI or Tauri dependencies, so it can be tested on its own
 //! and reused by the mobile app later.
 
+pub mod ai;
 pub mod cards;
 pub mod error;
 pub mod frontmatter;

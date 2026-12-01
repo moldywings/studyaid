@@ -1,0 +1,545 @@
+//! Sends AI requests for the UI. Every request goes through the same path:
+//! work out the most it could cost, ask the spending guard, send it, record
+//! what the provider says it actually used, and check the answer.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use studyaid_core::ai::guard::{Guard, Limits};
+use studyaid_core::ai::ledger::{Ledger, Spent, UsageRecord};
+use studyaid_core::ai::pricing::{
+    builtin_price, dollars_to_micros, micros_to_dollars, Micros, Price,
+};
+use studyaid_core::ai::provider::{
+    build_chat, build_list_models, describe_error, is_retryable, parse_chat, parse_models,
+    ChatRequest, ChatResponse, Finish, HttpRequest, ModelInfo, ProviderKind,
+};
+use studyaid_core::ai::tasks::{self, ExplainStyle, GeneratedCard, Tier};
+use tauri::{AppHandle, Manager, State};
+
+use crate::secrets::{self, KeyStorage};
+use crate::settings::{AiSettings, Settings};
+
+/// Automatic retries after the first attempt.
+const MAX_RETRIES: usize = 2;
+const TIMEOUT: Duration = Duration::from_secs(180);
+/// Assumed for a connection test when the model's price isn't known yet.
+const UNKNOWN_TEST_PRICE: Price = Price::flat(30.0, 150.0);
+
+pub struct AiState {
+    guard: Mutex<Guard>,
+    started: Instant,
+    http: reqwest::Client,
+}
+
+impl AiState {
+    pub fn new() -> AiState {
+        AiState {
+            guard: Mutex::new(Guard::new()),
+            started: Instant::now(),
+            http: reqwest::Client::builder()
+                .timeout(TIMEOUT)
+                .user_agent(concat!("StudyAid/", env!("CARGO_PKG_VERSION")))
+                .build()
+                .unwrap_or_default(),
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
+}
+
+type CmdResult<T> = Result<T, String>;
+
+fn ledger(app: &AppHandle) -> CmdResult<Ledger> {
+    let dir: PathBuf = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(Ledger::new(dir.join("ai-usage.jsonl")))
+}
+
+fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+fn price_for(ai: &AiSettings, kind: ProviderKind, model: &str) -> Option<Price> {
+    if kind.is_free() {
+        return Some(Price::FREE);
+    }
+    ai.prices
+        .get(model)
+        .copied()
+        .filter(Price::is_valid)
+        .or_else(|| builtin_price(model))
+}
+
+fn limits(ai: &AiSettings) -> Limits {
+    Limits {
+        monthly_cap: dollars_to_micros(ai.monthly_cap),
+        daily_limit: ai.daily_limit.filter(|d| *d > 0.0).map(dollars_to_micros),
+    }
+}
+
+/// The provider, model and key a job would use, or why AI isn't ready.
+struct Route {
+    kind: ProviderKind,
+    base_url: String,
+    model: String,
+    key: String,
+    price: Option<Price>,
+}
+
+fn route(ai: &AiSettings, tier: Tier) -> CmdResult<Route> {
+    let kind = ai
+        .provider
+        .ok_or("AI isn't set up yet. Connect a provider in Settings.")?;
+    let model = match tier {
+        Tier::Fast => &ai.fast_model,
+        Tier::Smart if ai.smart_model.is_empty() => &ai.fast_model,
+        Tier::Smart => &ai.smart_model,
+    };
+    if model.is_empty() {
+        return Err("Choose a model in Settings first.".into());
+    }
+    let key = if kind.needs_key() {
+        secrets::get(kind)
+            .map(|(k, _)| k)
+            .ok_or(format!("Add your {} API key in Settings.", kind.label()))?
+    } else {
+        String::new()
+    };
+    Ok(Route {
+        kind,
+        base_url: ai.base_url.clone(),
+        model: model.clone(),
+        key,
+        price: price_for(ai, kind, model),
+    })
+}
+
+async fn send(http: &reqwest::Client, r: &HttpRequest) -> Result<(u16, String), String> {
+    let mut b = match r.method {
+        "GET" => http.get(&r.url),
+        _ => http.post(&r.url),
+    };
+    for (k, v) in &r.headers {
+        b = b.header(k, v);
+    }
+    if let Some(body) = &r.body {
+        b = b.json(body);
+    }
+    let resp = b.send().await.map_err(|e| {
+        if e.is_timeout() {
+            "The provider took too long to answer.".to_string()
+        } else if e.is_connect() {
+            "Couldn't reach the provider. Check your internet connection (or that Ollama is running).".to_string()
+        } else {
+            format!("The request failed: {e}")
+        }
+    })?;
+    let status = resp.status().as_u16();
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    Ok((status, text))
+}
+
+/// Runs one AI job with the guard, the ledger and up to two retries.
+async fn run<T>(
+    app: &AppHandle,
+    state: &AiState,
+    task: &str,
+    tier: Tier,
+    req: ChatRequest,
+    price_override: Option<Price>,
+    validate: impl Fn(&ChatResponse) -> Result<T, String>,
+) -> CmdResult<(T, Micros)> {
+    tasks::check_size(&req)?;
+    let ledger = ledger(app)?;
+    let mut total: Micros = 0;
+    let mut last_error = String::new();
+
+    for attempt in 0..=MAX_RETRIES {
+        if attempt > 0 {
+            tokio_sleep(Duration::from_millis(800 * (1 << attempt))).await;
+        }
+        let settings = Settings::load(app);
+        let r = route(&settings.ai, tier)?;
+        let price = r.price.or(price_override).ok_or(format!(
+            "StudyAid doesn't know what {} costs yet. Enter its price in Settings, so your spending cap can be enforced.",
+            r.model
+        ))?;
+        let max_cost = price.cost(
+            tasks::input_estimate(&req),
+            r.kind.output_allowance(req.max_tokens),
+        );
+        let fp = tasks::fingerprint(task, &r.model, &req).wrapping_add(attempt as u64);
+        let ticket = {
+            let mut guard = state.guard.lock().map_err(|e| e.to_string())?;
+            guard
+                .admit(
+                    max_cost,
+                    fp,
+                    ledger.spent(today()),
+                    limits(&settings.ai),
+                    state.now_ms(),
+                )
+                .map_err(|b| b.to_string())?
+        };
+
+        let http_req = build_chat(r.kind, &r.base_url, &r.key, &r.model, &req);
+        let sent = send(&state.http, &http_req).await;
+
+        // Record what was used before releasing the reservation, so the
+        // money is never uncounted in between.
+        let parsed = match &sent {
+            Ok((200, body)) => match serde_json::from_str(body) {
+                Ok(v) => parse_chat(r.kind, &v),
+                Err(_) => Err("The provider's answer couldn't be read.".to_string()),
+            },
+            _ => Err(String::new()),
+        };
+        if let Ok(resp) = &parsed {
+            let cost = price.cost(resp.input_tokens, resp.output_tokens);
+            total += cost;
+            let record = UsageRecord {
+                at: chrono::Local::now().fixed_offset(),
+                provider: r.kind.id().into(),
+                model: r.model.clone(),
+                task: task.into(),
+                input_tokens: resp.input_tokens,
+                output_tokens: resp.output_tokens,
+                cost_micros: cost,
+            };
+            if let Err(e) = ledger.append(&record) {
+                // Without a record the cap can't be enforced: stop AI.
+                if let Ok(mut g) = state.guard.lock() {
+                    g.pause(format!("the spending record couldn't be saved ({e})."));
+                }
+            }
+        }
+        if let Ok(mut g) = state.guard.lock() {
+            g.finish(ticket);
+        }
+
+        match sent {
+            Err(e) => {
+                last_error = e;
+                continue;
+            }
+            Ok((status, body)) if status != 200 => {
+                last_error = describe_error(r.kind, status, &body);
+                if is_retryable(status) {
+                    continue;
+                }
+                return Err(last_error);
+            }
+            Ok(_) => {}
+        }
+        let resp = parsed?;
+        match resp.finish {
+            Finish::Refused => return Err(format!("{} declined to answer this one.", r.kind.label())),
+            Finish::Truncated => {
+                return Err("The answer was cut off before it finished. Try a smaller selection or fewer cards.".into())
+            }
+            Finish::Done => {}
+        }
+        match validate(&resp) {
+            Ok(v) => return Ok((v, total)),
+            Err(e) => {
+                last_error = format!("The model's answer didn't have the expected shape: {e}.")
+            }
+        }
+    }
+    Err(last_error)
+}
+
+async fn tokio_sleep(d: Duration) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+}
+
+// ---- Commands -----------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderInfo {
+    id: ProviderKind,
+    label: &'static str,
+    needs_key: bool,
+    free: bool,
+    default_base_url: &'static str,
+    suggested_fast: Option<&'static str>,
+    suggested_smart: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiStatus {
+    settings: AiSettings,
+    /// Where the current provider's key is kept, if there is one.
+    key_storage: Option<KeyStorage>,
+    spent_month: f64,
+    spent_today: f64,
+    paused: Option<String>,
+    /// Whether AI buttons work; when not, `problem` says why.
+    ready: bool,
+    problem: Option<String>,
+    /// Price of the fast and smart models, when known.
+    fast_price: Option<Price>,
+    smart_price: Option<Price>,
+    providers: Vec<ProviderInfo>,
+}
+
+#[tauri::command]
+pub async fn ai_status(app: AppHandle, state: State<'_, AiState>) -> CmdResult<AiStatus> {
+    let settings = Settings::load(&app).ai;
+    let kind = settings.provider;
+    let key_storage = match kind {
+        Some(k) if k.needs_key() => {
+            tauri::async_runtime::spawn_blocking(move || secrets::get(k).map(|(_, s)| s))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        _ => None,
+    };
+    let spent: Spent = ledger(&app)?.spent(today());
+    let paused = state
+        .guard
+        .lock()
+        .map_err(|e| e.to_string())?
+        .paused()
+        .map(str::to_string);
+    let fast_price = kind.and_then(|k| price_for(&settings, k, &settings.fast_model));
+    let smart_price = kind.and_then(|k| price_for(&settings, k, &settings.smart_model));
+    let problem = match kind {
+        None => Some("Connect an AI provider to use AI features.".to_string()),
+        Some(k) if k.needs_key() && key_storage.is_none() => {
+            Some(format!("Add your {} API key.", k.label()))
+        }
+        Some(_) if settings.fast_model.is_empty() => Some("Choose a model.".into()),
+        Some(_) if fast_price.is_none() => {
+            Some(format!("Enter the price of {}.", settings.fast_model))
+        }
+        Some(k) if !k.is_free() && settings.monthly_cap <= 0.0 => {
+            Some("Set a monthly spending cap.".into())
+        }
+        _ => paused.as_ref().map(|p| format!("AI is paused: {p}")),
+    };
+    Ok(AiStatus {
+        key_storage,
+        spent_month: micros_to_dollars(spent.month),
+        spent_today: micros_to_dollars(spent.today),
+        paused,
+        ready: problem.is_none(),
+        problem,
+        fast_price,
+        smart_price,
+        providers: ProviderKind::ALL
+            .iter()
+            .map(|&k| ProviderInfo {
+                id: k,
+                label: k.label(),
+                needs_key: k.needs_key(),
+                free: k.is_free(),
+                default_base_url: k.default_base_url(),
+                suggested_fast: k.suggested_models().map(|m| m.0),
+                suggested_smart: k.suggested_models().map(|m| m.1),
+            })
+            .collect(),
+        settings,
+    })
+}
+
+#[tauri::command]
+pub fn ai_save_settings(app: AppHandle, ai: AiSettings) -> CmdResult<()> {
+    let mut settings = Settings::load(&app);
+    settings.ai = AiSettings {
+        monthly_cap: if ai.monthly_cap.is_finite() {
+            ai.monthly_cap.max(0.0)
+        } else {
+            0.0
+        },
+        daily_limit: ai.daily_limit.filter(|d| d.is_finite() && *d > 0.0),
+        prices: ai
+            .prices
+            .into_iter()
+            .filter(|(_, p)| p.is_valid())
+            .collect(),
+        ..ai
+    };
+    settings.save(&app).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ai_set_key(provider: ProviderKind, key: String) -> CmdResult<KeyStorage> {
+    let key = key.trim().to_string();
+    if key.is_empty() {
+        return Err("Paste a key first.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || secrets::set(provider, &key))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ai_clear_key(provider: ProviderKind) -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(move || secrets::delete(provider))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ai_list_models(
+    state: State<'_, AiState>,
+    provider: ProviderKind,
+    base_url: String,
+) -> CmdResult<Vec<ModelInfo>> {
+    let key = if provider.needs_key() {
+        let k =
+            tauri::async_runtime::spawn_blocking(move || secrets::get(provider).map(|(k, _)| k))
+                .await
+                .map_err(|e| e.to_string())?;
+        match (k, provider) {
+            (Some(k), _) => k,
+            // OpenRouter's model list is public.
+            (None, ProviderKind::OpenRouter) => String::new(),
+            (None, _) => return Err(format!("Add your {} API key first.", provider.label())),
+        }
+    } else {
+        String::new()
+    };
+    let (status, body) = send(&state.http, &build_list_models(provider, &base_url, &key)).await?;
+    if status != 200 {
+        return Err(describe_error(provider, status, &body));
+    }
+    let v: serde_json::Value =
+        serde_json::from_str(&body).map_err(|_| "The model list couldn't be read.")?;
+    Ok(parse_models(provider, &v))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestResult {
+    reply: String,
+    cost_usd: f64,
+}
+
+/// Sends a tiny request to the saved provider's fast model.
+#[tauri::command]
+pub async fn ai_test(app: AppHandle, state: State<'_, AiState>) -> CmdResult<TestResult> {
+    let (reply, cost) = run(
+        &app,
+        &state,
+        "test",
+        Tier::Fast,
+        tasks::test_request(),
+        Some(UNKNOWN_TEST_PRICE),
+        |r| Ok(r.text.trim().chars().take(80).collect::<String>()),
+    )
+    .await?;
+    Ok(TestResult {
+        reply,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[tauri::command]
+pub fn ai_resume(state: State<'_, AiState>) -> CmdResult<()> {
+    state.guard.lock().map_err(|e| e.to_string())?.resume();
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Estimate {
+    /// The most this could cost; the real cost is usually far lower.
+    max_cost_usd: f64,
+    /// What's left of the month's cap (and today's limit, if lower).
+    remaining_usd: Option<f64>,
+}
+
+#[tauri::command]
+pub fn ai_estimate_cards(
+    app: AppHandle,
+    material: String,
+    topic: String,
+    count: u32,
+) -> CmdResult<Estimate> {
+    let ai = Settings::load(&app).ai;
+    let req = tasks::cards_request(&material, &topic, count);
+    tasks::check_size(&req)?;
+    let r = route(&ai, Tier::Fast)?;
+    let price = r
+        .price
+        .ok_or(format!("Enter the price of {} in Settings first.", r.model))?;
+    let max = price.cost(
+        tasks::input_estimate(&req),
+        r.kind.output_allowance(req.max_tokens),
+    );
+    let spent = ledger(&app)?.spent(today());
+    let l = limits(&ai);
+    let mut remaining = l.monthly_cap.saturating_sub(spent.month);
+    if let Some(d) = l.daily_limit {
+        remaining = remaining.min(d.saturating_sub(spent.today));
+    }
+    Ok(Estimate {
+        max_cost_usd: micros_to_dollars(max),
+        remaining_usd: (!r.kind.is_free()).then(|| micros_to_dollars(remaining)),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsResult {
+    cards: Vec<GeneratedCard>,
+    cost_usd: f64,
+}
+
+#[tauri::command]
+pub async fn ai_generate_cards(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    material: String,
+    topic: String,
+    count: u32,
+) -> CmdResult<CardsResult> {
+    let req = tasks::cards_request(&material, &topic, count);
+    let (cards, cost) = run(&app, &state, "cards", Tier::Fast, req, None, |r| {
+        tasks::parse_cards(&r.text, count)
+    })
+    .await?;
+    Ok(CardsResult {
+        cards,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExplainResult {
+    text: String,
+    cost_usd: f64,
+}
+
+#[tauri::command]
+pub async fn ai_explain(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    passage: String,
+    context: String,
+    style: ExplainStyle,
+) -> CmdResult<ExplainResult> {
+    let req = tasks::explain_request(&passage, &context, style);
+    let (text, cost) = run(&app, &state, "explain", Tier::Fast, req, None, |r| {
+        let t = r.text.trim();
+        if t.is_empty() {
+            Err("it was empty".into())
+        } else {
+            Ok(t.to_string())
+        }
+    })
+    .await?;
+    Ok(ExplainResult {
+        text,
+        cost_usd: micros_to_dollars(cost),
+    })
+}

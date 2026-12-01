@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { inTauri } from "../lib/api";
 import type { Settings, VaultInfo } from "../lib/types";
 import { appVersion, checkForUpdate } from "../lib/updates";
+import AiSettings from "./AiSettings";
 
 const ACCENTS = ["#8b6cef", "#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#ec4899"];
 
@@ -9,10 +10,12 @@ export default function SettingsView({
   settings,
   onChange,
   vault,
+  onAiChange,
 }: {
   settings: Settings;
   onChange: (s: Settings) => void;
   vault: VaultInfo;
+  onAiChange: () => void;
 }) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
 
@@ -90,6 +93,11 @@ export default function SettingsView({
         </div>
       </section>
 
+      <section id="settings-ai">
+        <h2>AI</h2>
+        <AiSettings onChange={onAiChange} />
+      </section>
+
       <section>
         <h2>Vault</h2>
         <div className="setting">
@@ -137,13 +145,6 @@ export default function SettingsView({
         <UpdateCheck />
       </section>
 
-      <section>
-        <h2>AI</h2>
-        <p className="muted">
-          Connecting your own AI model (with a required monthly spending cap) comes in the next milestone. Everything
-          here works without AI.
-        </p>
-      </section>
     </div>
   );
 }

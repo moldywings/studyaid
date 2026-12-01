@@ -92,3 +92,63 @@ export const DEFAULT_SETTINGS: Settings = {
   newCardsPerSession: 20,
   checkForUpdates: true,
 };
+
+// ---- AI ---------------------------------------------------------------------
+
+export type ProviderKind = "anthropic" | "openai" | "gemini" | "openrouter" | "ollama";
+
+/** Dollars per million tokens. */
+export interface Price {
+  input: number;
+  output: number;
+  longPrompt?: [number, number, number];
+}
+
+export interface AiSettings {
+  provider: ProviderKind | null;
+  baseUrl: string;
+  fastModel: string;
+  smartModel: string;
+  monthlyCap: number;
+  dailyLimit: number | null;
+  prices: Record<string, Price>;
+}
+
+export interface ProviderInfo {
+  id: ProviderKind;
+  label: string;
+  needsKey: boolean;
+  free: boolean;
+  defaultBaseUrl: string;
+  suggestedFast: string | null;
+  suggestedSmart: string | null;
+}
+
+export type KeyStorage = "system" | "sessionOnly";
+
+export interface AiStatus {
+  settings: AiSettings;
+  keyStorage: KeyStorage | null;
+  spentMonth: number;
+  spentToday: number;
+  paused: string | null;
+  ready: boolean;
+  problem: string | null;
+  fastPrice: Price | null;
+  smartPrice: Price | null;
+  providers: ProviderInfo[];
+}
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  vision: boolean | null;
+  price: Price | null;
+}
+
+export interface GeneratedCard {
+  front: string;
+  back: string;
+}
+
+export type ExplainStyle = "simpler" | "example" | "analogy";

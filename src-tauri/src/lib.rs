@@ -1,5 +1,7 @@
 //! The desktop shell: exposes the core library to the UI as Tauri commands.
 
+mod ai;
+mod secrets;
 mod settings;
 
 use std::path::PathBuf;
@@ -89,6 +91,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> CmdResult<()> {
     Settings {
         last_vault: stored.last_vault,
         recent_vaults: stored.recent_vaults,
+        ai: stored.ai,
         ..settings
     }
     .save(&app)
@@ -325,12 +328,25 @@ pub fn run() {
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
                 app.handle().plugin(tauri_plugin_process::init())?;
             }
+            // reqwest and the updater both use rustls; pick its crypto once.
+            let _ = rustls::crypto::ring::default_provider().install_default();
             app.manage(AppState::default());
+            app.manage(ai::AiState::new());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             startup,
             save_settings,
+            ai::ai_status,
+            ai::ai_save_settings,
+            ai::ai_set_key,
+            ai::ai_clear_key,
+            ai::ai_list_models,
+            ai::ai_test,
+            ai::ai_resume,
+            ai::ai_estimate_cards,
+            ai::ai_generate_cards,
+            ai::ai_explain,
             open_vault,
             close_vault,
             known_vaults,

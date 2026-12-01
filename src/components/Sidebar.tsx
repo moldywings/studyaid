@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import type { TreeNode, VaultInfo } from "../lib/types";
+import type { AiStatus, TreeNode, VaultInfo } from "../lib/types";
 import { stripExt } from "../lib/paths";
 import type { WorkspaceActions } from "./Workspace";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
+import { SpendingBar } from "./Ai";
 
 const ICONS: Record<TreeNode["kind"], string> = {
   topic: "",
@@ -30,6 +31,7 @@ export default function Sidebar({
   onSettings,
   onCloseVault,
   canSwitchVault,
+  aiStatus,
 }: {
   vault: VaultInfo;
   tree: TreeNode[];
@@ -39,6 +41,7 @@ export default function Sidebar({
   onSettings: () => void;
   onCloseVault: () => void;
   canSwitchVault: boolean;
+  aiStatus: AiStatus | null;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded(vault.path));
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
@@ -186,6 +189,11 @@ export default function Sidebar({
           <ul className="tree">{tree.map((n) => renderNode(n, 0))}</ul>
         )}
       </nav>
+      {aiStatus?.settings.provider && aiStatus.settings.provider !== "ollama" && (
+        <button className="sidebar-spending" onClick={onSettings} title="AI spending this month">
+          <SpendingBar status={aiStatus} compact />
+        </button>
+      )}
       <div className="sidebar-footer">
         <button className="link" onClick={onSettings} title="Settings (Ctrl+,)">
           ⚙ Settings

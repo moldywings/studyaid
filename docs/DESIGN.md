@@ -76,6 +76,37 @@ and the weak-areas view. A switch to FSRS can come later without changing the ca
 time. It never changes a card's schedule: answers only go into the review log, marked `"practice": true`, so stats can
 use them without affecting what's due.
 
+### AI
+
+Bring your own provider: Claude, OpenAI, Gemini, OpenRouter (all with an API key) or Ollama (local, free, no key).
+The request shapes, prices, spending record and guard live in `crates/studyaid-core/src/ai/` and have no network
+code; `src-tauri/src/ai.rs` sends the requests. Keys go to the OS password storage (`keyring`), never into a file;
+if a computer has none, a key is kept in memory for the session only.
+
+Every request takes the same path (`ai.rs::run`):
+
+1. **Size check.** The input is estimated on the high side (2.5 bytes per token). Over 30,000 tokens is refused with
+   a message to select less; nothing is silently truncated.
+2. **Worst-case cost.** Input estimate times the input price, plus the output limit (`max_tokens`) times the output
+   price. Gemini gets double the output allowance because its thinking may not be capped by the output limit.
+3. **Guard** (`ai/guard.rs`). Refuses if this month's recorded spending + requests still in flight + the worst case
+   would pass the monthly cap (or the daily limit), if 12 requests were already made in the last minute, or if the
+   same request repeats 4 times in 2 minutes (which pauses AI until resumed in Settings). Paid models can't be used
+   without a cap or without a known price.
+4. **Send**, then **record** the provider-reported token usage in `ai-usage.jsonl` (app data folder) *before*
+   releasing the reservation, so spending is never uncounted. If the record can't be written, AI pauses.
+5. **Check the answer.** Structured answers (cards) use the provider's JSON-schema mode where it has one and are
+   validated either way; a malformed answer, a rate limit or a server error gets at most 2 automatic retries, each of
+   which goes through the guard again. Cut-off or refused answers are reported, not retried.
+
+Prices: built in for Claude models; read from OpenRouter's model list; entered by the user for OpenAI and Gemini
+models (their price lists change too often to hard-code). Ollama is free and doesn't count toward the cap.
+
+All providers get the same model-neutral instructions (`ai/tasks.rs`). The cheaper "fast" model does cards and
+explanations; the "smart" model is for grading and tutoring later. Generated cards are only saved after the user
+picks which to keep, as ordinary card files with a `source` link. Big jobs (worst case over $0.10 or a quarter of
+what's left) ask for confirmation, and jobs that could pass the limit aren't sent.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
@@ -86,13 +117,15 @@ Mermaid and plugin blocks such as Dataview are shown as labelled code for now. W
 
 Each milestone is a pull request (or a few) that leaves the app usable.
 
-1. **Library, notes, PDFs and flashcards** (this PR): vault, topic tree, notes, PDF reader, cards made by hand and
+1. **Library, notes, PDFs and flashcards** (done): vault, topic tree, notes, PDF reader, cards made by hand and
    from PDF selections, spaced repetition, search, settings.
-2. **Bring-your-own AI, with spending safeguards first.** Provider setup (Claude, OpenAI, Gemini, OpenRouter sign-in,
-   Ollama), keys in the OS keychain, a required monthly cap with a low default, a worst-case cost check before every
-   request so the cap is never overshot, an optional daily limit, request size limits, rate limiting with at most 2
-   retries and a loop pause, confirm-and-cancel for big jobs, spending tracked from provider-reported usage, and setup
-   guidance for a provider-side limit. Then: AI card generation, "Explain this", topic summaries.
+2. **Bring-your-own AI, with spending safeguards first** (this PR): provider setup (Claude, OpenAI, Gemini,
+   OpenRouter, Ollama), keys in the OS keychain, a required monthly cap with a low default, a worst-case cost check
+   before every request so the cap is never overshot, an optional daily limit, request size limits, rate limiting
+   with at most 2 retries and a loop pause, confirm for big jobs, spending tracked from provider-reported usage,
+   setup guidance for a provider-side limit, AI card generation and "Explain this". Still to come in this area:
+   "Sign in with OpenRouter" (no key to copy), topic summaries, a model check that verifies a new model, prompt
+   caching for the tutor, and stopping multi-request jobs part way.
 3. **Questions and exams:** question files (multiple choice, true/false, short answer, fill in the blank), templated
    problems with locally generated values, quiz mode, exam mode (pick topics and count, graded at the end), photo
    grading, the weak-areas view.

@@ -1,13 +1,13 @@
 # StudyAid
 
 A desktop study app that keeps your notes, PDFs and flashcards organised by subject and topic, and helps you learn
-them with spaced repetition. It works offline. AI features (tutoring, generating cards and questions, grading) are
-planned as optional extras that use your own AI provider, with strict spending limits.
+them with spaced repetition. It works offline. AI features are optional extras that use your own AI provider, with
+strict spending limits.
 
 Your library is a **vault**: an ordinary folder of plain files. Notes are Obsidian-flavoured Markdown, so you can open
 the same folder in Obsidian, and everything stays readable even without the app.
 
-## What works today (milestone 1)
+## What works today
 
 - **Library:** subjects, topics and subtopics (folders), each with its own overview note. Create, rename and move to
   trash from the sidebar or its right-click menu.
@@ -19,6 +19,10 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **Flashcards:** write cards by hand (Markdown and math on both sides), one readable file per card. Study them with
   spaced repetition (Again / Hard / Good / Easy, keys 1 to 4). Cards you miss come back in the same session.
   "Practice all" goes through a topic's cards any time without touching their schedule.
+- **AI (optional, your own provider):** connect Claude, OpenAI, Gemini, OpenRouter or a free local model through
+  Ollama. Generate flashcards from a note, a PDF page or a selection (you pick which to keep), and select text to have
+  it explained more simply, with an example, or with an analogy. A required monthly cap (default $5) is checked
+  before every request, so it is never overshot; there's an optional daily limit and a spending bar.
 - **Search:** offline search across notes, cards and file names (<kbd>Ctrl</kbd>+<kbd>K</kbd>).
 - **Look and feel:** a quiet Obsidian-like layout with tabs, dark and light themes, accent colour, text size and line
   spacing.

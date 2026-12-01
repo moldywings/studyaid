@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, dialogs, inTauri } from "../lib/api";
+import { ai, api, dialogs, inTauri } from "../lib/api";
 import { baseName, extOf, isInside, movePath, parentOf, stripExt } from "../lib/paths";
-import type { Settings, TreeNode, VaultInfo } from "../lib/types";
+import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
+import { ExplainModal, GenerateCardsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
 import { useDialogs } from "./Dialogs";
 import Sidebar from "./Sidebar";
 import NoteView from "./NoteView";
@@ -37,6 +38,10 @@ export interface WorkspaceActions {
   /** Go through every card in a topic, whatever its schedule. */
   practice(topic: string): void;
   editCard(draft: CardDraft): void;
+  /** Whether AI features work right now, and why not. */
+  ai: { ready: boolean; problem: string | null };
+  generateCards(req: GenerateRequest): void;
+  explain(req: ExplainRequest): void;
   importInto(topic: string): Promise<void>;
   newNote(topic: string): Promise<void>;
   newTopic(parent: string): Promise<void>;
@@ -93,6 +98,9 @@ export default function Workspace({
   const [searchOpen, setSearchOpen] = useState(false);
   const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [generateReq, setGenerateReq] = useState<GenerateRequest | null>(null);
+  const [explainReq, setExplainReq] = useState<ExplainRequest | null>(null);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -106,6 +114,13 @@ export default function Workspace({
   }, [d]);
 
   useEffect(refresh, [refresh]);
+
+  const refreshAi = useCallback(() => {
+    ai.status()
+      .then(setAiStatus)
+      .catch(() => {});
+  }, []);
+  useEffect(refreshAi, [refreshAi]);
 
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -182,6 +197,15 @@ export default function Workspace({
       open(topic, { kind: "practice", newTab: true });
     },
     editCard: setCardDraft,
+    ai: { ready: !!aiStatus?.ready, problem: aiStatus?.problem ?? null },
+    generateCards(req) {
+      refreshAi();
+      setGenerateReq(req);
+    },
+    explain(req) {
+      refreshAi();
+      setExplainReq(req);
+    },
     async importInto(topic) {
       if (!inTauri) {
         d.toast("Importing files needs the desktop app.");
@@ -314,6 +338,13 @@ export default function Workspace({
     };
   }, [refresh]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const openAiSettings = () => {
+    setGenerateReq(null);
+    setExplainReq(null);
+    open("", { kind: "settings", newTab: true });
+    requestAnimationFrame(() => document.getElementById("settings-ai")?.scrollIntoView());
+  };
+
   const activeTab = tabs.find((t) => t.id === active) ?? null;
   const activePath = activeTab?.path ?? null;
 
@@ -331,6 +362,7 @@ export default function Workspace({
           onSettings={() => open("", { kind: "settings", newTab: true })}
           onCloseVault={onCloseVault}
           canSwitchVault
+          aiStatus={aiStatus}
         />
       )}
       <main className="main">
@@ -383,11 +415,31 @@ export default function Workspace({
             />
           )}
           {body?.kind === "settings" && (
-            <SettingsView settings={settings} onChange={onSettings} vault={vault} />
+            <SettingsView settings={settings} onChange={onSettings} vault={vault} onAiChange={refreshAi} />
           )}
         </div>
       </main>
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
+      {generateReq && (
+        <GenerateCardsModal
+          req={generateReq}
+          status={aiStatus}
+          actions={actions}
+          onClose={() => setGenerateReq(null)}
+          onSetup={openAiSettings}
+          onSpent={refreshAi}
+        />
+      )}
+      {explainReq && (
+        <ExplainModal
+          req={explainReq}
+          status={aiStatus}
+          actions={actions}
+          onClose={() => setExplainReq(null)}
+          onSetup={openAiSettings}
+          onSpent={refreshAi}
+        />
+      )}
       {cardDraft && (
         <CardEditor
           draft={cardDraft}

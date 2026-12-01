@@ -224,6 +224,23 @@ saves it in `.studyaid/pdf-text/<size>-<modified>.json`. Naming by size and time
 renames keep it, and a changed PDF is read again; text for PDFs that are gone is cleared out. Search looks through
 it and opens a PDF at the page that matched.
 
+### PowerPoint and Word
+
+Importing a `.pptx` or `.docx` (or "Make a note from it" on one already in the library) keeps the original and
+makes a note from it, in the window (`src/lib/office.ts`):
+
+- **PowerPoint**: the slides in order (from `ppt/presentation.xml`), each as `## Slide N: title` with its text
+  (bullets keep their levels), tables as Markdown tables, pictures, and the speaker notes as a `[!note]` callout.
+- **Word**: mammoth turns the document into HTML, and turndown into Markdown (headings, lists, tables, pictures).
+
+Pictures go into the topic's `Attachments` folder (hidden from the sidebar, like `Cards`) and are embedded with
+`![[...]]`, so Obsidian shows them too. Old Windows drawing formats (EMF, WMF) are skipped and counted.
+
+When LibreOffice is installed, the desktop shell also makes an exact PDF copy beside it (`src-tauri/src/office.rs`:
+`soffice --headless --convert-to pdf`, with a profile of its own so it works while LibreOffice is open, stopped after
+3 minutes), and the note links to it. Word files can also be uploaded as exams and answer keys: their text and
+pictures are read like a PDF's.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
@@ -247,7 +264,7 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    templated problems with locally generated values, AI-written questions, quiz mode, exam mode (pick topics and
    count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
    past exams, kept apart from generated ones), the weak-areas view, and dragging topics to reorder or move them.
-4. **Assistant, import and annotation** (in progress): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import, PDF highlights and
+4. **Assistant, import and annotation** (in progress): the assistant chat panel (done), photos to searchable PDFs (local OCR, done), PowerPoint and Word import (done), PDF highlights and
    notes, AI annotation, web pages and YouTube transcripts.
 5. **Graph and prerequisites:** the Obsidian-style topic graph, suggested links from a local model, prerequisite chains,
    a view of a topic with its prerequisites (major topics only), and "Review prerequisites", one exam combining the

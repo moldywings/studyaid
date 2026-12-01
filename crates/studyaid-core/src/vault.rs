@@ -25,7 +25,9 @@ pub const APP_DIR: &str = ".studyaid";
 /// Folder names inside a topic that hold items rather than subtopics.
 pub const CARDS_DIR: &str = "Cards";
 pub const QUESTIONS_DIR: &str = "Questions";
-const RESERVED_DIRS: &[&str] = &[CARDS_DIR, QUESTIONS_DIR];
+/// Pictures taken out of imported slides and documents.
+pub const ATTACHMENTS_DIR: &str = "Attachments";
+const RESERVED_DIRS: &[&str] = &[CARDS_DIR, QUESTIONS_DIR, ATTACHMENTS_DIR];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -365,9 +367,15 @@ impl Vault {
 
     /// Saves a file the app made (such as a PDF from photos) into a topic.
     /// Like an import, it never overwrites: a taken name gets a number.
+    /// `topic` can also be a topic's attachments folder, which is made if
+    /// needed.
     pub fn add_file(&self, topic: &str, name: &str, data: &[u8]) -> Result<String> {
+        let topic = topic.trim_matches('/');
         let dir = self.abs(topic)?;
-        if topic.trim_matches('/').is_empty() || !dir.is_dir() {
+        if paths::file_name(topic) == ATTACHMENTS_DIR && self.abs(paths::parent(topic))?.is_dir() {
+            fs::create_dir_all(&dir).at(&dir)?;
+        }
+        if topic.is_empty() || !dir.is_dir() {
             return Err(Error::NotFound(topic.to_string()));
         }
         let name = sanitize_file_name(name);
@@ -696,6 +704,13 @@ mod tests {
         assert_eq!(v.add_file("Physics", "scan.pdf", b"one").unwrap(), "Physics/scan.pdf");
         assert_eq!(v.add_file("Physics", "scan.pdf", b"two").unwrap(), "Physics/scan (2).pdf");
         assert!(v.add_file("", "x.pdf", b"").is_err());
+        assert_eq!(
+            v.add_file("Physics/Attachments", "slide 1.png", b"png").unwrap(),
+            "Physics/Attachments/slide 1.png"
+        );
+        assert!(v.add_file("Nope/Attachments", "x.png", b"").is_err());
+        // Attachments don't show as a topic.
+        assert!(v.tree().unwrap()[0].children.iter().all(|n| n.name != "Attachments"));
         assert!(v.add_file("Physics", "x.md", b"").is_err());
         let old = v.replace_file("Physics/scan.pdf", b"three").unwrap();
         assert_eq!(v.read_bytes("Physics/scan.pdf").unwrap(), b"three");

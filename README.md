@@ -35,6 +35,8 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **Assistant:** a chat panel (<kbd>Ctrl</kbd>+<kbd>J</kbd>) that takes requests in your own words, such as
   "re-organize these topics" or "quiz me on cells". It shows its plan first, changes nothing until you approve, and
   every change can be undone.
+- **PowerPoint and Word:** import slides and documents as notes with their text, pictures, tables and speaker
+  notes, plus an exact PDF copy when LibreOffice is installed. Word files can be uploaded as exams too.
 - **Scans and photos:** turn photos of pages into a searchable PDF, or add the text to a scanned PDF, read on your
   computer (no AI, no cost). The text can be selected, copied and searched.
 - **Search:** offline search across notes, cards, file names and the text inside PDFs (<kbd>Ctrl</kbd>+<kbd>K</kbd>).

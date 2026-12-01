@@ -18,6 +18,7 @@ import SearchModal from "./SearchModal";
 import Assistant from "./Assistant";
 import { ScanModal, type ScanRequest } from "./Scan";
 import { indexPdfs } from "../lib/searchable";
+import { importOffice, OFFICE_TYPES } from "../lib/office";
 import CardEditor, { type CardDraft } from "./CardEditor";
 
 export type TabKind =
@@ -106,6 +107,8 @@ export interface WorkspaceActions {
   photosToPdf(topic: string, photos?: string[]): void;
   /** Reads the scanned pages of a PDF so their text can be selected and searched. */
   makeSearchable(path: string, onDone?: () => void): void;
+  /** Makes a note (and, with LibreOffice, a PDF copy) from a PowerPoint or Word file. */
+  convertOffice(path: string): Promise<void>;
   /** Opens or closes the assistant panel. */
   toggleAssistant(): void;
   refresh(): void;
@@ -113,7 +116,7 @@ export interface WorkspaceActions {
   version: number;
 }
 
-const IMPORT_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "md"];
+const IMPORT_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "md", ...OFFICE_TYPES];
 
 function kindForPath(path: string, tree: TreeNode[]): TabKind {
   const e = extOf(path);
@@ -336,7 +339,9 @@ export default function Workspace({
         const added = await api.importFiles(topic, files);
         refresh();
         d.toast(added.length === 1 ? `Imported ${baseName(added[0])}` : `Imported ${added.length} files`);
-        if (added.length === 1) open(added[0], { newTab: true });
+        const office = added.filter((p) => OFFICE_TYPES.includes(extOf(p)));
+        for (const p of office) await actionsRef.current.convertOffice(p);
+        if (added.length === 1 && !office.length) open(added[0], { newTab: true });
       } catch (e) {
         fail(e);
       }
@@ -406,6 +411,22 @@ export default function Workspace({
     },
     makeSearchable(path, onDone) {
       setScanReq({ kind: "pdf", path, onDone });
+    },
+    async convertOffice(path) {
+      d.toast(`Reading ${baseName(path)}…`);
+      try {
+        const r = await importOffice(path);
+        refresh();
+        const what = extOf(path) === "pptx" ? `${r.pages} slide${r.pages === 1 ? "" : "s"}` : "the document";
+        const notes: string[] = [];
+        if (r.skipped) notes.push(`${r.skipped} picture${r.skipped === 1 ? " is" : "s are"} in a format notes can't show`);
+        if (r.pdfProblem) notes.push(`no PDF copy: ${r.pdfProblem}`);
+        else if (!r.pdf) notes.push("install LibreOffice to also get an exact PDF copy");
+        d.toast(`Made a note from ${what}${notes.length ? ` (${notes.join("; ")})` : r.pdf ? " and a PDF copy" : ""}.`);
+        open(r.pdf ?? r.note, { newTab: true });
+      } catch (e) {
+        fail(e);
+      }
     },
     toggleAssistant() {
       refreshAi();
@@ -478,9 +499,10 @@ export default function Workspace({
           if (p.type === "drop" && topic && p.paths.length) {
             api
               .importFiles(topic, p.paths)
-              .then((added) => {
+              .then(async (added) => {
                 refresh();
                 d.toast(`Imported ${added.length} file${added.length === 1 ? "" : "s"} into ${baseName(topic)}`);
+                for (const p of added.filter((f) => OFFICE_TYPES.includes(extOf(f)))) await actionsRef.current.convertOffice(p);
               })
               .catch(fail);
           }
@@ -569,7 +591,7 @@ export default function Workspace({
           {body?.kind === "topic" && <TopicView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
           {body?.kind === "pdf" && <PdfView key={`${body.id}:${body.path}:${body.page ?? ""}`} path={body.path} actions={actions} initialPage={body.page} />}
           {body?.kind === "image" && <ImageView key={`${body.id}:${body.path}`} path={body.path} />}
-          {body?.kind === "file" && <OtherFile path={body.path} />}
+          {body?.kind === "file" && <OtherFile path={body.path} actions={actions} />}
           {(body?.kind === "study" || body?.kind === "practice") && (
             <StudyView
               key={`${body.id}:${body.kind}:${body.path}`}
@@ -695,8 +717,25 @@ function EmptyState({ onSearch, onNewSubject, hasContent }: { onSearch: () => vo
   );
 }
 
-function OtherFile({ path }: { path: string }) {
+function OtherFile({ path, actions }: { path: string; actions: WorkspaceActions }) {
   const d = useDialogs();
+  if (OFFICE_TYPES.includes(extOf(path))) {
+    return (
+      <div className="empty-state">
+        <h2>{baseName(path)}</h2>
+        <p className="muted">
+          StudyAid can turn this into a note with its text, pictures{extOf(path) === "pptx" ? " and speaker notes, slide by slide" : ""}, and,
+          if LibreOffice is installed, an exact PDF copy. The original stays here.
+        </p>
+        <div className="dialog-buttons centered">
+          <button className="primary" onClick={() => void actions.convertOffice(path)}>
+            Make a note from it
+          </button>
+          <button onClick={() => api.openInSystem(path).catch((e) => d.toast(String(e.message ?? e), true))}>Open in its usual app</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="empty-state">
       <h2>{baseName(path)}</h2>

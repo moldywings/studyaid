@@ -446,7 +446,7 @@ export function UploadExamModal({
           <h2>Upload an exam</h2>
         </div>
         <p className="muted small">
-          Upload a quiz or exam and its answer key (PDFs, scans or photos).{" "}
+          Upload a quiz or exam and its answer key (PDFs, Word files, scans or photos).{" "}
           {actions.ai.ready
             ? "Your AI then reads them into questions, matched to the key, for you to check."
             : "Once AI is set up, it can read them into questions for you; you can also add questions by hand."}

@@ -106,6 +106,10 @@ export const api = {
   addFile: (topic: string, name: string, bytes: Uint8Array) => callRaw<string>("add_file", bytes, { topic, name }),
   /** Replaces a file, keeping the old version in the trash. Resolves to where the old one went. */
   replaceFile: (path: string, bytes: Uint8Array) => callRaw<string>("replace_file", bytes, { path }),
+  /** Whether LibreOffice is installed (for exact PDF copies of slides and documents). */
+  officeAvailable: () => call<boolean>("office_available"),
+  /** Makes a PDF copy of a PowerPoint or Word file with LibreOffice; null without it. */
+  officeToPdf: (path: string) => call<string | null>("office_to_pdf", { path }),
   /** PDFs whose text search doesn't have yet. */
   unreadPdfs: () => call<string[]>("unread_pdfs"),
   savePdfText: (path: string, pages: string[]) => call<void>("save_pdf_text", { path, pages }),

@@ -271,7 +271,7 @@ export default function Sidebar({
             { label: "New note", onClick: () => actions.newNote(node.path) },
             { label: "Add flashcard", onClick: () => actions.editCard({ topic: node.path }) },
             { label: "Add question", onClick: () => actions.editQuestion({ topic: node.path }) },
-            { label: "Import PDFs or images…", onClick: () => actions.importInto(node.path) },
+            { label: "Import files (PDFs, photos, slides, Word)…", onClick: () => actions.importInto(node.path) },
             ...(node.children.some((c) => c.kind === "image")
               ? [{ label: "Photos to a searchable PDF…", onClick: () => actions.photosToPdf(node.path) }]
               : []),
@@ -292,7 +292,9 @@ export default function Sidebar({
               ? [{ label: "Make a searchable PDF…", onClick: () => actions.photosToPdf(parentOf(node.path), [node.path]) }]
               : node.kind === "pdf"
                 ? [{ label: "Read scanned pages…", onClick: () => actions.makeSearchable(node.path) }]
-                : []),
+                : /\.(pptx|docx)$/i.test(node.path)
+                  ? [{ label: "Make a note from it", onClick: () => void actions.convertOffice(node.path) }]
+                  : []),
             { label: "Rename", onClick: () => actions.rename(node.path) },
             "separator",
             { label: "Move to trash", danger: true, onClick: () => actions.trash(node.path) },

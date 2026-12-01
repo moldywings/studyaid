@@ -148,7 +148,7 @@ function children(dir: string): TreeNode[] {
   for (const d of dirs) {
     if (!d || parent(d) !== dir) continue;
     const name = base(d);
-    if (name === "Cards" || name === "Questions") continue;
+    if (name === "Cards" || name === "Questions" || name === "Attachments") continue;
     if (name === "Exams" && [...dirs].some((x) => Q.examOwner(x) !== null && x.startsWith(`${d}/`))) continue;
     const note = files.has(join(d, `${name}.md`)) ? join(d, `${name}.md`) : undefined;
     const cardCount = [...files.keys()].filter((f) => parent(f) === join(d, "Cards")).length;
@@ -453,6 +453,7 @@ const commands: Record<string, (a: any) => unknown> = {
     return t;
   },
   add_file: ({ topic, name, bytes }: { topic: string; name: string; bytes: Uint8Array }) => {
+    if (base(topic) === "Attachments" && dirs.has(parent(topic))) mkdirs(topic);
     if (!topic || !dirs.has(topic)) fail(`${topic} was not found`);
     let path = join(topic, name);
     const dot = name.lastIndexOf(".");
@@ -469,6 +470,8 @@ const commands: Record<string, (a: any) => unknown> = {
     pdfText.delete(path);
     return t;
   },
+  office_available: () => false,
+  office_to_pdf: () => null,
   unread_pdfs: () => [...files.keys()].filter((f) => f.endsWith(".pdf") && !pdfText.has(f)),
   save_pdf_text: ({ path, pages }: { path: string; pages: string[] }) => {
     if (!files.has(path)) fail(`${path} was not found`);

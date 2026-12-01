@@ -2604,3 +2604,9 @@ button.file-chip:hover {
 .pdf-scan-banner span {
   flex: 1;
 }
+.dialog-buttons.centered {
+  justify-content: center;
+}
+.empty-state > p {
+  max-width: 560px;
+}

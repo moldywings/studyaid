@@ -12,7 +12,7 @@ const CHANGES: AssistantOp[] = ["create_topic", "create_note", "append_note", "r
 export const changesLibrary = (s: AssistantStep) => CHANGES.includes(s.op);
 
 /** Folder names a topic can't take (they hold StudyAid's own items). */
-const RESERVED = ["cards", "questions"];
+const RESERVED = ["cards", "questions", "attachments"];
 const BAD_NAME = /[\\/:*?"<>|#^[\]]/;
 
 // ---- What the assistant is told -----------------------------------------

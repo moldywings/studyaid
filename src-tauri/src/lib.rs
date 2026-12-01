@@ -1,6 +1,7 @@
 //! The desktop shell: exposes the core library to the UI as Tauri commands.
 
 mod ai;
+mod office;
 mod secrets;
 mod settings;
 
@@ -25,7 +26,7 @@ use tauri_plugin_opener::OpenerExt;
 use settings::Settings;
 
 #[derive(Default)]
-struct AppState {
+pub(crate) struct AppState {
     vault: Mutex<Option<Vault>>,
 }
 
@@ -39,7 +40,7 @@ fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
 
-fn with_vault<T>(
+pub(crate) fn with_vault<T>(
     state: &State<AppState>,
     f: impl FnOnce(&Vault) -> studyaid_core::Result<T>,
 ) -> CmdResult<T> {
@@ -570,6 +571,8 @@ pub fn run() {
             move_entry,
             trash_entry,
             restore_trashed,
+            office::office_available,
+            office::office_to_pdf,
             add_file,
             replace_file,
             unread_pdfs,

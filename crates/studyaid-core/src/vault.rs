@@ -134,7 +134,7 @@ impl Vault {
             let Some(rel) = self.rel(&path) else { continue };
             let ft = entry.file_type().at(&path)?;
             if ft.is_dir() {
-                if RESERVED_DIRS.contains(&name.as_str()) {
+                if RESERVED_DIRS.contains(&name.as_str()) || crate::exams::is_exams_dir(&path) {
                     continue;
                 }
                 let note_name = format!("{name}.md");

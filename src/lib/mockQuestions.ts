@@ -117,6 +117,7 @@ function fill(text: string, vals: Record<string, number>) {
 
 function order(q: Question, r: () => number) {
   const idx = q.choices.map((_c, i) => i);
+  if (q.exam) return idx;
   return q.choices.some((c) => /of the above/i.test(c.text)) ? idx : shuffle(idx, r);
 }
 
@@ -235,10 +236,14 @@ export function parseQuestion(fs: MockFs, path: string): Question {
     const x = /^\[([ xX])\]\s*(.*)$/.exec(l);
     return x ? { text: x[2], correct: x[1] !== " " } : { text: l, correct: false };
   });
+  const location = fs.parent(fs.parent(path));
+  const owner = examOwner(location);
   return {
     id: props.id ?? path,
     path,
-    topic: fs.parent(fs.parent(path)),
+    topic: owner === null ? location : props.covers || owner,
+    exam: owner === null ? null : location,
+    number: props.number || null,
     kind: (props.kind as QuestionKind) ?? "short-answer",
     prompt: prompt.join("\n").trim(),
     choices,
@@ -288,6 +293,8 @@ export function writeQuestion(fs: MockFs, input: QuestionInput & { id?: string; 
     `kind: ${input.kind}`,
     `created: ${created}`,
     input.source ? `source: "${input.source}"` : "",
+    examOwner(input.topic) !== null && input.covers && input.covers !== examOwner(input.topic) ? `covers: ${input.covers}` : "",
+    examOwner(input.topic) !== null && input.number ? `number: "${input.number}"` : "",
     input.kind === "template" ? `decimals: ${input.decimals ?? 2}` : "",
     input.kind === "template" && input.unit ? `unit: ${input.unit}` : "",
   ].filter(Boolean);
@@ -304,14 +311,25 @@ export function writeQuestion(fs: MockFs, input: QuestionInput & { id?: string; 
   return path;
 }
 
+/** When `location` is an uploaded exam's folder, the topic it belongs to. */
+export function examOwner(location: string): string | null {
+  const m = /^(.+)\/Exams\/(My exams|Past exams)\/[^/]+$/.exec(location);
+  return m ? m[1] : null;
+}
+
+const naturalKey = (s: string) => s.replace(/\d+/g, (d) => d.padStart(8, "0")).toLowerCase();
+
 export function questionsUnder(fs: MockFs, topic: string, recursive: boolean): Question[] {
   return [...fs.files.keys()]
     .filter((f) => f.endsWith(".md") && fs.base(fs.parent(f)) === "Questions")
     .filter((f) => {
       const t = fs.parent(fs.parent(f));
+      // Uploaded exams are kept apart from a topic's own questions.
+      if (t !== topic && examOwner(t) !== null) return false;
       return recursive ? t === topic || t.startsWith(`${topic}/`) || topic === "" : t === topic;
     })
-    .map((f) => parseQuestion(fs, f));
+    .map((f) => parseQuestion(fs, f))
+    .sort((a, b) => naturalKey(a.number ?? "~").localeCompare(naturalKey(b.number ?? "~")));
 }
 
 export function seedQuestions(fs: MockFs) {
@@ -378,6 +396,8 @@ export function seedQuestions(fs: MockFs) {
 // ---- Attempts and weak areas -------------------------------------------------
 
 interface MockAttempt {
+  exam?: string;
+  score?: number;
   date: string;
   path: string;
   topic: string;

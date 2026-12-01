@@ -17,6 +17,11 @@ import type {
   KnownVault,
   ModelInfo,
   ProviderKind,
+  ExamGroup,
+  ExamPart,
+  ExamQuestion,
+  ExamRun,
+  ExamSet,
   Question,
   QuestionFields,
   QuestionInput,
@@ -92,6 +97,7 @@ export const api = {
 
   listQuestions: (topic: string, recursive: boolean) => call<Question[]>("list_questions", { topic, recursive }),
   saveQuestion: (input: QuestionInput) => call<Question>("save_question", { input }),
+  readQuestion: (path: string) => call<Question>("read_question", { path }),
   questionInstance: (path: string, seed: number) => call<Instance>("question_instance", { path, seed }),
   previewQuestion: (question: QuestionFields, seed: number) =>
     call<{ instance: Instance; expected: string }>("preview_question", { question, seed }),
@@ -101,6 +107,13 @@ export const api = {
   examQuestions: (topics: string[], count: number, seed: number) =>
     call<Question[]>("exam_questions", { topics, count, seed }),
   weakAreas: (days: number, topic: string | null) => call<WeakAreas>("weak_areas", { days, topic }),
+
+  listExams: () => call<ExamSet[]>("list_exams"),
+  readExam: (path: string) => call<ExamSet>("read_exam", { path }),
+  createExam: (topic: string, name: string, group: ExamGroup) => call<ExamSet>("create_exam", { topic, name, group }),
+  setExamGroup: (path: string, group: ExamGroup) => call<string>("set_exam_group", { path, group }),
+  setExamFiles: (path: string, paper: string[], key: string[]) => call<ExamSet>("set_exam_files", { path, paper, key }),
+  examRuns: () => call<ExamRun[]>("exam_runs"),
 };
 
 /** A seed for a fresh version of a question (whole numbers JavaScript can hold exactly). */
@@ -129,6 +142,10 @@ export const ai = {
     call<{ grades: Grade[]; costUsd: number }>("ai_grade_written", { answers }),
   gradePhoto: (question: string, expected: string, photos: { mediaType: string; data: string }[]) =>
     call<Grade & { transcription: string; costUsd: number }>("ai_grade_photo", { question, expected, photos }),
+  estimateExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_exam", { owner, topics, paper, key }),
+  readExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null) =>
+    call<{ questions: ExamQuestion[]; costUsd: number }>("ai_read_exam", { owner, topics, paper, key }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };

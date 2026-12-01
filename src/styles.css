@@ -2157,3 +2157,196 @@ button.small {
 .ai-question-summary .markdown p {
   margin: 2px 0;
 }
+
+/* ---- Uploaded exams and the Exams page ------------------------------------ */
+
+.exams-home,
+.exam-set-view {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 24px 32px 64px;
+}
+.exams-home h2,
+.exam-set-view h2 {
+  font-size: 15px;
+  margin: 28px 0 8px;
+}
+.exams-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.exam-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.exam-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+}
+.exam-row + .exam-row {
+  border-top: 1px solid var(--border);
+}
+.exam-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+}
+button.exam-row-main:hover .exam-row-name {
+  color: var(--accent);
+}
+.exam-row-name {
+  font-weight: 500;
+}
+.exam-folder {
+  margin-top: 28px;
+}
+.exam-folder > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 15px;
+  margin-bottom: 8px;
+  list-style-position: outside;
+}
+.exam-folder-icon {
+  margin-right: 2px;
+}
+.exam-set-crumb {
+  margin: 0 0 4px;
+}
+.exam-set-view h1 {
+  margin: 0 0 12px;
+}
+.exam-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 18px;
+}
+.exam-files > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.exam-files > div > .muted:first-child {
+  min-width: 90px;
+}
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-alt);
+  color: var(--text);
+  font-size: 12.5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.file-chip:hover {
+  border-color: var(--accent);
+}
+.file-chip .icon-button {
+  padding: 0 2px;
+  font-size: 13px;
+}
+.exam-runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.exam-runs li {
+  display: flex;
+  gap: 16px;
+}
+.exam-set-view .card-row-main {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.upload-exam {
+  width: min(560px, calc(100vw - 32px));
+}
+.upload-files .upload-file-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.radio-row {
+  border: none;
+  padding: 0;
+  margin: 4px 0 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.read-exam {
+  width: min(760px, calc(100vw - 32px));
+}
+.read-exam-files {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.read-exam-progress {
+  font-style: italic;
+}
+.exam-number-input {
+  width: 52px;
+  padding: 2px 6px;
+  font-weight: 600;
+}
+.ai-question-head select.small {
+  font-size: 12px;
+  padding: 1px 4px;
+  max-width: 220px;
+}
+.pill.warn {
+  background: color-mix(in srgb, var(--warning) 25%, transparent);
+  color: var(--text);
+}
+.exam-answer p {
+  margin: 2px 0;
+}
+.exam-question-fields {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 10px;
+}
+.read-exam .ai-question-head {
+  justify-content: flex-start;
+  gap: 6px;
+}
+.read-exam .ai-question-head .spacer {
+  flex: 1;
+}
+.tile.tile-add {
+  border-style: dashed;
+  justify-content: center;
+  color: var(--text-muted);
+}

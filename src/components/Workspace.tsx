@@ -5,6 +5,7 @@ import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
 import { QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
 import { ExamView, WeakAreasView } from "./Exam";
+import { ExamSetView, ExamsHome, ReadExamModal, UploadExamModal } from "./ExamSets";
 import { useDialogs } from "./Dialogs";
 import Sidebar from "./Sidebar";
 import NoteView from "./NoteView";
@@ -16,7 +17,20 @@ import SettingsView from "./SettingsView";
 import SearchModal from "./SearchModal";
 import CardEditor, { type CardDraft } from "./CardEditor";
 
-export type TabKind = "note" | "topic" | "pdf" | "image" | "file" | "study" | "practice" | "quiz" | "exam" | "weak" | "settings";
+export type TabKind =
+  | "note"
+  | "topic"
+  | "pdf"
+  | "image"
+  | "file"
+  | "study"
+  | "practice"
+  | "quiz"
+  | "exam"
+  | "exams"
+  | "examset"
+  | "weak"
+  | "settings";
 
 /** Tabs that stay open when you click something else, instead of being replaced. */
 const STICKY: TabKind[] = ["study", "practice", "quiz", "exam", "settings"];
@@ -29,6 +43,10 @@ export interface Tab {
   page?: number;
   /** Topics an exam starts with. */
   topics?: string[];
+  /** An uploaded exam to take. */
+  set?: string;
+  /** Questions to take again. */
+  questions?: string[];
 }
 
 export interface OpenOptions {
@@ -36,6 +54,8 @@ export interface OpenOptions {
   kind?: TabKind;
   page?: number;
   topics?: string[];
+  set?: string;
+  questions?: string[];
 }
 
 /** Things any view can ask the workspace to do. */
@@ -49,8 +69,17 @@ export interface WorkspaceActions {
   editQuestion(draft: QuestionDraft): void;
   /** Questions from a topic, one at a time, checked as you go. */
   quiz(topic: string): void;
-  /** A new exam, optionally starting with these topics ticked. */
+  /** A new exam from your questions, optionally with these topics ticked. */
   exam(topics?: string[]): void;
+  /** The exams page: your uploaded exams and past generated ones. */
+  exams(): void;
+  /** Take an uploaded exam. */
+  takeExam(set: string): void;
+  /** Take the same questions as an earlier exam. */
+  retakeExam(questions: string[]): void;
+  uploadExam(topic?: string): void;
+  /** Have the AI read an uploaded exam's paper and key into questions. */
+  readExam(set: string): void;
   weakAreas(): void;
   generateQuestions(req: GenerateRequest): void;
   /** Call after an AI request so the spending bar updates. */
@@ -93,7 +122,11 @@ function tabTitle(tab: Tab): string {
     case "quiz":
       return `Quiz: ${baseName(tab.path)}`;
     case "exam":
-      return "Exam";
+      return tab.set ? `Exam: ${baseName(tab.set)}` : "Exam";
+    case "exams":
+      return "Exams";
+    case "examset":
+      return `📝 ${baseName(tab.path)}`;
     case "weak":
       return "Weak areas";
     case "settings":
@@ -129,6 +162,8 @@ export default function Workspace({
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [generateReq, setGenerateReq] = useState<GenerateRequest | null>(null);
   const [explainReq, setExplainReq] = useState<ExplainRequest | null>(null);
+  const [uploadReq, setUploadReq] = useState<{ topic: string } | null>(null);
+  const [readReq, setReadReq] = useState<string | null>(null);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -175,11 +210,11 @@ export default function Workspace({
     // Like Obsidian, a click replaces the current tab, except a study
     // session or settings, which stay open.
     if (!opts.newTab && current && !STICKY.includes(current.kind)) {
-      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics } : t)));
+      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions } : t)));
       return;
     }
     const id = nextId.current++;
-    setTabs([...ts, { id, kind, path, page, topics: opts.topics }]);
+    setTabs([...ts, { id, kind, path, page, topics: opts.topics, set: opts.set, questions: opts.questions }]);
     setActive(id);
   }, []);
 
@@ -234,6 +269,26 @@ export default function Workspace({
     exam(topics) {
       refreshAi();
       open(`exam:${nextId.current}`, { kind: "exam", newTab: true, topics: topics ?? [] });
+    },
+    exams() {
+      refreshAi();
+      open("exams", { kind: "exams" });
+    },
+    takeExam(set) {
+      refreshAi();
+      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, set });
+    },
+    retakeExam(questions) {
+      refreshAi();
+      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, questions });
+    },
+    uploadExam(topic) {
+      refreshAi();
+      setUploadReq({ topic: topic ?? "" });
+    },
+    readExam(set) {
+      refreshAi();
+      setReadReq(set);
     },
     weakAreas() {
       open("", { kind: "weak", newTab: true });
@@ -400,6 +455,7 @@ export default function Workspace({
     setGenerateReq(null);
     setQuestionsReq(null);
     setExplainReq(null);
+    setReadReq(null);
     open("", { kind: "settings", newTab: true });
     requestAnimationFrame(() => document.getElementById("settings-ai")?.scrollIntoView());
   };
@@ -475,8 +531,18 @@ export default function Workspace({
           )}
           {body?.kind === "quiz" && <QuizView key={`${body.id}:${body.path}`} topic={body.path} actions={actions} />}
           {body?.kind === "exam" && (
-            <ExamView key={body.id} tree={tree} initialTopics={body.topics ?? []} defaultCount={settings.examQuestions ?? 20} actions={actions} />
+            <ExamView
+              key={body.id}
+              tree={tree}
+              initialTopics={body.topics ?? []}
+              defaultCount={settings.examQuestions ?? 20}
+              set={body.set}
+              questions={body.questions}
+              actions={actions}
+            />
           )}
+          {body?.kind === "exams" && <ExamsHome key={body.id} tree={tree} actions={actions} />}
+          {body?.kind === "examset" && <ExamSetView key={`${body.id}:${body.path}`} path={body.path} tree={tree} actions={actions} />}
           {body?.kind === "weak" && <WeakAreasView key={body.id} actions={actions} />}
           {body?.kind === "settings" && (
             <SettingsView settings={settings} onChange={onSettings} vault={vault} onAiChange={refreshAi} />
@@ -510,6 +576,18 @@ export default function Workspace({
           status={aiStatus}
           actions={actions}
           onClose={() => setExplainReq(null)}
+          onSetup={openAiSettings}
+          onSpent={refreshAi}
+        />
+      )}
+      {uploadReq && <UploadExamModal tree={tree} initialTopic={uploadReq.topic} actions={actions} onClose={() => setUploadReq(null)} />}
+      {readReq && (
+        <ReadExamModal
+          path={readReq}
+          tree={tree}
+          status={aiStatus}
+          actions={actions}
+          onClose={() => setReadReq(null)}
           onSetup={openAiSettings}
           onSpent={refreshAi}
         />

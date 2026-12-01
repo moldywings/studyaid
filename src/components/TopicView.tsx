@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { stripExt } from "../lib/paths";
-import type { DeckSummary, TreeNode } from "../lib/types";
+import type { DeckSummary, ExamSet, TreeNode } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import NoteView from "./NoteView";
 import CardList from "./CardList";
@@ -24,6 +24,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
   const [summary, setSummary] = useState<DeckSummary | null>(null);
   const [section, setSection] = useState<"overview" | "cards" | "questions">("overview");
   const [questionCount, setQuestionCount] = useState<number | null>(null);
+  const [exams, setExams] = useState<ExamSet[]>([]);
   const node = findNode(tree, topic);
 
   useEffect(() => {
@@ -32,6 +33,10 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
       .listQuestions(topic, true)
       .then((qs) => setQuestionCount(qs.length))
       .catch(() => setQuestionCount(null));
+    api
+      .listExams()
+      .then((all) => setExams(all.filter((e) => e.topic === topic)))
+      .catch(() => setExams([]));
   }, [topic, actions.version]);
 
   if (!node) {
@@ -119,7 +124,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             </button>
           )}
 
-          {(subtopics.length > 0 || files.length > 0) && (
+          {(subtopics.length > 0 || files.length > 0 || exams.length > 0) && (
             <div className="topic-contents">
               {subtopics.length > 0 && (
                 <section>
@@ -136,6 +141,25 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                         </span>
                       </button>
                     ))}
+                  </div>
+                </section>
+              )}
+              {exams.length > 0 && (
+                <section>
+                  <h3>Exams</h3>
+                  <div className="tile-grid">
+                    {exams.map((e) => (
+                      <button key={e.path} className="tile" onClick={() => actions.open(e.path, { kind: "examset" })}>
+                        <span className="tile-title">📝 {e.name}</span>
+                        <span className="muted small">
+                          {e.group === "past" ? "Past exam" : "Your exam"} · {e.questions} questions
+                          {e.runs[0] ? ` · last ${Math.round((e.runs[0].score / Math.max(1, e.runs[0].total)) * 100)}%` : ""}
+                        </span>
+                      </button>
+                    ))}
+                    <button className="tile tile-add" onClick={() => actions.uploadExam(topic)}>
+                      <span className="tile-title">⇪ Upload an exam</span>
+                    </button>
                   </div>
                 </section>
               )}

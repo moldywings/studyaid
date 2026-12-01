@@ -4,7 +4,7 @@
 
 import type { AiSettings, Card, CardInput, DeckSummary, Hit, ModelInfo, ProviderKind, Rating, Schedule, Settings, TreeNode } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
-import type { QuestionFields, QuestionInput, Response } from "./types";
+import type { ExamGroup, ExamPart, ExamRun, ExamSet, QuestionFields, QuestionInput, Response } from "./types";
 import * as Q from "./mockQuestions";
 
 const files = new Map<string, string | Uint8Array>();
@@ -149,6 +149,7 @@ function children(dir: string): TreeNode[] {
     if (!d || parent(d) !== dir) continue;
     const name = base(d);
     if (name === "Cards" || name === "Questions") continue;
+    if (name === "Exams" && [...dirs].some((x) => Q.examOwner(x) !== null && x.startsWith(`${d}/`))) continue;
     const note = files.has(join(d, `${name}.md`)) ? join(d, `${name}.md`) : undefined;
     const cardCount = [...files.keys()].filter((f) => parent(f) === join(d, "Cards")).length;
     topics.push({ name, path: d, kind: "topic", note, cardCount, children: children(d) });
@@ -316,6 +317,48 @@ function logCard(path: string, rating: Rating) {
 
 const shuffled = <T,>(xs: T[]) => xs.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
 
+function examRuns(): ExamRun[] {
+  const runs = new Map<string, ExamRun>();
+  for (const a of Q.attempts) {
+    if (!a.exam) continue;
+    let r = runs.get(a.exam);
+    if (!r) {
+      r = { id: a.exam, exam: a.exam.includes("#") ? a.exam.slice(0, a.exam.indexOf("#")) : null, date: a.date, score: 0, total: 0, questions: [], topics: [] };
+      runs.set(a.exam, r);
+    }
+    if (!r.questions.includes(a.path)) {
+      r.questions.push(a.path);
+      r.total++;
+    }
+    r.score += a.score ?? (a.correct ? 1 : 0);
+    if (!r.topics.includes(a.topic)) r.topics.push(a.topic);
+  }
+  return [...runs.values()].reverse();
+}
+
+// Which files of each uploaded exam are the paper and the key (the desktop
+// app keeps this in the exam's note).
+const examFiles = new Map<string, { paper: string[]; key: string[] }>();
+
+function readExam(path: string): ExamSet {
+  const name = base(path);
+  const note = files.has(`${path}/${name}.md`) ? `${path}/${name}.md` : null;
+  const created = note ? (/created: (\S+)/.exec(files.get(note) as string)?.[1] ?? null) : null;
+  return {
+    path,
+    name,
+    topic: Q.examOwner(path)!,
+    group: parent(path).endsWith("Past exams") ? "past" : "mine",
+    created,
+    note,
+    files: [...files.keys()].filter((f) => parent(f) === path && f !== note).sort(),
+    paper: (examFiles.get(path)?.paper ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
+    key: (examFiles.get(path)?.key ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
+    questions: Q.questionsUnder(qfs, path, false).length,
+    runs: examRuns().filter((r) => r.exam === path),
+  };
+}
+
 const commands: Record<string, (a: any) => unknown> = {
   startup: () => ({ settings, vault: vaultOpen ? { name: "Sample vault (browser preview)", path: "(in memory)" } : null }),
   save_settings: ({ settings: s }: { settings: Settings }) => {
@@ -466,9 +509,13 @@ const commands: Record<string, (a: any) => unknown> = {
       fail(e instanceof Error ? e.message : String(e));
     }
   },
+  read_question: ({ path }: { path: string }) => {
+    if (!files.has(path)) fail(`${path} was not found`);
+    return Q.parseQuestion(qfs, path);
+  },
   question_instance: ({ path, seed }: { path: string; seed: number }) => Q.instance(Q.parseQuestion(qfs, path), seed),
   preview_question: ({ question, seed }: { question: QuestionFields; seed: number }) => {
-    const q = { ...question, id: `preview-${question.prompt}`, path: "", topic: "", decimals: question.decimals ?? 2, source: null, created: null };
+    const q = { ...question, id: `preview-${question.prompt}`, path: "", topic: "", decimals: question.decimals ?? 2, source: null, created: null, exam: null, number: null };
     try {
       Q.validate(q);
       return { instance: Q.instance(q, seed), expected: Q.grade(q, seed, { choices: [], text: "", blanks: [] }).expected };
@@ -478,9 +525,9 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   grade_answer: ({ path, seed, response }: { path: string; seed: number; response: Response }) =>
     Q.grade(Q.parseQuestion(qfs, path), seed, response),
-  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean } }) => {
+  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean; score?: number; exam?: string } }) => {
     const q = Q.parseQuestion(qfs, attempt.path);
-    Q.attempts.push({ date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
+    Q.attempts.push({ exam: attempt.exam, score: attempt.score ?? (attempt.correct ? 1 : 0), date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
   },
   exam_questions: ({ topics, count }: { topics: string[]; count: number }) => {
     const seen = new Set<string>();
@@ -488,6 +535,42 @@ const commands: Record<string, (a: any) => unknown> = {
     return shuffled(all).slice(0, count);
   },
   weak_areas: ({ topic }: { topic: string | null }) => Q.weakAreas(qfs, topic),
+  list_exams: () => {
+    const out: ExamSet[] = [];
+    for (const d of dirs) if (Q.examOwner(d) !== null) out.push(readExam(d));
+    return out.sort((a, b) => a.topic.localeCompare(b.topic) || Number(a.group === "past") - Number(b.group === "past") || a.name.localeCompare(b.name));
+  },
+  read_exam: ({ path }: { path: string }) => {
+    if (!dirs.has(path) || Q.examOwner(path) === null) fail(`${path} was not found`);
+    return readExam(path);
+  },
+  create_exam: ({ topic, name, group }: { topic: string; name: string; group: ExamGroup }) => {
+    const n = name.trim();
+    if (!n || /[\\/:*?"<>|#^[\]]/.test(n)) fail(`invalid name: ${name}`);
+    const path = `${topic}/Exams/${group === "past" ? "Past exams" : "My exams"}/${n}`;
+    if (dirs.has(path)) fail(`${path} already exists`);
+    mkdirs(path);
+    files.set(`${path}/${n}.md`, `---\ntype: exam\ncreated: ${today()}\n---\n# ${n}\n\n`);
+    return readExam(path);
+  },
+  set_exam_group: ({ path, group }: { path: string; group: ExamGroup }) => {
+    const owner = Q.examOwner(path)!;
+    const to = `${owner}/Exams/${group === "past" ? "Past exams" : "My exams"}/${base(path)}`;
+    if (to === path) return to;
+    if (dirs.has(to)) fail(`${to} already exists`);
+    mkdirs(parent(to));
+    moveTree(path, to);
+    const meta = examFiles.get(path);
+    if (meta) examFiles.set(to, meta);
+    for (const a of Q.attempts) if (a.exam?.startsWith(`${path}#`)) a.exam = to + a.exam.slice(path.length);
+    for (const a of Q.attempts) if (a.path.startsWith(`${path}/`)) a.path = to + a.path.slice(path.length);
+    return to;
+  },
+  set_exam_files: ({ path, paper, key }: { path: string; paper: string[]; key: string[] }) => {
+    examFiles.set(path, { paper: paper.map(base), key: key.map(base) });
+    return readExam(path);
+  },
+  exam_runs: () => examRuns(),
   review_preview: ({ path }: { path: string }) => {
     const s = parseCard(path).schedule;
     return {
@@ -702,6 +785,50 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       };
     });
     return { grades, costUsd: cost };
+  },
+  ai_estimate_exam: ({ paper, key }: { paper: ExamPart; key: ExamPart | null }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.smartModel || aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.smartModel || aiSettings.fastModel} in Settings first.`);
+    const pics = paper.images.length + (key?.images.length ?? 0);
+    const max = (((paper.text.length + (key?.text.length ?? 0)) / 2.5 + 2500 + pics * 5000) * p.input + 16000 * p.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // Pretend reading: "1. Question" lines on the paper, "1. Answer" lines in
+  // the key, and "A) choice" lines under a question.
+  ai_read_exam: async ({ topics, paper, key }: { topics: string[]; paper: ExamPart; key: ExamPart | null }) => {
+    aiReady();
+    await wait(900);
+    const numbered = (text: string) => {
+      const out: { n: string; text: string; choices: string[] }[] = [];
+      for (const line of text.split("\n")) {
+        const q = /^\s*(?:Q(?:uestion)?\s*)?(\d+[a-z]?)[.):]\s+(.*)$/i.exec(line);
+        const c = /^\s*\(?([A-Ea-e])[.)]\s+(.*)$/.exec(line);
+        if (q) out.push({ n: q[1], text: q[2].trim(), choices: [] });
+        else if (c && out.length) out[out.length - 1].choices.push(c[2].trim());
+        else if (line.trim() && out.length) out[out.length - 1].text += `\n${line.trim()}`;
+      }
+      return out;
+    };
+    const answers = new Map(numbered(key?.text ?? "").map((a) => [a.n, a.text]));
+    const blank = { choices: [], answer: "", explanation: "", variables: [], conditions: [], decimals: null, unit: null };
+    const questions = numbered(paper.text).map((q, i) => {
+      const a = answers.get(q.n) ?? "";
+      const topic = topics.length ? topics[i % topics.length] : "";
+      const explanation = a ? "" : "Not in the answer key. (Browser preview: no real model read this.)";
+      if (q.choices.length) {
+        const letter = a.trim().charAt(0).toUpperCase();
+        return { ...blank, number: q.n, topic, kind: "multiple-choice", prompt: q.text, explanation, choices: q.choices.map((t, j) => ({ text: t, correct: "ABCDE"[j] === letter })) };
+      }
+      if (/^(true|false)$/i.test(a.trim())) return { ...blank, number: q.n, topic, kind: "true-false", prompt: q.text, answer: a.trim(), explanation };
+      if (/^-?[\d.]+\s*[a-zA-Z/%]*$/.test(a.trim()) && a.trim()) {
+        const [, num, unit] = /^(-?[\d.]+)\s*(.*)$/.exec(a.trim())!;
+        return { ...blank, number: q.n, topic, kind: "template", prompt: q.text, answer: num, decimals: (num.split(".")[1] ?? "").length, unit: unit || null, explanation };
+      }
+      return { ...blank, number: q.n, topic, kind: "short-answer", prompt: q.text, answer: a || "(No answer in the key.)", explanation };
+    });
+    if (!questions.length) fail("The model's answer didn't have the expected shape: no questions were found in the exam.");
+    return { questions, costUsd: aiCharge(0.02) };
   },
   ai_grade_photo: async () => {
     aiReady();

@@ -40,8 +40,9 @@ pub fn fingerprint(task: &str, model: &str, req: &ChatRequest) -> u64 {
 /// roughly 1,000 to 5,000 tokens for a photo depending on its size, and
 /// the app shrinks photos to at most 1,600 pixels before sending them.
 pub const IMAGE_TOKENS: u64 = 5_000;
-/// Photos per request, and the largest photo accepted (base64 bytes).
-pub const MAX_IMAGES: usize = 4;
+/// Pictures per request (pages of a scanned exam, or photos of working),
+/// and the largest picture accepted (base64 bytes).
+pub const MAX_IMAGES: usize = 20;
 pub const MAX_IMAGE_BYTES: usize = 6_000_000;
 
 pub fn input_estimate(req: &ChatRequest) -> u64 {
@@ -58,12 +59,13 @@ pub fn input_estimate(req: &ChatRequest) -> u64 {
 
 pub fn check_size(req: &ChatRequest) -> Result<(), String> {
     if req.images.len() > MAX_IMAGES {
-        return Err(format!("Send at most {MAX_IMAGES} photos at a time."));
+        return Err(format!("Send at most {MAX_IMAGES} pages or photos at a time."));
     }
     if req.images.iter().any(|i| i.data.len() > MAX_IMAGE_BYTES) {
         return Err("That photo is too large. Try a smaller one.".into());
     }
-    let n = input_estimate(req);
+    // Pictures are limited by count above; this limits the text.
+    let n = input_estimate(req) - IMAGE_TOKENS * req.images.len() as u64;
     if n > MAX_INPUT_TOKENS {
         Err(format!(
             "That's too much text for one request (about {} words; the limit is about {}). Select a smaller part and try again.",
@@ -338,6 +340,26 @@ pub fn questions_request(
     }
 }
 
+/// Trims a question's fields and empties the ones its kind doesn't use.
+fn clean_question(q: &mut GeneratedQuestion) {
+    q.prompt = q.prompt.trim().to_string();
+    q.answer = q.answer.trim().to_string();
+    q.explanation = q.explanation.trim().to_string();
+    q.choices.retain(|c| !c.text.trim().is_empty());
+    q.variables.retain(|v| !v.trim().is_empty());
+    q.conditions.retain(|c| !c.trim().is_empty());
+    q.unit = q.unit.take().filter(|u| !u.trim().is_empty());
+    if q.kind != QuestionKind::Template {
+        q.variables.clear();
+        q.conditions.clear();
+        q.decimals = None;
+        q.unit = None;
+    }
+    if q.kind != QuestionKind::MultipleChoice {
+        q.choices.clear();
+    }
+}
+
 /// Reads the model's questions and keeps only those the app can show and
 /// mark, so a broken template never reaches the student.
 pub fn parse_questions(text: &str, max: u32) -> Result<Vec<GeneratedQuestion>, String> {
@@ -350,22 +372,7 @@ pub fn parse_questions(text: &str, max: u32) -> Result<Vec<GeneratedQuestion>, S
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for mut q in answer.questions {
-        q.prompt = q.prompt.trim().to_string();
-        q.answer = q.answer.trim().to_string();
-        q.explanation = q.explanation.trim().to_string();
-        q.choices.retain(|c| !c.text.trim().is_empty());
-        q.variables.retain(|v| !v.trim().is_empty());
-        q.conditions.retain(|c| !c.trim().is_empty());
-        q.unit = q.unit.filter(|u| !u.trim().is_empty());
-        if q.kind != QuestionKind::Template {
-            q.variables.clear();
-            q.conditions.clear();
-            q.decimals = None;
-            q.unit = None;
-        }
-        if q.kind != QuestionKind::MultipleChoice {
-            q.choices.clear();
-        }
+        clean_question(&mut q);
         if !seen.insert(q.prompt.to_lowercase()) {
             continue;
         }
@@ -378,6 +385,166 @@ pub fn parse_questions(text: &str, max: u32) -> Result<Vec<GeneratedQuestion>, S
     }
     if out.is_empty() {
         return Err("the answer had no usable questions".into());
+    }
+    Ok(out)
+}
+
+// ---- Uploaded exams -------------------------------------------------------
+
+/// Most questions read from one exam.
+pub const MAX_EXAM_QUESTIONS: usize = 150;
+
+/// A question read from an uploaded exam, with its number on the paper and
+/// the topic it tests ("" when none fits).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamQuestion {
+    #[serde(default)]
+    pub number: String,
+    #[serde(default)]
+    pub topic: String,
+    #[serde(flatten)]
+    pub question: GeneratedQuestion,
+}
+
+/// Text from the exam paper or its answer key. Scanned pages are sent as
+/// pictures; the text says where they go.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamPart {
+    pub text: String,
+    #[serde(default)]
+    pub images: Vec<Image>,
+}
+
+fn exam_schema() -> Value {
+    let mut schema = questions_schema();
+    let item = &mut schema["properties"]["questions"]["items"];
+    item["properties"]["number"] = json!({"type": "string"});
+    item["properties"]["topic"] = json!({"type": "string"});
+    let required = item["required"].as_array_mut().expect("required is a list");
+    required.insert(0, json!("topic"));
+    required.insert(0, json!("number"));
+    schema
+}
+
+const EXAM_SYSTEM: &str = r#"You turn a student's exam or quiz, and its answer key, into questions for their study app, so they can take it again and have it graded.
+
+Copy every question on the paper, in order. Keep the wording, numbers and choices as printed; fix only obvious scanning errors. Make one entry for each part that has its own answer, numbered as on the paper ("3", "3b", "4ii"). When parts share a setup (a passage, table or scenario), repeat what each part needs in its prompt. If a question depends on a diagram or picture you can't reproduce, describe what it shows in the prompt, in square brackets. Leave out instructions to the candidate, mark allocations and blank answer lines.
+
+Take each answer from the answer key, matched by question number. If the key has no answer for a question, or there is no key, work out the answer yourself and begin the explanation with "Not in the answer key." Keep explanations short: why the answer is right, using the key's working when it shows some.
+
+Kinds, and which fields each uses (leave the others empty: "" or [] or 0):
+- "multiple-choice": "choices" as printed and in the same order, without their letters, with "correct": true on the right one (on several only if the question asks for more than one).
+- "true-false": "answer" is "True" or "False".
+- "fill-blank": the blank is written in "prompt" as {{answer}}, with accepted alternatives separated by |.
+- "template": a question whose answer is one number. "answer" is that number, or a plain calculation such as 3/4; "variables" and "conditions" stay empty; "decimals" is how many decimal places it should be checked to (0 for whole numbers); "unit" is its unit, or "".
+- "short-answer": anything else, such as an explanation, a proof, several values or a multi-step answer. "answer" is the model answer from the key, including the key's working.
+
+"topic" is the topic from the list that the question tests, copied exactly, or "" if none fits.
+
+Use Markdown, and LaTeX between $...$ (inline) or $$...$$ (display) for math.
+
+Answer with JSON only, in exactly this shape:
+{"questions": [{"number": "1", "topic": "...", "kind": "...", "prompt": "...", "choices": [{"text": "...", "correct": false}], "answer": "...", "explanation": "...", "variables": [], "conditions": [], "decimals": 0, "unit": ""}]}"#;
+
+/// Reads an uploaded exam and its answer key into questions. `topics` are
+/// the topics a question can be filed under.
+pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option<ExamPart>) -> ChatRequest {
+    let topic_list = if topics.is_empty() {
+        format!("- {owner}")
+    } else {
+        topics.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n")
+    };
+    let (paper_pics, key_pics) = (paper.images.len(), key.as_ref().map_or(0, |k| k.images.len()));
+    let key_text = match &key {
+        Some(k) if !k.text.trim().is_empty() || !k.images.is_empty() => k.text.trim().to_string(),
+        _ => "(No answer key was uploaded. If the paper itself shows answers, use those.)".to_string(),
+    };
+    let mut user = format!(
+        "This exam belongs to the topic {owner}. Its topics:\n{topic_list}\n\n<exam_paper>\n{}\n</exam_paper>\n\n<answer_key>\n{key_text}\n</answer_key>\n",
+        paper.text.trim(),
+    );
+    if paper_pics + key_pics > 0 {
+        user.push_str(&format!(
+            "\nScanned pages and photos are attached as pictures, in order: {}. The text says where each one goes (\"paper picture 2\" is the second picture from the paper).\n",
+            [
+                (paper_pics, "from the exam paper"),
+                (key_pics, "from the answer key"),
+            ]
+            .iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, what)| format!("{n} {what}"))
+            .collect::<Vec<_>>()
+            .join(", then ")
+        ));
+    }
+    let mut images = paper.images;
+    images.extend(key.map(|k| k.images).unwrap_or_default());
+    ChatRequest {
+        system: EXAM_SYSTEM.into(),
+        user,
+        max_tokens: 16_000,
+        json_schema: Some(exam_schema()),
+        quick: false,
+        images,
+    }
+}
+
+/// Reads the model's exam questions. Unlike generated questions, none are
+/// dropped for being imperfect: one that can't be marked automatically
+/// becomes a short-answer question, since the student reviews them all.
+pub fn parse_exam_questions(text: &str, topics: &[String]) -> Result<Vec<ExamQuestion>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        questions: Vec<ExamQuestion>,
+    }
+    let answer: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid question JSON ({e})"))?;
+    let mut out = Vec::new();
+    for mut e in answer.questions.into_iter().take(MAX_EXAM_QUESTIONS) {
+        let q = &mut e.question;
+        // Exam questions keep the paper's numbers.
+        q.variables.clear();
+        q.conditions.clear();
+        clean_question(q);
+        if q.prompt.is_empty() {
+            continue;
+        }
+        if Question::preview(q).validate().is_err() {
+            if q.kind == QuestionKind::MultipleChoice {
+                let letters = "ABCDEFGHIJ".chars();
+                let listed: Vec<String> = q
+                    .choices
+                    .iter()
+                    .zip(letters)
+                    .map(|(c, l)| format!("{l}. {}", c.text))
+                    .collect();
+                if q.answer.is_empty() {
+                    q.answer = q
+                        .choices
+                        .iter()
+                        .filter(|c| c.correct)
+                        .map(|c| c.text.clone())
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                }
+                if !listed.is_empty() {
+                    q.prompt = format!("{}\n\n{}", q.prompt, listed.join("\n"));
+                }
+            } else if q.kind == QuestionKind::FillBlank {
+                q.prompt = q.prompt.replace("{{", "").replace("}}", "");
+            }
+            q.kind = QuestionKind::ShortAnswer;
+            clean_question(q);
+        }
+        e.number = e.number.trim().trim_end_matches(['.', ')']).trim().to_string();
+        let t = e.topic.trim().trim_matches('/');
+        e.topic = topics.iter().find(|x| x.as_str() == t).cloned().unwrap_or_default();
+        out.push(e);
+    }
+    if out.is_empty() {
+        return Err("no questions were found in the exam".into());
     }
     Ok(out)
 }
@@ -719,5 +886,53 @@ mod tests {
             fingerprint("explain", "m", &a),
             fingerprint("explain", "m", &a.clone())
         );
+    }
+
+    #[test]
+    fn exam_request_lists_topics_and_pictures() {
+        let topics = vec!["Biology/Cells".to_string(), "Biology/Genetics".to_string()];
+        let pic = Image { media_type: "image/jpeg".into(), data: "abc".into() };
+        let req = exam_request(
+            "Biology",
+            &topics,
+            ExamPart { text: "1. What is a cell?\n[page 2 is a picture]".into(), images: vec![pic.clone()] },
+            Some(ExamPart { text: "1. The unit of life".into(), images: vec![pic.clone(), pic] }),
+        );
+        assert!(req.user.contains("- Biology/Genetics"));
+        assert!(req.user.contains("<answer_key>\n1. The unit of life"));
+        assert!(req.user.contains("1 from the exam paper, then 2 from the answer key"));
+        assert_eq!(req.images.len(), 3);
+        assert!(check_size(&req).is_ok());
+        let schema = req.json_schema.unwrap();
+        assert_eq!(schema["properties"]["questions"]["items"]["required"][0], "number");
+
+        let no_key = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None);
+        assert!(no_key.user.contains("No answer key was uploaded"));
+        assert!(no_key.user.contains("- Biology"));
+    }
+
+    #[test]
+    fn exam_questions_are_kept_and_downgraded_when_needed() {
+        let topics = vec!["Biology/Cells".to_string()];
+        let text = r#"{"questions":[
+          {"number":"1.","topic":"Biology/Cells","kind":"multiple-choice","prompt":"Powerhouse?","choices":[{"text":"Nucleus","correct":false},{"text":"Mitochondria","correct":true}],"answer":"","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"2a","topic":"Nowhere","kind":"template","prompt":"How many chromosomes?","choices":[],"answer":"46","explanation":"","variables":["x: 1 to 3"],"conditions":[],"decimals":0,"unit":""},
+          {"number":"2b","topic":"","kind":"multiple-choice","prompt":"Pick one","choices":[{"text":"Red","correct":false},{"text":"Blue","correct":false}],"answer":"Blue","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"3","topic":"","kind":"template","prompt":"Explain osmosis","choices":[],"answer":"water moves","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"4","topic":"","kind":"short-answer","prompt":"  ","choices":[],"answer":"","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}
+        ]}"#;
+        let qs = parse_exam_questions(text, &topics).unwrap();
+        assert_eq!(qs.len(), 4);
+        assert_eq!((qs[0].number.as_str(), qs[0].topic.as_str()), ("1", "Biology/Cells"));
+        assert_eq!(qs[1].topic, "", "unknown topics are dropped");
+        assert_eq!(qs[1].question.kind, QuestionKind::Template);
+        assert!(qs[1].question.variables.is_empty(), "the paper's numbers are kept");
+        // No right choice ticked: becomes a written question with the choices listed.
+        assert_eq!(qs[2].question.kind, QuestionKind::ShortAnswer);
+        assert!(qs[2].question.prompt.contains("A. Red\nB. Blue"));
+        assert_eq!(qs[2].question.answer, "Blue");
+        // Not a number: written answer.
+        assert_eq!(qs[3].question.kind, QuestionKind::ShortAnswer);
+        assert_eq!(qs[3].question.answer, "water moves");
     }
 }

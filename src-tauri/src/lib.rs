@@ -11,6 +11,7 @@ use chrono::NaiveDate;
 use serde::Serialize;
 use studyaid_core::ai::tasks::GeneratedQuestion;
 use studyaid_core::cards::{Card, CardInput, DeckSummary, ReviewPreview};
+use studyaid_core::exams::{ExamGroup, ExamRun, ExamSet};
 use studyaid_core::known_vaults::{self, RecentVault};
 use studyaid_core::questions::{Attempt, Grade, Instance, Question, QuestionInput, Response};
 use studyaid_core::search::Hit;
@@ -327,6 +328,11 @@ fn save_question(state: State<AppState>, input: QuestionInput) -> CmdResult<Ques
 }
 
 #[tauri::command]
+fn read_question(state: State<AppState>, path: String) -> CmdResult<Question> {
+    with_vault(&state, |v| v.read_question(&path))
+}
+
+#[tauri::command]
 fn question_instance(state: State<AppState>, path: String, seed: u64) -> CmdResult<Instance> {
     let q = with_vault(&state, |v| v.read_question(&path))?;
     q.instance(seed)
@@ -369,6 +375,37 @@ fn exam_questions(state: State<AppState>, topics: Vec<String>, count: usize, see
 #[tauri::command]
 fn weak_areas(state: State<AppState>, days: u32, topic: Option<String>) -> CmdResult<WeakAreas> {
     with_vault(&state, |v| Ok(v.weak_areas(today(), days, topic.as_deref())))
+}
+
+#[tauri::command]
+fn list_exams(state: State<AppState>) -> CmdResult<Vec<ExamSet>> {
+    with_vault(&state, |v| v.list_exams())
+}
+
+#[tauri::command]
+fn read_exam(state: State<AppState>, path: String) -> CmdResult<ExamSet> {
+    with_vault(&state, |v| v.read_exam(&path))
+}
+
+#[tauri::command]
+fn create_exam(state: State<AppState>, topic: String, name: String, group: ExamGroup) -> CmdResult<ExamSet> {
+    with_vault(&state, |v| v.create_exam(&topic, &name, group, today()))
+}
+
+#[tauri::command]
+fn set_exam_group(state: State<AppState>, path: String, group: ExamGroup) -> CmdResult<String> {
+    with_vault(&state, |v| v.set_exam_group(&path, group))
+}
+
+#[tauri::command]
+fn set_exam_files(state: State<AppState>, path: String, paper: Vec<String>, key: Vec<String>) -> CmdResult<ExamSet> {
+    with_vault(&state, |v| v.set_exam_files(&path, &paper, &key))
+}
+
+/// Every exam taken, newest first (generated ones and uploaded ones).
+#[tauri::command]
+fn exam_runs(state: State<AppState>) -> CmdResult<Vec<ExamRun>> {
+    with_vault(&state, |v| Ok(v.exam_runs()))
 }
 
 #[tauri::command]
@@ -420,6 +457,8 @@ pub fn run() {
             ai::ai_generate_questions,
             ai::ai_grade_written,
             ai::ai_grade_photo,
+            ai::ai_estimate_exam,
+            ai::ai_read_exam,
             ai::ai_explain,
             open_vault,
             close_vault,
@@ -442,12 +481,19 @@ pub fn run() {
             save_card,
             list_questions,
             save_question,
+            read_question,
             question_instance,
             preview_question,
             grade_answer,
             log_attempt,
             exam_questions,
             weak_areas,
+            list_exams,
+            read_exam,
+            create_exam,
+            set_exam_group,
+            set_exam_files,
+            exam_runs,
             review_card,
             review_preview,
             log_practice,

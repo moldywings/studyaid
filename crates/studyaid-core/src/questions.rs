@@ -122,6 +122,12 @@ pub struct Question {
     pub unit: Option<String>,
     pub source: Option<String>,
     pub created: Option<NaiveDate>,
+    /// For a question in an uploaded exam: the exam's folder. `topic` is
+    /// then the topic the question tests (its `covers` property), or the
+    /// topic the exam belongs to.
+    pub exam: Option<String>,
+    /// The question's number on the exam paper, such as "4" or "4b".
+    pub number: Option<String>,
 }
 
 /// What the editor sends when a question is created or changed.
@@ -148,6 +154,12 @@ pub struct QuestionInput {
     pub unit: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
+    /// For a question in an uploaded exam (`topic` is then the exam's
+    /// folder): the topic it tests.
+    #[serde(default)]
+    pub covers: Option<String>,
+    #[serde(default)]
+    pub number: Option<String>,
 }
 
 pub const DEFAULT_DECIMALS: u32 = 2;
@@ -275,6 +287,8 @@ impl Question {
             unit: g.unit.clone(),
             source: None,
             created: None,
+            exam: None,
+            number: None,
         }
     }
 
@@ -308,11 +322,21 @@ impl Question {
             doc.get_str(key)
                 .and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok())
         };
-        let questions_dir = paths::parent(path);
+        let location = paths::parent(paths::parent(path));
+        let (topic, exam) = match crate::exams::exam_owner(location) {
+            Some(owner) => (
+                doc.get_str("covers")
+                    .map(|c| c.trim().trim_matches('/').to_string())
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or_else(|| owner.to_string()),
+                Some(location.to_string()),
+            ),
+            None => (location.to_string(), None),
+        };
         Ok(Question {
             id: doc.get_str("id").unwrap_or_else(|| path.to_string()),
             path: path.to_string(),
-            topic: paths::parent(questions_dir).to_string(),
+            topic,
             kind,
             prompt,
             choices,
@@ -324,6 +348,11 @@ impl Question {
             unit: doc.get_str("unit").filter(|s| !s.trim().is_empty()),
             source: doc.get_str("source").filter(|s| !s.trim().is_empty()),
             created: date("created"),
+            exam,
+            number: doc
+                .get_str("number")
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty()),
         })
     }
 
@@ -382,6 +411,10 @@ impl Question {
 
     fn choice_order(&self, rng: &mut Rng) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.choices.len()).collect();
+        // Exam papers keep their A, B, C, D order.
+        if self.exam.is_some() {
+            return order;
+        }
         // "All of the above" style choices stay where they were written.
         let pinned = |t: &str| {
             let t = t.to_ascii_lowercase();
@@ -1024,7 +1057,12 @@ impl Vault {
         let walker = walkdir::WalkDir::new(&dir)
             .max_depth(if recursive { usize::MAX } else { 2 })
             .into_iter()
-            .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'));
+            .filter_entry(|e| {
+                // Uploaded exams are kept apart from a topic's own questions.
+                e.depth() == 0
+                    || !(e.file_name().to_string_lossy().starts_with('.')
+                        || e.file_type().is_dir() && crate::exams::is_exams_dir(e.path()))
+            });
         for entry in walker.flatten() {
             let p = entry.path();
             let in_dir = p
@@ -1038,11 +1076,23 @@ impl Vault {
             let Ok(text) = fs::read_to_string(p) else {
                 continue;
             };
-            if let Ok(q) = Question::from_markdown(&rel, &text) {
+            if let Ok(mut q) = Question::from_markdown(&rel, &text) {
+                self.settle_topic(&mut q);
                 out.push(q);
             }
         }
-        out.sort_by(|a, b| a.created.cmp(&b.created).then_with(|| a.path.cmp(&b.path)));
+        // Exam questions go in paper order (2 before 10, 4a before 4b).
+        out.sort_by(|a, b| {
+            let num = |q: &Question| q.number.as_deref().map(crate::exams::natural_key);
+            match (num(a), num(b)) {
+                (Some(x), Some(y)) => x.cmp(&y),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            }
+            .then(a.created.cmp(&b.created))
+            .then_with(|| a.path.cmp(&b.path))
+        });
         Ok(out)
     }
 
@@ -1050,7 +1100,9 @@ impl Vault {
         if paths::file_name(paths::parent(path)) != QUESTIONS_DIR {
             return Err(Error::InvalidPath(path.to_string()));
         }
-        Question::from_markdown(path, &self.read_text(path)?)
+        let mut q = Question::from_markdown(path, &self.read_text(path)?)?;
+        self.settle_topic(&mut q);
+        Ok(q)
     }
 
     /// Creates a question, or rewrites an existing one. Extra properties
@@ -1087,6 +1139,15 @@ impl Vault {
             }
         };
         doc.set("kind", input.kind.id());
+        let owner = crate::exams::exam_owner(input.topic.trim_matches('/'));
+        match (owner, input.covers.as_deref().map(|c| c.trim().trim_matches('/'))) {
+            (Some(owner), Some(c)) if !c.is_empty() && c != owner => doc.set("covers", c.to_string()),
+            _ => doc.remove("covers"),
+        }
+        match input.number.as_deref().map(str::trim) {
+            Some(n) if !n.is_empty() && owner.is_some() => doc.set("number", n.to_string()),
+            _ => doc.remove("number"),
+        }
         match input.source.as_deref().map(str::trim) {
             Some(s) if !s.is_empty() => doc.set("source", s.to_string()),
             _ => doc.remove("source"),
@@ -1211,6 +1272,8 @@ mod tests {
             decimals: None,
             unit: None,
             source: None,
+            covers: None,
+            number: None,
         }
     }
 

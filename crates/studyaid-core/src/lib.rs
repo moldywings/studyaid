@@ -8,6 +8,7 @@
 pub mod ai;
 pub mod cards;
 pub mod error;
+pub mod exams;
 pub mod expr;
 pub mod frontmatter;
 pub mod known_vaults;

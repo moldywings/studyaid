@@ -75,7 +75,12 @@ impl Vault {
         let Some(names) = order.get(parent.trim_matches('/')) else {
             return;
         };
-        let rank = |n: &TreeNode| names.iter().position(|x| *x == n.name).unwrap_or(usize::MAX);
+        let rank = |n: &TreeNode| {
+            names
+                .iter()
+                .position(|x| *x == n.name)
+                .unwrap_or(usize::MAX)
+        };
         // Stable, so unlisted topics keep their alphabetical order at the end.
         topics.sort_by_key(rank);
     }
@@ -136,6 +141,7 @@ impl Vault {
     /// moved.
     pub(crate) fn topic_moved(&self, from: &str, to: &str) -> Result<()> {
         self.log_move(from, to)?;
+        self.exam_covers_moved(from, to)?;
         let mut order = self.load_order();
         if order.is_empty() {
             return Ok(());
@@ -184,7 +190,9 @@ impl Vault {
             return Err(Error::InvalidPath("a topic can't go inside itself".into()));
         }
         if !is_dir && new_parent.is_empty() {
-            return Err(Error::InvalidPath("files belong inside a subject or topic".into()));
+            return Err(Error::InvalidPath(
+                "files belong inside a subject or topic".into(),
+            ));
         }
         let dest_dir = self.abs(new_parent)?;
         if !dest_dir.is_dir() {
@@ -233,7 +241,9 @@ impl Vault {
                 })
             }
             let tree = self.tree()?;
-            find(&tree, parent).map(|n| n.children.clone()).unwrap_or_default()
+            find(&tree, parent)
+                .map(|n| n.children.clone())
+                .unwrap_or_default()
         };
         Ok(nodes
             .into_iter()
@@ -271,14 +281,19 @@ mod tests {
     fn saved_order_is_used_and_new_topics_go_last() {
         let (_d, v) = setup();
         assert_eq!(names(&v.tree().unwrap()), ["Biology", "Math"]);
-        v.set_order("", &["Math".into(), "Biology".into(), "Nope".into()]).unwrap();
-        v.set_order("Biology", &["Genetics".into(), "Cells".into()]).unwrap();
+        v.set_order("", &["Math".into(), "Biology".into(), "Nope".into()])
+            .unwrap();
+        v.set_order("Biology", &["Genetics".into(), "Cells".into()])
+            .unwrap();
         let tree = v.tree().unwrap();
         assert_eq!(names(&tree), ["Math", "Biology"]);
         assert_eq!(names(&tree[1].children), ["Genetics", "Cells", "Ecology"]);
         v.create_topic("Biology", "Anatomy").unwrap();
         let tree = v.tree().unwrap();
-        assert_eq!(names(&tree[1].children), ["Genetics", "Cells", "Anatomy", "Ecology"]);
+        assert_eq!(
+            names(&tree[1].children),
+            ["Genetics", "Cells", "Anatomy", "Ecology"]
+        );
         // Names that don't exist aren't saved.
         let saved = std::fs::read_to_string(v.app_dir().join(ORDER_FILE)).unwrap();
         assert!(!saved.contains("Nope"));
@@ -287,21 +302,29 @@ mod tests {
     #[test]
     fn moving_into_another_topic_and_reordering() {
         let (_d, v) = setup();
-        v.write_note("Biology/Genetics/Genetics.md", "# Genetics").unwrap();
+        v.write_note("Biology/Genetics/Genetics.md", "# Genetics")
+            .unwrap();
         v.create_topic("Biology/Genetics", "DNA").unwrap();
         v.set_order("Biology/Genetics", &["DNA".into()]).unwrap();
 
         // Into another topic.
-        let to = v.move_entry("Biology/Genetics", "Biology/Cells", None).unwrap();
+        let to = v
+            .move_entry("Biology/Genetics", "Biology/Cells", None)
+            .unwrap();
         assert_eq!(to, "Biology/Cells/Genetics");
         assert!(v.exists("Biology/Cells/Genetics/Genetics.md"));
         assert!(v.exists("Biology/Cells/Genetics/DNA"));
         let order = v.load_order();
-        assert!(order.contains_key("Biology/Cells/Genetics"), "nested order moved: {order:?}");
+        assert!(
+            order.contains_key("Biology/Cells/Genetics"),
+            "nested order moved: {order:?}"
+        );
         assert!(!order.contains_key("Biology/Genetics"));
 
         // To the top level, before Biology.
-        let to = v.move_entry("Biology/Cells/Genetics", "", Some("Biology")).unwrap();
+        let to = v
+            .move_entry("Biology/Cells/Genetics", "", Some("Biology"))
+            .unwrap();
         assert_eq!(to, "Genetics");
         assert_eq!(names(&v.tree().unwrap()), ["Genetics", "Biology", "Math"]);
 
@@ -315,7 +338,10 @@ mod tests {
     #[test]
     fn bad_moves_are_refused() {
         let (_d, v) = setup();
-        assert!(v.move_entry("Biology", "Biology/Cells", None).is_err(), "into itself");
+        assert!(
+            v.move_entry("Biology", "Biology/Cells", None).is_err(),
+            "into itself"
+        );
         assert!(v.move_entry("Biology", "Biology", None).is_err());
         assert!(v.move_entry("Biology/Cells", "Nowhere", None).is_err());
         v.create_topic("Math", "Cells").unwrap();
@@ -324,16 +350,29 @@ mod tests {
             Err(Error::AlreadyExists(_))
         ));
         v.write_note("Biology/note.md", "x").unwrap();
-        assert!(v.move_entry("Biology/note.md", "", None).is_err(), "files need a topic");
-        assert_eq!(v.move_entry("Biology/note.md", "Math", None).unwrap(), "Math/note.md");
+        assert!(
+            v.move_entry("Biology/note.md", "", None).is_err(),
+            "files need a topic"
+        );
+        assert_eq!(
+            v.move_entry("Biology/note.md", "Math", None).unwrap(),
+            "Math/note.md"
+        );
     }
 
     #[test]
     fn renaming_keeps_the_order() {
         let (_d, v) = setup();
-        v.set_order("Biology", &["Genetics".into(), "Cells".into(), "Ecology".into()]).unwrap();
+        v.set_order(
+            "Biology",
+            &["Genetics".into(), "Cells".into(), "Ecology".into()],
+        )
+        .unwrap();
         v.rename("Biology/Cells", "Cell Biology").unwrap();
         let tree = v.tree().unwrap();
-        assert_eq!(names(&tree[0].children), ["Genetics", "Cell Biology", "Ecology"]);
+        assert_eq!(
+            names(&tree[0].children),
+            ["Genetics", "Cell Biology", "Ecology"]
+        );
     }
 }

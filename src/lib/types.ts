@@ -191,12 +191,64 @@ export interface Question extends QuestionFields {
   decimals: number;
   source: string | null;
   created: string | null;
+  /** For a question in an uploaded exam: the exam's folder. `topic` is then
+   *  the topic it tests. */
+  exam: string | null;
+  /** Its number on the exam paper. */
+  number: string | null;
 }
 
 export interface QuestionInput extends QuestionFields {
   path: string | null;
+  /** Where it's kept: a topic, or an uploaded exam's folder. */
   topic: string;
   source: string | null;
+  /** For an exam question: the topic it tests. */
+  covers?: string | null;
+  number?: string | null;
+}
+
+export type ExamGroup = "mine" | "past";
+
+/** One time an exam was taken. */
+export interface ExamRun {
+  id: string;
+  /** The uploaded exam it was a run of; null for a generated exam. */
+  exam: string | null;
+  date: string;
+  score: number;
+  total: number;
+  questions: string[];
+  topics: string[];
+}
+
+/** An exam you uploaded, with its paper, answer key and questions. */
+export interface ExamSet {
+  path: string;
+  name: string;
+  topic: string;
+  group: ExamGroup;
+  created: string | null;
+  note: string | null;
+  files: string[];
+  /** Which of `files` are the exam paper, and which its answer key. */
+  paper: string[];
+  key: string[];
+  questions: number;
+  runs: ExamRun[];
+}
+
+/** A question the AI read from an uploaded exam. */
+export interface ExamQuestion extends QuestionFields {
+  number: string;
+  /** The topic it tests, or "". */
+  topic: string;
+}
+
+/** Text from an exam paper or answer key; scanned pages go as pictures. */
+export interface ExamPart {
+  text: string;
+  images: { mediaType: string; data: string }[];
 }
 
 /** A version of a question as shown: values filled in, choices shuffled. */

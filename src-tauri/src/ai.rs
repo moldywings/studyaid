@@ -17,7 +17,8 @@ use studyaid_core::ai::provider::{
     ChatRequest, ChatResponse, Finish, HttpRequest, Image, ModelInfo, ProviderKind,
 };
 use studyaid_core::ai::tasks::{
-    self, ExplainStyle, GeneratedCard, GeneratedQuestion, PhotoGrade, Tier, WrittenAnswer,
+    self, ExamPart, ExamQuestion, ExplainStyle, GeneratedCard, GeneratedQuestion, PhotoGrade, Tier,
+    WrittenAnswer,
 };
 use studyaid_core::questions::{Grade, QuestionKind};
 use tauri::{AppHandle, Manager, State};
@@ -27,7 +28,8 @@ use crate::settings::{AiSettings, Settings};
 
 /// Automatic retries after the first attempt.
 const MAX_RETRIES: usize = 2;
-const TIMEOUT: Duration = Duration::from_secs(180);
+// Reading a long exam can take a few minutes.
+const TIMEOUT: Duration = Duration::from_secs(300);
 /// Assumed for a connection test when the model's price isn't known yet.
 const UNKNOWN_TEST_PRICE: Price = Price::flat(30.0, 150.0);
 
@@ -632,6 +634,9 @@ pub async fn ai_grade_written(
     })
 }
 
+/// Photos of working for one answer.
+const PHOTOS_PER_ANSWER: usize = 4;
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PhotoInput {
@@ -660,6 +665,9 @@ pub async fn ai_grade_photo(
     if photos.is_empty() {
         return Err("Add a photo of your working first.".into());
     }
+    if photos.len() > PHOTOS_PER_ANSWER {
+        return Err(format!("Add at most {PHOTOS_PER_ANSWER} photos for one answer."));
+    }
     let images = photos
         .into_iter()
         .map(|p| {
@@ -682,6 +690,58 @@ pub async fn ai_grade_photo(
     .await?;
     Ok(PhotoResult {
         grade,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamReadResult {
+    questions: Vec<ExamQuestion>,
+    cost_usd: f64,
+}
+
+fn check_pages(parts: &[&ExamPart]) -> CmdResult<()> {
+    for p in parts {
+        for i in &p.images {
+            if !["image/jpeg", "image/png", "image/webp", "image/gif"].contains(&i.media_type.as_str()) {
+                return Err("Pages must be JPEG, PNG or WebP pictures.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ai_estimate_exam(
+    app: AppHandle,
+    owner: String,
+    topics: Vec<String>,
+    paper: ExamPart,
+    key: Option<ExamPart>,
+) -> CmdResult<Estimate> {
+    estimate(&app, &tasks::exam_request(&owner, &topics, paper, key), Tier::Smart)
+}
+
+/// Reads an uploaded exam and its answer key into questions to review,
+/// with the stronger model.
+#[tauri::command]
+pub async fn ai_read_exam(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    owner: String,
+    topics: Vec<String>,
+    paper: ExamPart,
+    key: Option<ExamPart>,
+) -> CmdResult<ExamReadResult> {
+    check_pages(&[Some(&paper), key.as_ref()].into_iter().flatten().collect::<Vec<_>>())?;
+    let req = tasks::exam_request(&owner, &topics, paper, key);
+    let (questions, cost) = run(&app, &state, "read-exam", Tier::Smart, req, None, |r| {
+        tasks::parse_exam_questions(&r.text, &topics)
+    })
+    .await?;
+    Ok(ExamReadResult {
+        questions,
         cost_usd: micros_to_dollars(cost),
     })
 }

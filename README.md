@@ -10,7 +10,8 @@ the same folder in Obsidian, and everything stays readable even without the app.
 ## What works today
 
 - **Library:** subjects, topics and subtopics (folders), each with its own overview note. Create, rename and move to
-  trash from the sidebar or its right-click menu.
+  trash from the sidebar or its right-click menu. Drag topics to put them in any order, or onto another topic to move
+  them inside it.
 - **Notes:** Obsidian-style Markdown with `[[wikilinks]]` (aliases, headings), image embeds, `==highlights==`,
   `%%comments%%`, `#nested/tags`, callouts, `$math$` and `$$display math$$` (KaTeX), footnotes, task lists and
   tables. Clicking a link to a note that doesn't exist offers to create it. Notes autosave.
@@ -19,9 +20,17 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **Flashcards:** write cards by hand (Markdown and math on both sides), one readable file per card. Study them with
   spaced repetition (Again / Hard / Good / Easy, keys 1 to 4). Cards you miss come back in the same session.
   "Practice all" goes through a topic's cards any time without touching their schedule.
+- **Questions:** multiple choice, true/false, short answer, fill in the blank, and math problems whose numbers change
+  every time (generated on your computer, checked to the decimal places you choose). Quiz a topic one question at a
+  time, checked as you go.
+- **Exams:** pick topics and a number of questions, answer them all with no timer, and get everything graded at the
+  end, with each mistake explained and linked to its topic. Upload your own quizzes and exams with their answer keys
+  (PDFs, scans or photos) and take them the same way; past exams are kept in a folder of their own, apart from the
+  ones made from your questions. A weak-areas view shows which topics and questions you miss most.
 - **AI (optional, your own provider):** connect Claude, OpenAI, Gemini, OpenRouter or a free local model through
-  Ollama. Generate flashcards from a note, a PDF page or a selection (you pick which to keep), and select text to have
-  it explained more simply, with an example, or with an analogy. A required monthly cap (default $5) is checked
+  Ollama. Generate flashcards or practice questions from a note, a PDF page or a selection (you pick which to keep),
+  select text to have it explained more simply, with an example, or with an analogy, have written answers and photos
+  of handwritten working graded, and have an uploaded exam and its key read into questions for you to check. A required monthly cap (default $5) is checked
   before every request, so it is never overshot; there's an optional daily limit and a spending bar.
 - **Search:** offline search across notes, cards and file names (<kbd>Ctrl</kbd>+<kbd>K</kbd>).
 - **Look and feel:** a quiet Obsidian-like layout with tabs, dark and light themes, accent colour, text size and line

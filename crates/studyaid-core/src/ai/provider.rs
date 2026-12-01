@@ -102,7 +102,8 @@ pub struct ChatRequest {
 }
 
 /// A picture, base64-encoded.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Image {
     /// `image/jpeg`, `image/png`, `image/webp` or `image/gif`.
     pub media_type: String,

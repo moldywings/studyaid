@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ai, api, newSeed } from "../lib/api";
-import { baseName } from "../lib/paths";
+import { baseName, examOwner } from "../lib/paths";
 import type { Grade, Instance, Question, Response, TreeNode, WeakAreas } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
@@ -174,44 +174,80 @@ export function ExamView({
   tree,
   initialTopics,
   defaultCount,
+  set,
+  questions,
   actions,
 }: {
   tree: TreeNode[];
   initialTopics: string[];
   defaultCount: number;
+  /** An uploaded exam to take, in paper order. */
+  set?: string;
+  /** Particular questions to take again (from a past generated exam). */
+  questions?: string[];
   actions: WorkspaceActions;
 }) {
   const d = useDialogs();
-  const [phase, setPhase] = useState<"setup" | "taking" | "grading" | "results">("setup");
+  const fixed = !!set || !!questions?.length;
+  const [phase, setPhase] = useState<"setup" | "loading" | "taking" | "grading" | "results">(fixed ? "loading" : "setup");
   const [items, setItems] = useState<Item[]>([]);
   const [examId, setExamId] = useState("");
   const [topics, setTopics] = useState<string[]>(initialTopics);
   const [progress, setProgress] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const begin = async (qs: Question[], id: string) => {
+    const built: Item[] = [];
+    for (const q of qs) {
+      try {
+        built.push({ question: q, instance: await api.questionInstance(q.path, newSeed()), response: emptyResponse(), photos: [] });
+      } catch {
+        // A question that can't be shown (a broken template) is skipped.
+      }
+    }
+    if (!built.length) throw new Error("None of those questions could be shown.");
+    setTopics([...new Set(built.map((it) => it.question.topic))]);
+    setItems(built);
+    setExamId(id);
+    setPhase("taking");
+    window.scrollTo(0, 0);
+  };
 
   const start = async (ts: string[], count: number) => {
     try {
-      const qs = await api.examQuestions(ts, count, newSeed());
-      const built: Item[] = [];
-      for (const q of qs) {
-        try {
-          built.push({ question: q, instance: await api.questionInstance(q.path, newSeed()), response: emptyResponse(), photos: [] });
-        } catch {
-          // A question that can't be shown (a broken template) is skipped.
-        }
-      }
-      if (!built.length) {
-        d.toast("None of those questions could be shown.", true);
-        return;
-      }
+      await begin(await api.examQuestions(ts, count, newSeed()), new Date().toISOString());
       setTopics(ts);
-      setItems(built);
-      setExamId(new Date().toISOString());
-      setPhase("taking");
-      window.scrollTo(0, 0);
     } catch (e) {
       d.toast(message(e), true);
     }
   };
+
+  // An uploaded exam, or the same questions as a past exam.
+  const startFixed = async () => {
+    setLoadError(null);
+    try {
+      if (set) {
+        const qs = await api.listQuestions(set, false);
+        if (!qs.length) throw new Error("This exam has no questions yet. Open it to read them from the paper or add them.");
+        await begin(qs, `${set}#${new Date().toISOString()}`);
+      } else {
+        const qs: Question[] = [];
+        for (const p of questions ?? []) {
+          try {
+            qs.push(await api.readQuestion(p));
+          } catch {
+            // Deleted since: left out.
+          }
+        }
+        await begin(qs, new Date().toISOString());
+      }
+    } catch (e) {
+      setLoadError(message(e));
+    }
+  };
+  useEffect(() => {
+    if (fixed) void startFixed();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (i: number, patch: Partial<Item>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
@@ -293,6 +329,21 @@ export function ExamView({
 
   if (phase === "setup") return <ExamSetup tree={tree} initialTopics={initialTopics} defaultCount={defaultCount} onStart={start} />;
 
+  if (phase === "loading")
+    return (
+      <div className="empty-state">
+        {loadError ? (
+          <>
+            <h2>Couldn't start this exam</h2>
+            <p className="muted">{loadError}</p>
+            {set && <button onClick={() => actions.open(set, { kind: "examset" })}>Open the exam</button>}
+          </>
+        ) : (
+          <p className="muted">Getting the exam ready…</p>
+        )}
+      </div>
+    );
+
   if (phase === "grading")
     return (
       <div className="empty-state">
@@ -339,17 +390,31 @@ export function ExamView({
             </ul>
           )}
           <div className="dialog-buttons">
-            <button onClick={() => setPhase("setup")}>New exam</button>
-            <button className="primary" onClick={() => start(topics, items.length)}>
-              Retake with new questions
-            </button>
+            {set ? (
+              <>
+                <button onClick={() => actions.open(set, { kind: "examset" })}>Back to the exam</button>
+                <button className="primary" onClick={startFixed}>
+                  Take it again
+                </button>
+              </>
+            ) : (
+              <>
+                <button onClick={() => setPhase("setup")}>New exam</button>
+                <button onClick={() => begin(items.map((it) => it.question), new Date().toISOString()).catch((e) => d.toast(message(e), true))}>
+                  Retake these questions
+                </button>
+                <button className="primary" onClick={() => start(topics, items.length)}>
+                  Retake with new questions
+                </button>
+              </>
+            )}
           </div>
         </header>
       ) : (
         <header className="exam-summary">
-          <h1>Exam</h1>
+          <h1>{set ? baseName(set) : "Exam"}</h1>
           <p className="muted">
-            {items.length} questions · {topics.map(baseName).join(", ")} · no time limit
+            {items.length} questions · {set ? `${set.includes("/Past exams/") ? "past exam" : "your exam"}, ${baseName(examOwner(set) ?? "")}` : topics.map(baseName).join(", ")} · no time limit
           </p>
         </header>
       )}
@@ -360,7 +425,7 @@ export function ExamView({
           return (
             <li key={i} className={`exam-question${graded ? (it.grade?.correct ? " is-right" : it.grade?.correct === false ? " is-wrong" : "") : ""}`}>
               <div className="exam-question-head">
-                <span className="exam-number">{i + 1}</span>
+                <span className="exam-number">{it.question.number ?? i + 1}</span>
                 <span className="pill">{baseName(it.question.topic)}</span>
                 <span className="muted small">{KIND_LABEL[it.question.kind]}</span>
               </div>

@@ -277,6 +277,7 @@ export default function Sidebar({
             { label: "Practice all cards", onClick: () => actions.practice(node.path) },
             { label: "Quiz", onClick: () => actions.quiz(node.path) },
             { label: "Exam on this topic", onClick: () => actions.exam([node.path]) },
+            { label: "Upload an exam…", onClick: () => actions.uploadExam(node.path) },
             { label: "Open in new tab", onClick: () => actions.open(node.path, { newTab: true, kind: "topic" }) },
             "separator",
             { label: "Rename", onClick: () => actions.rename(node.path) },
@@ -367,7 +368,7 @@ export default function Sidebar({
         </div>
       </div>
       <div className="sidebar-modes">
-        <button onClick={() => actions.exam()} title="Take an exam on the topics you choose">
+        <button onClick={() => actions.exams()} title="Take an exam made from your questions, or one you uploaded">
           📝 Exam
         </button>
         <button onClick={() => actions.weakAreas()} title="See which topics and questions you miss most">

@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ai, api, newSeed } from "../lib/api";
-import { baseName } from "../lib/paths";
+import { baseName, examOwner } from "../lib/paths";
 import type { Choice, Grade, Instance, Question, QuestionFields, QuestionKind, Response } from "../lib/types";
 import { QUESTION_KINDS } from "../lib/types";
 import { useDialogs } from "./Dialogs";
@@ -216,10 +216,13 @@ export function GradeBox({
 // ---- Editor --------------------------------------------------------------------
 
 export interface QuestionDraft {
+  /** Where it's kept: a topic, or an uploaded exam's folder. */
   topic: string;
   question?: Question;
   fields?: Partial<QuestionFields>;
   source?: string;
+  /** For an exam question: the topics it can be filed under. */
+  topics?: string[];
 }
 
 const blankFields = (): QuestionFields => ({
@@ -481,7 +484,12 @@ export function QuestionEditor({ draft, onClose, onSaved }: { draft: QuestionDra
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editing = !!q;
-  const topic = q?.topic ?? draft.topic;
+  // An exam question is kept in the exam's folder and files its mistakes
+  // under the topic it tests.
+  const examPath = q ? q.exam : examOwner(draft.topic) !== null ? draft.topic : null;
+  const topic = examPath ?? q?.topic ?? draft.topic;
+  const [number, setNumber] = useState(q?.number ?? "");
+  const [covers, setCovers] = useState(q?.exam ? q.topic : (examPath && examOwner(examPath)) || "");
 
   const save = async (another: boolean) => {
     setSaving(true);
@@ -495,6 +503,7 @@ export function QuestionEditor({ draft, onClose, onSaved }: { draft: QuestionDra
         path: q?.path ?? null,
         topic,
         source: source.trim() || null,
+        ...(examPath ? { covers: covers || null, number: number.trim() || null } : {}),
       });
       onSaved(saved);
       if (another) {
@@ -528,6 +537,24 @@ export function QuestionEditor({ draft, onClose, onSaved }: { draft: QuestionDra
           <h2>{editing ? "Edit question" : "New question"}</h2>
           <span className="muted small">{topic}</span>
         </div>
+        {examPath && (
+          <div className="exam-question-fields">
+            <label className="field">
+              <span>Number on the paper</span>
+              <input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="4b" />
+            </label>
+            <label className="field">
+              <span>Topic it tests</span>
+              <select value={covers} onChange={(e) => setCovers(e.target.value)}>
+                {[...new Set([examOwner(examPath)!, ...(draft.topics ?? []), covers].filter(Boolean))].map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
         <QuestionFieldsEditor fields={fields} onChange={setFields} sourcePath={topic} />
         <label className="field">
           <span>Source (optional)</span>

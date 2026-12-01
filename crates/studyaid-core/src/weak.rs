@@ -287,6 +287,8 @@ mod tests {
                     decimals: None,
                     unit: None,
                     source: None,
+                    covers: None,
+                    number: None,
                 },
                 today,
             )

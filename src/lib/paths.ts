@@ -21,3 +21,9 @@ export function movePath(path: string, from: string, to: string): string | null 
 export function isInside(path: string, dir: string): boolean {
   return path === dir || path.startsWith(`${dir}/`);
 }
+
+/** When `location` is an uploaded exam's folder, the topic it belongs to. */
+export function examOwner(location: string): string | null {
+  const m = /^(.+)\/Exams\/(My exams|Past exams)\/[^/]+$/.exec(location);
+  return m ? m[1] : null;
+}

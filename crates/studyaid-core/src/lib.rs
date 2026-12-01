@@ -16,6 +16,7 @@ pub mod questions;
 pub mod search;
 pub mod srs;
 pub mod vault;
+pub mod weak;
 
 pub use error::{Error, Result};
 pub use vault::Vault;

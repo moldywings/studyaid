@@ -241,6 +241,27 @@ fn parse_bool(s: &str) -> Option<bool> {
 }
 
 impl Question {
+    /// A question that isn't saved yet (one the AI wrote), so it can be
+    /// checked and previewed before the student keeps it.
+    pub fn preview(g: &crate::ai::tasks::GeneratedQuestion) -> Question {
+        Question {
+            id: format!("preview-{}", hash(&g.prompt)),
+            path: String::new(),
+            topic: String::new(),
+            kind: g.kind,
+            prompt: g.prompt.clone(),
+            choices: g.choices.clone(),
+            answer: g.answer.clone(),
+            explanation: g.explanation.clone(),
+            variables: g.variables.clone(),
+            conditions: g.conditions.clone(),
+            decimals: g.decimals.unwrap_or(DEFAULT_DECIMALS).min(10),
+            unit: g.unit.clone(),
+            source: None,
+            created: None,
+        }
+    }
+
     fn from_markdown(path: &str, text: &str) -> Result<Question> {
         let doc = Document::parse(text).map_err(|e| Error::BadCard {
             path: path.to_string(),

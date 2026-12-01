@@ -150,7 +150,7 @@ export const api = {
   previewQuestion: (question: QuestionFields, seed: number) =>
     call<{ instance: Instance; expected: string }>("preview_question", { question, seed }),
   gradeAnswer: (path: string, seed: number, response: Response) => call<Grade>("grade_answer", { path, seed, response }),
-  logAttempt: (attempt: { path: string; correct: boolean; score?: number; mode: "quiz" | "exam"; exam?: string }) =>
+  logAttempt: (attempt: { path: string; correct: boolean; score?: number; mode: "quiz" | "exam" | "graded"; exam?: string }) =>
     call<void>("log_attempt", { attempt }),
   examQuestions: (topics: string[], count: number, seed: number) =>
     call<Question[]>("exam_questions", { topics, count, seed }),
@@ -162,6 +162,7 @@ export const api = {
   createExam: (topic: string, name: string, group: ExamGroup) => call<ExamSet>("create_exam", { topic, name, group }),
   setExamGroup: (path: string, group: ExamGroup) => call<string>("set_exam_group", { path, group }),
   setExamFiles: (path: string, paper: string[], key: string[]) => call<ExamSet>("set_exam_files", { path, paper, key }),
+  setExamGraded: (path: string, graded: boolean) => call<ExamSet>("set_exam_graded", { path, graded }),
   examRuns: () => call<ExamRun[]>("exam_runs"),
 };
 
@@ -191,10 +192,10 @@ export const ai = {
     call<{ grades: Grade[]; costUsd: number }>("ai_grade_written", { answers }),
   gradePhoto: (question: string, expected: string, photos: { mediaType: string; data: string }[]) =>
     call<Grade & { transcription: string; costUsd: number }>("ai_grade_photo", { question, expected, photos }),
-  estimateExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null) =>
-    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_exam", { owner, topics, paper, key }),
-  readExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null) =>
-    call<{ questions: ExamQuestion[]; costUsd: number }>("ai_read_exam", { owner, topics, paper, key }),
+  estimateExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null, graded = false) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_exam", { owner, topics, paper, key, graded }),
+  readExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null, graded = false) =>
+    call<{ questions: ExamQuestion[]; costUsd: number }>("ai_read_exam", { owner, topics, paper, key, graded }),
   estimateAssistant: (turns: AssistantTurn[], library: string, open: string) =>
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_assistant", { turns, library, open }),
   assistant: (turns: AssistantTurn[], library: string, open: string) =>

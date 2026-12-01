@@ -140,6 +140,7 @@ export default function ImportChatModal({
           </ul>
         )}
         <div className="dialog-buttons">
+          {struggles.length > 0 && <button onClick={onClose}>Done</button>}
           <button onClick={() => (onClose(), actions.weakAreas())}>See weak areas</button>
           {struggles.length > 0 && (
             <>
@@ -263,8 +264,7 @@ function TopicSelect({ topics, value, onChange, empty }: { topics: string[]; val
       {empty !== undefined && <option value="">{empty}</option>}
       {topics.map((t) => (
         <option key={t} value={t}>
-          {"  ".repeat(t.split("/").length - 1)}
-          {baseName(t)}
+          {t.split("/").join(" › ")}
         </option>
       ))}
     </select>

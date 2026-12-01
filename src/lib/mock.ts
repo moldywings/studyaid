@@ -359,6 +359,7 @@ function readExam(path: string): ExamSet {
     paper: (examFiles.get(path)?.paper ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
     key: (examFiles.get(path)?.key ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
     questions: Q.questionsUnder(qfs, path, false).length,
+    graded: note ? /^graded: true$/m.test(files.get(note) as string) : false,
     runs: examRuns().filter((r) => r.exam === path),
   };
 }
@@ -649,6 +650,12 @@ const commands: Record<string, (a: any) => unknown> = {
     for (const a of Q.attempts) if (a.path.startsWith(`${path}/`)) a.path = to + a.path.slice(path.length);
     return to;
   },
+  set_exam_graded: ({ path, graded }: { path: string; graded: boolean }) => {
+    const note = `${path}/${base(path)}.md`;
+    const text = ((files.get(note) as string | undefined) ?? `---\ntype: exam\n---\n# ${base(path)}\n`).replace(/^graded: true\n/m, "");
+    files.set(note, graded ? text.replace(/^---\n/, "---\ngraded: true\n") : text);
+    return readExam(path);
+  },
   set_exam_files: ({ path, paper, key }: { path: string; paper: string[]; key: string[] }) => {
     examFiles.set(path, { paper: paper.map(base), key: key.map(base) });
     return readExam(path);
@@ -879,7 +886,7 @@ const aiCommands: Record<string, (a: any) => unknown> = {
   },
   // Pretend reading: "1. Question" lines on the paper, "1. Answer" lines in
   // the key, and "A) choice" lines under a question.
-  ai_read_exam: async ({ topics, paper, key }: { topics: string[]; paper: ExamPart; key: ExamPart | null }) => {
+  ai_read_exam: async ({ topics, paper, key, graded }: { topics: string[]; paper: ExamPart; key: ExamPart | null; graded?: boolean }) => {
     aiReady();
     await wait(900);
     const numbered = (text: string) => {
@@ -911,6 +918,17 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       return { ...blank, number: q.n, topic, kind: "short-answer", prompt: q.text, answer: a || "(No answer in the key.)", explanation };
     });
     if (!questions.length) fail("The model's answer didn't have the expected shape: no questions were found in the exam.");
+    // Graded work: "[3/5]" in a question gives its marks, "Mine: ..." your answer.
+    if (graded)
+      return {
+        questions: questions.map((q) => {
+          const m = /\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]/.exec(q.prompt);
+          const mine = /\nMine: (.*)/.exec(q.prompt);
+          const prompt = q.prompt.replace(/\s*\[\d+(?:\.\d+)?\/\d+(?:\.\d+)?\]/, "").replace(/\nMine: .*/, "");
+          return { ...q, prompt, myAnswer: mine?.[1] ?? "", earned: m ? Number(m[1]) : null, possible: m ? Number(m[2]) : null, feedback: m && Number(m[1]) < Number(m[2]) ? "Preview comment: check your working." : "" };
+        }),
+        costUsd: aiCharge(0.02),
+      };
     return { questions, costUsd: aiCharge(0.02) };
   },
   ai_grade_photo: async () => {

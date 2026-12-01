@@ -522,7 +522,11 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
         <h2>Nothing to show yet</h2>
         <p className="muted">Study some cards or take a quiz or exam, and the topics you miss most will show up here.</p>
         <p className="muted">Studied with ChatGPT or another AI? Import the chat, and what you struggled with counts here too.</p>
-        <button onClick={() => actions.importChat(null)}>Import a chat</button>
+        <p className="muted">Have graded homework or tests? Upload them, and the problems you lost points on count here too.</p>
+        <div className="empty-actions">
+          <button onClick={() => actions.importChat(null)}>Import a chat</button>
+          <button onClick={() => actions.uploadExam(undefined, true)}>Upload graded work</button>
+        </div>
       </div>
     );
 
@@ -533,6 +537,9 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
         <p className="muted">From your answers over the last 90 days. Recent answers count more.</p>
         <button onClick={() => actions.importChat(null)} title="Import a study chat with ChatGPT or another AI, to find your weak points">
           Import a chat
+        </button>
+        <button onClick={() => actions.uploadExam(undefined, true)} title="Upload work you've had graded, so the problems you lost points on count here">
+          Upload graded work
         </button>
         {weakest.length > 0 && (
           <button className="primary" onClick={() => actions.exam(weakest.map((t) => t.topic))}>

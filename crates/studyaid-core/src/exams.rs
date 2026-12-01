@@ -141,6 +141,9 @@ pub struct ExamSet {
     pub paper: Vec<String>,
     pub key: Vec<String>,
     pub questions: usize,
+    /// Whether the paper is your own graded work (your answers and the
+    /// marks are on it), so reading it also records how you did.
+    pub graded: bool,
     /// Times you took it, newest first.
     pub runs: Vec<ExamRun>,
 }
@@ -289,6 +292,7 @@ impl Vault {
             paper,
             key,
             questions,
+            graded: doc.get_str("graded").is_some_and(|g| g.trim() == "true"),
             runs: runs
                 .iter()
                 .filter(|r| r.exam.as_deref() == Some(rel))
@@ -356,6 +360,31 @@ impl Vault {
             } else {
                 doc.set(k, serde_yaml::Value::Sequence(names));
             }
+        }
+        write_atomic(&self.abs(&note)?, doc.to_markdown().as_bytes())?;
+        self.read_exam(&set.path)
+    }
+
+    /// Marks an exam as your own graded work, or not.
+    pub fn set_exam_graded(&self, path: &str, graded: bool) -> Result<ExamSet> {
+        let set = self.read_exam(path)?;
+        let note = set
+            .note
+            .clone()
+            .unwrap_or_else(|| paths::join(&set.path, &format!("{}.md", set.name)));
+        let mut doc = match self.read_text(&note) {
+            Ok(t) => Document::parse(&t)?,
+            Err(_) => {
+                let mut d = Document::default();
+                d.set("type", "exam");
+                d.body = format!("# {}\n\n", set.name);
+                d
+            }
+        };
+        if graded {
+            doc.set("graded", true);
+        } else {
+            doc.remove("graded");
         }
         write_atomic(&self.abs(&note)?, doc.to_markdown().as_bytes())?;
         self.read_exam(&set.path)
@@ -567,6 +596,9 @@ mod tests {
         assert!(v
             .create_exam("Biology", "Unit 2 quiz", ExamGroup::Mine, today)
             .is_err());
+        assert!(!set.graded);
+        assert!(v.set_exam_graded(&set.path, true).unwrap().graded);
+        assert!(!v.set_exam_graded(&set.path, false).unwrap().graded);
         std::fs::write(v.abs(&set.path).unwrap().join("Unit 2 quiz.pdf"), b"%PDF").unwrap();
 
         v.save_question(

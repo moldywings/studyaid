@@ -89,7 +89,8 @@ export interface WorkspaceActions {
   takeExam(set: string): void;
   /** Take the same questions as an earlier exam. */
   retakeExam(questions: string[]): void;
-  uploadExam(topic?: string): void;
+  /** Upload an exam; `graded` starts it as your own graded work. */
+  uploadExam(topic?: string, graded?: boolean): void;
   /** Have the AI read an uploaded exam's paper and key into questions. */
   readExam(set: string): void;
   weakAreas(): void;
@@ -192,7 +193,7 @@ export default function Workspace({
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [generateReq, setGenerateReq] = useState<GenerateRequest | null>(null);
   const [explainReq, setExplainReq] = useState<ExplainRequest | null>(null);
-  const [uploadReq, setUploadReq] = useState<{ topic: string } | null>(null);
+  const [uploadReq, setUploadReq] = useState<{ topic: string; graded?: boolean } | null>(null);
   const [readReq, setReadReq] = useState<string | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
@@ -343,9 +344,9 @@ export default function Workspace({
       refreshAi();
       open(`exam:${nextId.current}`, { kind: "exam", newTab: true, questions });
     },
-    uploadExam(topic) {
+    uploadExam(topic, graded) {
       refreshAi();
-      setUploadReq({ topic: topic ?? "" });
+      setUploadReq({ topic: topic ?? "", graded });
     },
     readExam(set) {
       refreshAi();
@@ -748,7 +749,7 @@ export default function Workspace({
           onSpent={refreshAi}
         />
       )}
-      {uploadReq && <UploadExamModal tree={tree} initialTopic={uploadReq.topic} actions={actions} onClose={() => setUploadReq(null)} />}
+      {uploadReq && <UploadExamModal tree={tree} initialTopic={uploadReq.topic} initialGraded={uploadReq.graded} actions={actions} onClose={() => setUploadReq(null)} />}
       {readReq && (
         <ReadExamModal
           path={readReq}

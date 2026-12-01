@@ -403,6 +403,17 @@ pub struct ExamQuestion {
     pub number: String,
     #[serde(default)]
     pub topic: String,
+    /// For graded work: what the student wrote, as it appears on the paper.
+    #[serde(default)]
+    pub my_answer: String,
+    /// For graded work: marks given and marks possible, when shown.
+    #[serde(default)]
+    pub earned: Option<f64>,
+    #[serde(default)]
+    pub possible: Option<f64>,
+    /// For graded work: the grader's comments.
+    #[serde(default)]
+    pub feedback: String,
     #[serde(flatten)]
     pub question: GeneratedQuestion,
 }
@@ -417,16 +428,35 @@ pub struct ExamPart {
     pub images: Vec<Image>,
 }
 
-fn exam_schema() -> Value {
+fn exam_schema(graded: bool) -> Value {
     let mut schema = questions_schema();
     let item = &mut schema["properties"]["questions"]["items"];
     item["properties"]["number"] = json!({"type": "string"});
     item["properties"]["topic"] = json!({"type": "string"});
+    if graded {
+        item["properties"]["myAnswer"] = json!({"type": "string"});
+        item["properties"]["earned"] = json!({"type": "number"});
+        item["properties"]["possible"] = json!({"type": "number"});
+        item["properties"]["feedback"] = json!({"type": "string"});
+    }
     let required = item["required"].as_array_mut().expect("required is a list");
+    if graded {
+        for k in ["feedback", "possible", "earned", "myAnswer"] {
+            required.insert(0, json!(k));
+        }
+    }
     required.insert(0, json!("topic"));
     required.insert(0, json!("number"));
     schema
 }
+
+const GRADED_SYSTEM: &str = r#"
+
+This paper is the student's own work, already graded: their answers and the grader's marks and comments are on it. For each question, also report:
+- "myAnswer": what the student wrote, briefly (their final answer and the key step), or "" if they left it blank.
+- "earned" and "possible": the marks given and the marks it was worth, as numbers, from the grader's marks (a tick with no number is full marks; a cross is 0). If the paper shows no marks for a question, judge it yourself against the answer: "possible" 1, and "earned" 1, 0.5 or 0. Use -1 for both only if you can't tell at all.
+- "feedback": the grader's comments on that question, copied, or "" if there are none.
+"answer" and "explanation" are still the correct answer and why, from the key or the grader's corrections, not the student's answer."#;
 
 const EXAM_SYSTEM: &str = r#"You turn a student's exam or quiz, and its answer key, into questions for their study app, so they can take it again and have it graded.
 
@@ -450,7 +480,7 @@ Answer with JSON only, in exactly this shape:
 
 /// Reads an uploaded exam and its answer key into questions. `topics` are
 /// the topics a question can be filed under.
-pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option<ExamPart>) -> ChatRequest {
+pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option<ExamPart>, graded: bool) -> ChatRequest {
     let topic_list = if topics.is_empty() {
         format!("- {owner}")
     } else {
@@ -481,11 +511,16 @@ pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option
     }
     let mut images = paper.images;
     images.extend(key.map(|k| k.images).unwrap_or_default());
+    let system = if graded {
+        format!("{EXAM_SYSTEM}{GRADED_SYSTEM}")
+    } else {
+        EXAM_SYSTEM.to_string()
+    };
     ChatRequest {
-        system: EXAM_SYSTEM.into(),
+        system,
         user,
         max_tokens: 16_000,
-        json_schema: Some(exam_schema()),
+        json_schema: Some(exam_schema(graded)),
         quick: false,
         images,
     }
@@ -539,6 +574,18 @@ pub fn parse_exam_questions(text: &str, topics: &[String]) -> Result<Vec<ExamQue
             clean_question(q);
         }
         e.number = e.number.trim().trim_end_matches(['.', ')']).trim().to_string();
+        e.my_answer = e.my_answer.trim().to_string();
+        e.feedback = e.feedback.trim().to_string();
+        // Marks only when both make sense.
+        match (e.earned, e.possible) {
+            (Some(got), Some(of)) if of > 0.0 && got >= 0.0 && got.is_finite() && of.is_finite() => {
+                e.earned = Some(got.min(of));
+            }
+            _ => {
+                e.earned = None;
+                e.possible = None;
+            }
+        }
         let t = e.topic.trim().trim_matches('/');
         e.topic = topics.iter().find(|x| x.as_str() == t).cloned().unwrap_or_default();
         out.push(e);
@@ -897,6 +944,7 @@ mod tests {
             &topics,
             ExamPart { text: "1. What is a cell?\n[page 2 is a picture]".into(), images: vec![pic.clone()] },
             Some(ExamPart { text: "1. The unit of life".into(), images: vec![pic.clone(), pic] }),
+            false,
         );
         assert!(req.user.contains("- Biology/Genetics"));
         assert!(req.user.contains("<answer_key>\n1. The unit of life"));
@@ -905,10 +953,35 @@ mod tests {
         assert!(check_size(&req).is_ok());
         let schema = req.json_schema.unwrap();
         assert_eq!(schema["properties"]["questions"]["items"]["required"][0], "number");
+        assert!(schema["properties"]["questions"]["items"]["properties"].get("earned").is_none());
+        assert!(!req.system.contains("already graded"));
 
-        let no_key = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None);
+        let no_key = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None, false);
         assert!(no_key.user.contains("No answer key was uploaded"));
         assert!(no_key.user.contains("- Biology"));
+
+        let graded = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None, true);
+        assert!(graded.system.contains("already graded"));
+        let items = &graded.json_schema.unwrap()["properties"]["questions"]["items"];
+        assert_eq!(items["properties"]["earned"]["type"], "number");
+        assert!(items["required"].as_array().unwrap().contains(&json!("myAnswer")));
+    }
+
+    #[test]
+    fn graded_marks_are_checked() {
+        let q = |n: &str, earned: &str, possible: &str| {
+            format!(r#"{{"number":"{n}","topic":"","kind":"short-answer","prompt":"Explain {n}","choices":[],"answer":"x","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":"","myAnswer":" y ","earned":{earned},"possible":{possible},"feedback":" Show work "}}"#)
+        };
+        let text = format!(r#"{{"questions":[{},{},{},{}]}}"#, q("1", "3", "5"), q("2", "-1", "-1"), q("3", "7", "5"), q("4", "1", "0"));
+        let qs = parse_exam_questions(&text, &[]).unwrap();
+        assert_eq!((qs[0].earned, qs[0].possible), (Some(3.0), Some(5.0)));
+        assert_eq!((qs[0].my_answer.as_str(), qs[0].feedback.as_str()), ("y", "Show work"));
+        assert_eq!((qs[1].earned, qs[1].possible), (None, None));
+        assert_eq!((qs[2].earned, qs[2].possible), (Some(5.0), Some(5.0)), "capped at the marks possible");
+        assert_eq!((qs[3].earned, qs[3].possible), (None, None));
+        // Ungraded answers have none of these.
+        let plain = parse_exam_questions(r#"{"questions":[{"number":"1","topic":"","kind":"short-answer","prompt":"P","choices":[],"answer":"a","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}]}"#, &[]).unwrap();
+        assert_eq!(plain[0].earned, None);
     }
 
     #[test]

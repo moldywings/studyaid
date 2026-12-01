@@ -506,6 +506,11 @@ fn set_exam_group(state: State<AppState>, path: String, group: ExamGroup) -> Cmd
 }
 
 #[tauri::command]
+fn set_exam_graded(state: State<AppState>, path: String, graded: bool) -> CmdResult<ExamSet> {
+    with_vault(&state, |v| v.set_exam_graded(&path, graded))
+}
+
+#[tauri::command]
 fn set_exam_files(
     state: State<AppState>,
     path: String,
@@ -624,6 +629,7 @@ pub fn run() {
             create_exam,
             set_exam_group,
             set_exam_files,
+            set_exam_graded,
             exam_runs,
             review_card,
             review_preview,

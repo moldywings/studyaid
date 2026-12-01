@@ -726,10 +726,11 @@ pub fn ai_estimate_exam(
     topics: Vec<String>,
     paper: ExamPart,
     key: Option<ExamPart>,
+    graded: Option<bool>,
 ) -> CmdResult<Estimate> {
     estimate(
         &app,
-        &tasks::exam_request(&owner, &topics, paper, key),
+        &tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false)),
         Tier::Smart,
     )
 }
@@ -744,6 +745,7 @@ pub async fn ai_read_exam(
     topics: Vec<String>,
     paper: ExamPart,
     key: Option<ExamPart>,
+    graded: Option<bool>,
 ) -> CmdResult<ExamReadResult> {
     check_pages(
         &[Some(&paper), key.as_ref()]
@@ -751,7 +753,7 @@ pub async fn ai_read_exam(
             .flatten()
             .collect::<Vec<_>>(),
     )?;
-    let req = tasks::exam_request(&owner, &topics, paper, key);
+    let req = tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false));
     let (questions, cost) = run(&app, &state, "read-exam", Tier::Smart, req, None, |r| {
         tasks::parse_exam_questions(&r.text, &topics)
     })

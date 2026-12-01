@@ -68,6 +68,16 @@ export interface VaultInfo {
   path: string;
 }
 
+export interface KnownVault {
+  path: string;
+  name: string;
+  /** When StudyAid last opened it; null for vaults only Obsidian knows about. */
+  lastOpened: string | null;
+  source: "studyaid" | "obsidian";
+  /** False when the folder was moved or deleted. */
+  exists: boolean;
+}
+
 export interface Startup {
   settings: Settings;
   vault: VaultInfo | null;

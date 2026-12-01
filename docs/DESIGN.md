@@ -72,6 +72,10 @@ An SM-2 style scheduler with four buttons (`crates/studyaid-core/src/srs.rs`): n
 Reviews made late use the real gap. Every answer is appended to `.studyaid/reviews.jsonl`, which will feed study stats
 and the weak-areas view. A switch to FSRS can come later without changing the card format beyond adding properties.
 
+**Practice** ("Practice all" on a topic) goes through every card in the topic and its subtopics, shuffled, at any
+time. It never changes a card's schedule: answers only go into the review log, marked `"practice": true`, so stats can
+use them without affecting what's due.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
@@ -98,5 +102,7 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    and prerequisite review exams.
 6. **Tutor, graphing and the rest of the first version:** hints-first tutor that cites your notes, function plots and
    charts, backups, version history, stats, the welcome tour.
-7. **Later:** study packs, sync through your own Google Drive / Dropbox / OneDrive, mobile, signed installers with
-   auto-update.
+7. **Later:** study packs, sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.
+8. **Maybe:** FSRS as an optional scheduler next to SM-2 (a setting, per vault). Each card would gain FSRS
+   properties (`stability`, `difficulty`); the review log already holds what's needed to fit FSRS parameters to
+   your own history.

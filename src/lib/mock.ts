@@ -258,6 +258,10 @@ function cardsUnder(topic: string, recursive: boolean): Card[] {
 
 // ---- Commands --------------------------------------------------------------
 
+// The sample vault starts out in "Your vaults", as if opened before.
+let sampleRemembered = true;
+let sampleOpenedAt = new Date().toISOString();
+
 function fail(msg: string): never {
   throw msg;
 }
@@ -269,10 +273,16 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   open_vault: () => {
     vaultOpen = true;
+    sampleRemembered = true;
+    sampleOpenedAt = new Date().toISOString();
     return { name: "Sample vault (browser preview)", path: "(in memory)" };
   },
   close_vault: () => {
     vaultOpen = false;
+  },
+  known_vaults: () => (sampleRemembered ? [{ path: "(in memory)", name: "Sample vault (browser preview)", lastOpened: sampleOpenedAt, source: "studyaid", exists: true }] : []),
+  forget_vault: () => {
+    sampleRemembered = false;
   },
   tree: () => children(""),
   read_text: ({ path }: { path: string }) => {
@@ -388,6 +398,7 @@ const commands: Record<string, (a: any) => unknown> = {
     writeCard({ ...c, schedule: review(c.schedule, rating) });
     return parseCard(path);
   },
+  log_practice: () => undefined,
   review_preview: ({ path }: { path: string }) => {
     const s = parseCard(path).schedule;
     return {

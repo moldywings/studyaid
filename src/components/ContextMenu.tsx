@@ -48,7 +48,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
           <button
             key={i}
             role="menuitem"
-            className={`menu-item${item.danger ? " danger" : ""}`}
+            className={`menu-item${item.danger ? " menu-danger" : ""}`}
             onClick={() => {
               onClose();
               item.onClick();

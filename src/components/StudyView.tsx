@@ -1,5 +1,9 @@
-// A flashcard review session: show the front, reveal the back, rate it.
-// Cards rated "Again" come back later in the same session.
+// A flashcard session: show the front, reveal the back, rate it. Cards rated
+// "Again" come back later in the same session.
+//
+// "study" reviews what's due and updates each card's schedule.
+// "practice" goes through every card in the topic, shuffled, and never
+// touches the schedule, so it can be done any time without side effects.
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/api";
@@ -17,7 +21,33 @@ const BUTTONS: { rating: Rating; label: string; key: string }[] = [
   { rating: "easy", label: "Easy", key: "4" },
 ];
 
-export default function StudyView({ topic, newLimit, actions }: { topic: string; newLimit: number; actions: WorkspaceActions }) {
+const PRACTICE_BUTTONS: { rating: Rating; label: string; key: string }[] = [
+  { rating: "again", label: "Again", key: "1" },
+  { rating: "good", label: "Got it", key: "2" },
+];
+
+function shuffle<T>(items: T[]): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export default function StudyView({
+  topic,
+  mode,
+  newLimit,
+  actions,
+}: {
+  topic: string;
+  mode: "study" | "practice";
+  newLimit: number;
+  actions: WorkspaceActions;
+}) {
+  const practice = mode === "practice";
+  const buttons = practice ? PRACTICE_BUTTONS : BUTTONS;
   const d = useDialogs();
   const [queue, setQueue] = useState<Card[] | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -25,40 +55,50 @@ export default function StudyView({ topic, newLimit, actions }: { topic: string;
   const [done, setDone] = useState({ reviewed: 0, again: 0 });
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    api
-      .studyQueue(topic, newLimit)
+  const load = useCallback(() => {
+    setDone({ reviewed: 0, again: 0 });
+    setRevealed(false);
+    (practice ? api.listCards(topic, true).then(shuffle) : api.studyQueue(topic, newLimit))
       .then(setQueue)
       .catch((e) => d.toast(String(e.message ?? e), true));
-  }, [topic, newLimit, d]);
+  }, [practice, topic, newLimit, d]);
+
+  useEffect(load, [load]);
 
   const current = queue?.[0] ?? null;
 
   useEffect(() => {
     setPreview(null);
-    if (current) api.reviewPreview(current.path).then(setPreview).catch(() => {});
-  }, [current]);
+    if (current && !practice) api.reviewPreview(current.path).then(setPreview).catch(() => {});
+  }, [current, practice]);
 
   const answer = useCallback(
     async (rating: Rating) => {
       if (!current || busy) return;
       setBusy(true);
       try {
-        const updated = await api.reviewCard(current.path, rating);
+        let again: Card | null = null;
+        if (practice) {
+          await api.logPractice(current.path, rating);
+          if (rating === "again") again = current;
+        } else {
+          const updated = await api.reviewCard(current.path, rating);
+          if (updated.schedule.interval === 0) again = updated;
+        }
         setDone((s) => ({ reviewed: s.reviewed + 1, again: s.again + (rating === "again" ? 1 : 0) }));
         setQueue((q) => {
           const rest = (q ?? []).slice(1);
-          return updated.schedule.interval === 0 ? [...rest, updated] : rest;
+          return again ? [...rest, again] : rest;
         });
         setRevealed(false);
-        actions.refresh();
+        if (!practice) actions.refresh();
       } catch (e) {
         d.toast(String(e instanceof Error ? e.message : e), true);
       } finally {
         setBusy(false);
       }
     },
-    [current, busy, actions, d],
+    [current, busy, practice, actions, d],
   );
 
   useEffect(() => {
@@ -70,7 +110,8 @@ export default function StudyView({ topic, newLimit, actions }: { topic: string;
         e.preventDefault();
         setRevealed(true);
       } else if (revealed) {
-        const b = BUTTONS.find((x) => x.key === e.key) ?? (e.key === " " ? BUTTONS[2] : undefined);
+        const good = buttons.find((x) => x.rating === "good");
+        const b = buttons.find((x) => x.key === e.key) ?? (e.key === " " ? good : undefined);
         if (b) {
           e.preventDefault();
           void answer(b.rating);
@@ -79,7 +120,7 @@ export default function StudyView({ topic, newLimit, actions }: { topic: string;
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, answer]);
+  }, [revealed, answer, buttons]);
 
   if (!queue) return <div className="study-view" />;
 
@@ -87,14 +128,20 @@ export default function StudyView({ topic, newLimit, actions }: { topic: string;
     return (
       <div className="study-view">
         <div className="study-done">
-          <h2>{done.reviewed ? "Session complete" : "Nothing to study right now"}</h2>
+          <h2>{done.reviewed ? (practice ? "Practice complete" : "Session complete") : practice ? "No cards yet" : "Nothing to study right now"}</h2>
           <p className="muted">
             {done.reviewed
-              ? `You reviewed ${done.reviewed} card${done.reviewed === 1 ? "" : "s"} in ${baseName(topic)}.`
-              : `No cards in ${baseName(topic)} are due. Come back later, or add more cards.`}
+              ? practice
+                ? `You went through every card in ${baseName(topic)}. Your study schedule wasn't changed.`
+                : `You reviewed ${done.reviewed} card${done.reviewed === 1 ? "" : "s"} in ${baseName(topic)}.`
+              : practice
+                ? `${baseName(topic)} has no flashcards yet.`
+                : `No cards in ${baseName(topic)} are due. Come back later, add more cards, or practice anyway.`}
           </p>
           <div className="topic-actions">
             <button onClick={() => actions.open(topic, { kind: "topic" })}>Back to {baseName(topic)}</button>
+            {practice && done.reviewed > 0 && <button onClick={load}>Practice again</button>}
+            {!practice && <button onClick={() => actions.practice(topic)}>Practice anyway</button>}
             <button onClick={() => actions.editCard({ topic })}>Add a card</button>
           </div>
         </div>
@@ -107,7 +154,7 @@ export default function StudyView({ topic, newLimit, actions }: { topic: string;
     <div className="study-view">
       <div className="study-top">
         <span className="muted small">
-          {baseName(topic)} · {remaining} left
+          {practice && <span className="pill practice-pill">Practice · schedule not changed</span>} {baseName(topic)} · {remaining} left
           {current.topic !== topic && ` · ${current.topic.slice(topic.length + 1)}`}
         </span>
         <button className="link small" onClick={() => actions.editCard({ topic: current.topic, card: current })}>
@@ -138,9 +185,9 @@ export default function StudyView({ topic, newLimit, actions }: { topic: string;
             Show answer <kbd>Space</kbd>
           </button>
         ) : (
-          BUTTONS.map((b) => (
+          buttons.map((b) => (
             <button key={b.rating} className={`rate rate-${b.rating}`} disabled={busy} onClick={() => answer(b.rating)}>
-              <span className="rate-time">{preview ? formatInterval(preview[b.rating]) : " "}</span>
+              {!practice && <span className="rate-time">{preview ? formatInterval(preview[b.rating]) : " "}</span>}
               <span>{b.label}</span>
               <kbd>{b.key}</kbd>
             </button>

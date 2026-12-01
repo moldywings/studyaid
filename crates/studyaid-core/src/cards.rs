@@ -304,8 +304,24 @@ impl Vault {
         })
     }
 
+    /// Records an answer from a practice session. Practice never changes a
+    /// card's schedule; the answer only goes into the review log, marked as
+    /// practice, so stats and the weak-areas view can still use it.
+    pub fn log_practice(&self, path: &str, rating: Rating, today: NaiveDate) -> Result<()> {
+        let card = self.read_card(path)?;
+        let line = serde_json::json!({
+            "at": chrono::Local::now().to_rfc3339(),
+            "date": today,
+            "card": card.id,
+            "path": card.path,
+            "topic": card.topic,
+            "rating": rating,
+            "practice": true,
+        });
+        self.append_log(&line)
+    }
+
     fn log_review(&self, card: &Card, rating: Rating, next: &Schedule, today: NaiveDate) -> Result<()> {
-        let log = self.app_dir().join("reviews.jsonl");
         let line = serde_json::json!({
             "at": chrono::Local::now().to_rfc3339(),
             "date": today,
@@ -315,6 +331,11 @@ impl Vault {
             "rating": rating,
             "interval": next.interval,
         });
+        self.append_log(&line)
+    }
+
+    fn append_log(&self, line: &serde_json::Value) -> Result<()> {
+        let log = self.app_dir().join("reviews.jsonl");
         let mut f = fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -454,6 +475,18 @@ mod tests {
         let p = v.review_preview(&r.path, today).unwrap();
         assert!(p.again < p.hard && p.hard <= p.good && p.good < p.easy, "{p:?}");
         assert!(log.contains("\"rating\":\"easy\""));
+    }
+
+    #[test]
+    fn practice_leaves_the_schedule_alone() {
+        let (_d, v, today) = setup();
+        let c = v.save_card(&input("Bio", "Q", "A"), today).unwrap();
+        let before = v.read_text(&c.path).unwrap();
+        v.log_practice(&c.path, Rating::Again, today).unwrap();
+        assert_eq!(v.read_text(&c.path).unwrap(), before);
+        let log = fs::read_to_string(v.app_dir().join("reviews.jsonl")).unwrap();
+        assert!(log.contains("\"practice\":true"), "{log}");
+        assert!(v.log_practice("Bio/Cards/missing.md", Rating::Good, today).is_err());
     }
 
     #[test]

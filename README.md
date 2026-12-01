@@ -18,6 +18,7 @@ the same folder in Obsidian, and everything stays readable even without the app.
   built-in reader, select text and turn it into a flashcard that links back to its page.
 - **Flashcards:** write cards by hand (Markdown and math on both sides), one readable file per card. Study them with
   spaced repetition (Again / Hard / Good / Easy, keys 1 to 4). Cards you miss come back in the same session.
+  "Practice all" goes through a topic's cards any time without touching their schedule.
 - **Search:** offline search across notes, cards and file names (<kbd>Ctrl</kbd>+<kbd>K</kbd>).
 - **Look and feel:** a quiet Obsidian-like layout with tabs, dark and light themes, accent colour, text size and line
   spacing.

@@ -90,6 +90,7 @@ export default function Sidebar({
             { label: "Import PDFs or images…", onClick: () => actions.importInto(node.path) },
             "separator",
             { label: "Study flashcards", onClick: () => actions.study(node.path) },
+            { label: "Practice all cards", onClick: () => actions.practice(node.path) },
             { label: "Open in new tab", onClick: () => actions.open(node.path, { newTab: true, kind: "topic" }) },
             "separator",
             { label: "Rename", onClick: () => actions.rename(node.path) },

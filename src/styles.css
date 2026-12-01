@@ -392,6 +392,7 @@ kbd {
   border-radius: var(--radius);
   cursor: pointer;
   color: var(--text-muted);
+  -webkit-user-select: none;
   user-select: none;
 }
 .tree-row.is-topic {
@@ -406,6 +407,47 @@ kbd {
 }
 .tree-row.drop-target {
   outline: 2px dashed var(--accent);
+}
+/* Dragging topics to reorder or move them. */
+.sidebar-tree.is-dragging {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sidebar-tree.is-dragging,
+.sidebar-tree.is-dragging .tree-row {
+  cursor: grabbing;
+}
+.sidebar-tree.is-dragging .tree-row:hover {
+  background: none;
+}
+.tree-row.is-dragging {
+  opacity: 0.45;
+}
+.tree-row.drop-inside {
+  background: var(--bg-active);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tree-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.tree-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.sidebar-tree.drop-end > .tree {
+  box-shadow: 0 2px 0 var(--accent);
+}
+.drag-ghost {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  white-space: nowrap;
 }
 .tree-caret {
   border: none;

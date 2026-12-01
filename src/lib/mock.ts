@@ -159,7 +159,45 @@ function children(dir: string): TreeNode[] {
     out.push({ name: base(f), path: f, kind: kindOf(f), cardCount: 0, children: [] });
   }
   const byName = (a: TreeNode, b: TreeNode) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
-  return [...topics.sort(byName), ...out.sort(byName)];
+  topics.sort(byName);
+  const saved = order.get(dir);
+  if (saved) {
+    const rank = (n: TreeNode) => (saved.includes(n.name) ? saved.indexOf(n.name) : Infinity);
+    topics.sort((a, b) => rank(a) - rank(b));
+  }
+  return [...topics, ...out.sort(byName)];
+}
+
+// Topic order within each folder, like `.studyaid/order.json`.
+const order = new Map<string, string[]>();
+
+/** Moves a folder (and everything in it) or a file, keeping saved orders in step. */
+function moveTree(from: string, to: string) {
+  if (dirs.has(from)) {
+    for (const d of [...dirs]) if (d === from || d.startsWith(`${from}/`)) {
+      dirs.delete(d);
+      dirs.add(to + d.slice(from.length));
+    }
+    for (const [f, c] of [...files]) if (f.startsWith(`${from}/`)) {
+      files.delete(f);
+      let nf = to + f.slice(from.length);
+      if (nf === join(to, `${base(from)}.md`)) nf = join(to, `${base(to)}.md`);
+      files.set(nf, c);
+    }
+    for (const [k, v] of [...order]) if (k === from || k.startsWith(`${from}/`)) {
+      order.delete(k);
+      order.set(to + k.slice(from.length), v);
+    }
+    const list = order.get(parent(from));
+    if (list) {
+      if (parent(from) === parent(to)) order.set(parent(from), list.map((n) => (n === base(from) ? base(to) : n)));
+      else order.set(parent(from), list.filter((n) => n !== base(from)));
+    }
+  } else {
+    const c = files.get(from)!;
+    files.delete(from);
+    files.set(to, c);
+  }
 }
 
 // ---- Cards -----------------------------------------------------------------
@@ -331,21 +369,25 @@ const commands: Record<string, (a: any) => unknown> = {
     if (!isDir && ext(path) && ext(name) !== ext(path)) name = `${name}.${ext(path)}`;
     const to = join(parent(path), name);
     if (dirs.has(to) || files.has(to)) fail(`${to} already exists`);
+    moveTree(path, to);
+    return to;
+  },
+  move_entry: ({ path, newParent, before }: { path: string; newParent: string; before: string | null }) => {
+    const isDir = dirs.has(path);
+    if (newParent === path || newParent.startsWith(`${path}/`)) fail("a topic can't go inside itself");
+    if (!isDir && !newParent) fail("files belong inside a subject or topic");
+    if (!dirs.has(newParent)) fail(`${newParent} was not found`);
+    const name = base(path);
+    const to = join(newParent, name);
+    if (to !== path) {
+      if (dirs.has(to) || files.has(to)) fail(`${to} already exists`);
+      moveTree(path, to);
+    }
     if (isDir) {
-      for (const d of [...dirs]) if (d === path || d.startsWith(`${path}/`)) {
-        dirs.delete(d);
-        dirs.add(to + d.slice(path.length));
-      }
-      for (const [f, c] of [...files]) if (f.startsWith(`${path}/`)) {
-        files.delete(f);
-        let nf = to + f.slice(path.length);
-        if (nf === join(to, `${base(path)}.md`)) nf = join(to, `${name}.md`);
-        files.set(nf, c);
-      }
-    } else {
-      const c = files.get(path)!;
-      files.delete(path);
-      files.set(to, c);
+      const names = children(newParent).filter((n) => n.kind === "topic" && n.name !== name).map((n) => n.name);
+      const at = before && names.includes(before) ? names.indexOf(before) : names.length;
+      names.splice(at, 0, name);
+      order.set(newParent, names);
     }
     return to;
   },

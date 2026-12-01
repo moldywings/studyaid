@@ -167,6 +167,7 @@ impl Vault {
         }
         topics.sort_by_key(|n| n.name.to_lowercase());
         files.sort_by_key(|n| n.name.to_lowercase());
+        self.apply_order(&self.rel(dir).unwrap_or_default(), &mut topics);
         topics.extend(files);
         Ok(topics)
     }
@@ -282,6 +283,7 @@ impl Vault {
             if old_note.is_file() && !new_note.exists() {
                 fs::rename(&old_note, &new_note).at(&old_note)?;
             }
+            self.topic_moved(rel.trim_matches('/'), &new_rel)?;
         }
         Ok(new_rel)
     }

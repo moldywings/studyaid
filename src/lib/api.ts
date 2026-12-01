@@ -72,6 +72,10 @@ export const api = {
   createTopic: (parent: string, name: string) => call<string>("create_topic", { parent, name }),
   createNote: (topic: string, name: string) => call<string>("create_note", { topic, name }),
   rename: (path: string, newName: string) => call<string>("rename_entry", { path, newName }),
+  /** Moves a topic or file into `newParent` ("" = top level), just before the
+   *  topic named `before` (or last). Returns the new path. */
+  move: (path: string, newParent: string, before: string | null) =>
+    call<string>("move_entry", { path, newParent, before }),
   trash: (path: string) => call<string>("trash_entry", { path }),
   importFiles: (topic: string, files: string[]) => call<string[]>("import_files", { topic, files }),
   resolveLink: (target: string, from: string) => call<string | null>("resolve_link", { target, from }),

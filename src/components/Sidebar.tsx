@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { AiStatus, TreeNode, VaultInfo } from "../lib/types";
-import { stripExt } from "../lib/paths";
+import { isInside, parentOf, stripExt } from "../lib/paths";
 import type { WorkspaceActions } from "./Workspace";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { SpendingBar } from "./Ai";
@@ -12,6 +12,54 @@ const ICONS: Record<TreeNode["kind"], string> = {
   image: "🖼",
   other: "📄",
 };
+
+/** Where a dragged item would land: inside `newParent`, before the topic
+ *  named `before` (or last). `row` and `zone` say which line to highlight. */
+interface Drop {
+  newParent: string;
+  before: string | null;
+  row: string | null;
+  zone: "before" | "after" | "inside" | "end";
+}
+
+interface Drag {
+  node: TreeNode;
+  x: number;
+  y: number;
+  started: boolean;
+}
+
+interface Place {
+  node: TreeNode;
+  parent: string;
+  /** The topics next to it, in sidebar order (itself included). */
+  siblings: TreeNode[];
+}
+
+function indexTree(tree: TreeNode[]): Map<string, Place> {
+  const out = new Map<string, Place>();
+  const walk = (nodes: TreeNode[], parent: string) => {
+    const siblings = nodes.filter((n) => n.kind === "topic");
+    for (const n of nodes) {
+      out.set(n.path, { node: n, parent, siblings });
+      walk(n.children, n.path);
+    }
+  };
+  walk(tree, "");
+  return out;
+}
+
+function describeDrop(d: Drop): string {
+  const name = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+  if (d.zone === "inside") return `into ${name(d.newParent)}`;
+  if (d.zone === "end") return "top level";
+  return d.before ? `before ${d.before}` : "last";
+}
+
+/** Drag distance in pixels before a press becomes a drag. */
+const DRAG_START = 5;
+/** How long to hover over a closed topic before it opens. */
+const OPEN_DELAY = 700;
 
 function loadExpanded(vault: string): Set<string> {
   try {
@@ -72,6 +120,138 @@ export default function Sidebar({
     });
   }, [activePath]);
 
+  // ---- Drag to reorder or move -------------------------------------------
+  // Pointer events rather than HTML drag and drop, which the desktop window
+  // reserves for files dropped in from the computer.
+  const index = useMemo(() => indexTree(tree), [tree]);
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+  const navRef = useRef<HTMLElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const suppressClick = useRef(false);
+  const [dragging, setDragging] = useState<{ node: TreeNode; x: number; y: number; drop: Drop | null } | null>(null);
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+
+  const onRowPointerDown = (e: ReactPointerEvent, node: TreeNode) => {
+    suppressClick.current = false;
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    drag.current = { node, x: e.clientX, y: e.clientY, started: false };
+  };
+
+  useEffect(() => {
+    let openTimer: number | undefined;
+    let openFor: string | null = null;
+
+    const findDrop = (node: TreeNode, x: number, y: number): Drop | null => {
+      const idx = indexRef.current;
+      const isTopic = node.kind === "topic";
+      const el = document.elementFromPoint(x, y);
+      const rowEl = el?.closest<HTMLElement>(".tree-row[data-path]");
+      let drop: Drop | null = null;
+      if (!rowEl) {
+        // Empty space below the tree: the end of the top level.
+        if (isTopic && el && navRef.current?.contains(el)) drop = { newParent: "", before: null, row: null, zone: "end" };
+      } else {
+        const target = idx.get(rowEl.dataset.path!);
+        if (!target || target.node.path === node.path) return null;
+        if (target.node.kind !== "topic") {
+          // Over a file: into the topic that holds it.
+          drop = target.parent
+            ? { newParent: target.parent, before: null, row: target.parent, zone: "inside" }
+            : isTopic
+              ? { newParent: "", before: null, row: null, zone: "end" }
+              : null;
+        } else if (!isTopic) {
+          drop = { newParent: target.node.path, before: null, row: target.node.path, zone: "inside" };
+        } else {
+          const r = rowEl.getBoundingClientRect();
+          const at = (y - r.top) / r.height;
+          const name = target.node.name;
+          const open = expandedRef.current.has(target.node.path);
+          const kids = target.node.children.filter((c) => c.kind === "topic" && c.path !== node.path);
+          if (at < 0.3) {
+            drop = { newParent: target.parent, before: name, row: target.node.path, zone: "before" };
+          } else if (at > 0.7 && open && kids.length) {
+            // The row's lower edge touches its first child, so it means "first inside".
+            drop = { newParent: target.node.path, before: kids[0].name, row: kids[0].path, zone: "before" };
+          } else if (at > 0.7) {
+            const sibs = target.siblings.filter((n) => n.path !== node.path);
+            const next = sibs[sibs.findIndex((n) => n.path === target.node.path) + 1];
+            drop = { newParent: target.parent, before: next?.name ?? null, row: target.node.path, zone: "after" };
+          } else {
+            drop = { newParent: target.node.path, before: null, row: target.node.path, zone: "inside" };
+          }
+        }
+      }
+      if (!drop) return null;
+      // Never into itself, and files can only move to another topic.
+      if (isTopic && isInside(drop.newParent, node.path)) return null;
+      if (!isTopic && drop.newParent === parentOf(node.path)) return null;
+      return drop;
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      if (!d.started) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_START) return;
+        d.started = true;
+        window.getSelection()?.removeAllRanges();
+      }
+      const drop = findDrop(d.node, e.clientX, e.clientY);
+      setDragging({ node: d.node, x: e.clientX, y: e.clientY, drop });
+      // Keep the tree scrolling near its edges.
+      const nav = navRef.current;
+      if (nav) {
+        const r = nav.getBoundingClientRect();
+        if (e.clientY < r.top + 24) nav.scrollTop -= 8;
+        else if (e.clientY > r.bottom - 24) nav.scrollTop += 8;
+      }
+      // Open a closed topic after a short hover, so you can drop deeper.
+      const hover = drop?.zone === "inside" && drop.row && !expandedRef.current.has(drop.row) ? drop.row : null;
+      if (hover !== openFor) {
+        window.clearTimeout(openTimer);
+        openFor = hover;
+        if (hover)
+          openTimer = window.setTimeout(() => setExpanded((prev) => new Set(prev).add(hover)), OPEN_DELAY);
+      }
+    };
+
+    const finish = (e: PointerEvent | null) => {
+      const d = drag.current;
+      drag.current = null;
+      window.clearTimeout(openTimer);
+      openFor = null;
+      if (!d?.started) return;
+      suppressClick.current = true;
+      setDragging(null);
+      const drop = e && findDrop(d.node, e.clientX, e.clientY);
+      if (!drop) return;
+      actionsRef.current.move(d.node.path, drop.newParent, drop.before).then((to) => {
+        if (to && drop.newParent) setExpanded((prev) => new Set(prev).add(drop.newParent));
+      });
+    };
+    const onUp = (e: PointerEvent) => finish(e);
+    const onCancel = () => finish(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && drag.current?.started) finish(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(openTimer);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
   const toggle = useCallback((path: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -116,19 +296,23 @@ export default function Sidebar({
     const isOpen = expanded.has(node.path);
     const isActive = activePath === node.path;
     const label = node.kind === "note" ? stripExt(node.name) : node.name;
+    const drop = dragging?.drop?.row === node.path ? ` drop-${dragging.drop.zone}` : "";
+    const isDragged = dragging?.node.path === node.path;
     return (
       <li key={node.path}>
         <div
-          className={`tree-row${isActive ? " is-active" : ""}${isTopic ? " is-topic" : ""}`}
+          className={`tree-row${isActive ? " is-active" : ""}${isTopic ? " is-topic" : ""}${drop}${isDragged ? " is-dragging" : ""}`}
           style={{ paddingLeft: 8 + depth * 14 }}
+          data-path={node.path}
           data-drop-topic={isTopic ? node.path : undefined}
+          onPointerDown={(e) => onRowPointerDown(e, node)}
           onClick={(e) => {
             if (isTopic && !isOpen) toggle(node.path);
             actions.open(node.path, { newTab: e.ctrlKey || e.metaKey, kind: isTopic ? "topic" : undefined });
           }}
           onAuxClick={(e) => e.button === 1 && actions.open(node.path, { newTab: true })}
           onContextMenu={(e) => openMenu(e, node)}
-          title={node.path}
+          title={dragging ? undefined : node.path}
         >
           {isTopic ? (
             <button
@@ -190,10 +374,21 @@ export default function Sidebar({
           ◎ Weak areas
         </button>
       </div>
-      <nav className="sidebar-tree" onContextMenu={(e) => {
-        e.preventDefault();
-        setMenu({ x: e.clientX, y: e.clientY, items: [{ label: "New subject", onClick: () => actions.newTopic("") }] });
-      }}>
+      <nav
+        ref={navRef}
+        className={`sidebar-tree${dragging ? " is-dragging" : ""}${dragging?.drop?.zone === "end" ? " drop-end" : ""}`}
+        onClickCapture={(e) => {
+          if (suppressClick.current) {
+            suppressClick.current = false;
+            e.stopPropagation();
+            e.preventDefault();
+          }
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY, items: [{ label: "New subject", onClick: () => actions.newTopic("") }] });
+        }}
+      >
         {tree.length === 0 ? (
           <p className="muted small sidebar-empty">No subjects yet.</p>
         ) : (
@@ -216,6 +411,12 @@ export default function Sidebar({
         )}
       </div>
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {dragging && (
+        <div className="drag-ghost" style={{ left: dragging.x + 14, top: dragging.y + 10 }}>
+          {dragging.node.kind === "note" ? stripExt(dragging.node.name) : dragging.node.name}
+          {dragging.drop && <span className="muted small"> → {describeDrop(dragging.drop)}</span>}
+        </div>
+      )}
     </aside>
   );
 }

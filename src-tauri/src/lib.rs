@@ -242,6 +242,18 @@ fn rename_entry(state: State<AppState>, path: String, new_name: String) -> CmdRe
     with_vault(&state, |v| v.rename(&path, &new_name))
 }
 
+/// Moves a topic or file into another topic (or a topic to the top level
+/// with `new_parent` ""), placing it before `before` in the sidebar.
+#[tauri::command]
+fn move_entry(
+    state: State<AppState>,
+    path: String,
+    new_parent: String,
+    before: Option<String>,
+) -> CmdResult<String> {
+    with_vault(&state, |v| v.move_entry(&path, &new_parent, before.as_deref()))
+}
+
 #[tauri::command]
 fn trash_entry(state: State<AppState>, path: String) -> CmdResult<String> {
     with_vault(&state, |v| v.trash(&path))
@@ -420,6 +432,7 @@ pub fn run() {
             create_topic,
             create_note,
             rename_entry,
+            move_entry,
             trash_entry,
             import_files,
             resolve_link,

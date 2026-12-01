@@ -125,6 +125,17 @@ impl Vault {
             since,
             &mut answers,
         );
+        // History logged before a topic was moved or renamed follows it.
+        let moves = self.load_moves();
+        if !moves.is_empty() {
+            for a in &mut answers {
+                let logged = chrono::DateTime::parse_from_rfc3339(&a.at).ok();
+                for m in &moves {
+                    m.apply(&mut a.path, logged);
+                    m.apply(&mut a.topic, logged);
+                }
+            }
+        }
         if let Some(t) = topic.map(|t| t.trim_matches('/')).filter(|t| !t.is_empty()) {
             answers.retain(|a| a.topic == t || a.topic.starts_with(&format!("{t}/")));
         }
@@ -310,6 +321,16 @@ mod tests {
         let w = v.weak_areas(today, 90, Some("Bio"));
         assert_eq!(w.topics.len(), 1);
         assert_eq!(w.items.len(), 1);
+
+        // History follows a topic when it moves or is renamed.
+        v.move_entry("Bio/Cells", "Math", None).unwrap();
+        v.rename("Math/Cells", "Cell Biology").unwrap();
+        let w = v.weak_areas(today, 90, None);
+        assert_eq!(w.topics[0].topic, "Math/Cell Biology");
+        assert_eq!(w.topics[0].misses, 3);
+        let card_name = crate::paths::file_name(&card.path);
+        assert_eq!(w.items[0].path, format!("Math/Cell Biology/Cards/{card_name}"));
+        let card = crate::cards::Card { path: w.items[0].path.clone(), ..card };
 
         // Answers older than the window are left out, and deleted items
         // drop off the list.

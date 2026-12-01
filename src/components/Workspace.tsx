@@ -63,6 +63,9 @@ export interface WorkspaceActions {
   newNote(topic: string): Promise<void>;
   newTopic(parent: string): Promise<void>;
   rename(path: string): Promise<void>;
+  /** Moves a topic or file into `newParent` ("" = top level), before the
+   *  sibling topic named `before` (or last). Resolves to the new path. */
+  move(path: string, newParent: string, before: string | null): Promise<string | null>;
   trash(path: string): Promise<void>;
   refresh(): void;
   /** Bumped whenever files change, so open views can reload. */
@@ -300,6 +303,18 @@ export default function Workspace({
         refresh();
       } catch (e) {
         fail(e);
+      }
+    },
+    async move(path, newParent, before) {
+      try {
+        const to = await api.move(path, newParent, before);
+        const moved = (p: string) => movePath(p, path, to) ?? p;
+        if (to !== path) setTabs((ts) => ts.map((t) => ({ ...t, path: moved(t.path), topics: t.topics?.map(moved) })));
+        refresh();
+        return to;
+      } catch (e) {
+        fail(e);
+        return null;
       }
     },
     async trash(path) {

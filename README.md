@@ -24,7 +24,13 @@ the same folder in Obsidian, and everything stays readable even without the app.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the file formats, the architecture and the plan for the next milestones.
 
-## Running it
+## Installing
+
+Download the installer for your computer from the [latest release](https://github.com/moldywings/studyaid/releases/latest).
+StudyAid checks for new versions when it starts and offers to update itself. The installers aren't code-signed yet:
+on Windows choose "More info" then "Run anyway", and on a Mac right-click the app and choose Open the first time.
+
+## Running from source
 
 You need [Rust](https://rustup.rs), Node.js 22+ and the
 [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) for your platform.
@@ -52,4 +58,5 @@ crates/studyaid-core/   the vault, file formats, spaced repetition and search (p
 src-tauri/              the desktop shell: exposes the core to the UI as commands
 src/                    the React UI
 docs/DESIGN.md          design notes and roadmap
+docs/RELEASING.md       how to publish a version (and how auto-update works)
 ```

@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, type Settings, type VaultInfo } from "./lib/types";
 import { DialogProvider } from "./components/Dialogs";
 import Welcome from "./components/Welcome";
 import Workspace from "./components/Workspace";
+import UpdateBanner from "./components/UpdateBanner";
 
 function applySettings(s: Settings) {
   const root = document.documentElement;
@@ -63,6 +64,7 @@ export default function App() {
       ) : (
         <Welcome onOpen={setVault} canPickFolders={inTauri} />
       )}
+      <UpdateBanner checkOnStart={settings.checkForUpdates} />
     </DialogProvider>
   );
 }

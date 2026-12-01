@@ -60,6 +60,7 @@ export interface Settings {
   fontSize: number;
   lineHeight: number;
   newCardsPerSession: number;
+  checkForUpdates: boolean;
 }
 
 export interface VaultInfo {
@@ -79,4 +80,5 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: 16,
   lineHeight: 1.6,
   newCardsPerSession: 20,
+  checkForUpdates: true,
 };

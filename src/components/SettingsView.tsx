@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react";
+import { inTauri } from "../lib/api";
 import type { Settings, VaultInfo } from "../lib/types";
+import { appVersion, checkForUpdate } from "../lib/updates";
 
 const ACCENTS = ["#8b6cef", "#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#ec4899"];
 
@@ -118,12 +121,64 @@ export default function SettingsView({
       </section>
 
       <section>
+        <h2>Updates</h2>
+        <div className="setting">
+          <div>
+            <div className="setting-name">Check for updates when StudyAid starts</div>
+            <div className="setting-desc">When a new version is out, you're asked before anything is installed.</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.checkForUpdates}
+            onChange={(e) => set("checkForUpdates", e.target.checked)}
+            aria-label="Check for updates when StudyAid starts"
+          />
+        </div>
+        <UpdateCheck />
+      </section>
+
+      <section>
         <h2>AI</h2>
         <p className="muted">
           Connecting your own AI model (with a required monthly spending cap) comes in the next milestone. Everything
           here works without AI.
         </p>
       </section>
+    </div>
+  );
+}
+
+function UpdateCheck() {
+  const [version, setVersion] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    appVersion().then(setVersion).catch(() => {});
+  }, []);
+
+  const check = async () => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const u = await checkForUpdate();
+      setStatus(u ? `Version ${u.version} is available. Use the banner at the bottom to install it.` : "You have the latest version.");
+    } catch (e) {
+      setStatus(`Couldn't check for updates: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="setting">
+      <div>
+        <div className="setting-name">StudyAid {version}</div>
+        {status && <div className="setting-desc">{status}</div>}
+      </div>
+      <button disabled={busy || !inTauri} onClick={check}>
+        {busy ? "Checking…" : "Check now"}
+      </button>
     </div>
   );
 }

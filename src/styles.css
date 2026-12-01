@@ -1233,3 +1233,31 @@ summary.callout-title {
     padding-right: 16px;
   }
 }
+
+/* ---- Update banner ------------------------------------------------------ */
+
+.update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  max-width: calc(100% - 32px);
+  padding: 12px 14px 12px 18px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+.update-buttons {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.update-error {
+  color: var(--danger);
+}

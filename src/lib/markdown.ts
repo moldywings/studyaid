@@ -191,7 +191,8 @@ function math(md: MarkdownIt) {
     `<div class="math-block">${renderMath(tokens[idx].content, true)}</div>\n`;
 }
 
-const md = new MarkdownIt({ html: false, linkify: true, breaks: false, typographer: false })
+// Single line breaks show as new lines, like Obsidian's default ("strict line breaks" off).
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true, typographer: false })
   .use(wikilinks)
   .use(highlights)
   .use(tags)

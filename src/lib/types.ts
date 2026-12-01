@@ -376,3 +376,13 @@ export interface ChatReview {
   summary: string;
   points: ChatPoint[];
 }
+
+/** A problem from an uploaded or past exam, as an example for new ones. */
+export interface ExampleQuestion {
+  /** Where it's from, such as "Midterm 2025, question 3". */
+  label: string;
+  topic: string;
+  kind: QuestionKind;
+  prompt: string;
+  answer: string;
+}

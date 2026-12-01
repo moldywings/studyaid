@@ -39,6 +39,7 @@ import type {
   VaultInfo,
   WeakAreas,
   ChatPoint,
+  ExampleQuestion,
   ChatReview,
 } from "./types";
 
@@ -196,6 +197,10 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_exam", { owner, topics, paper, key, graded }),
   readExam: (owner: string, topics: string[], paper: ExamPart, key: ExamPart | null, graded = false) =>
     call<{ questions: ExamQuestion[]; costUsd: number }>("ai_read_exam", { owner, topics, paper, key, graded }),
+  estimateModeled: (examples: ExampleQuestion[], topics: string[], count: number) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_modeled", { examples, topics, count }),
+  modeledQuestions: (examples: ExampleQuestion[], topics: string[], count: number) =>
+    call<{ questions: ExamQuestion[]; costUsd: number }>("ai_modeled_questions", { examples, topics, count }),
   estimateAssistant: (turns: AssistantTurn[], library: string, open: string) =>
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_assistant", { turns, library, open }),
   assistant: (turns: AssistantTurn[], library: string, open: string) =>

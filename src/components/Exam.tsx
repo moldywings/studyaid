@@ -8,7 +8,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ai, api, newSeed } from "../lib/api";
 import { baseName, examOwner } from "../lib/paths";
-import type { Grade, Instance, Question, Response, TreeNode, WeakAreas } from "../lib/types";
+import type { ExampleQuestion, Grade, Instance, Question, Response, TreeNode, WeakAreas } from "../lib/types";
+import { money } from "./Ai";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import { AnswerArea, GradeBox, KIND_LABEL, describeAnswer, emptyResponse, hasAnswer } from "./Questions";
@@ -60,21 +61,100 @@ function allTopics(nodes: TreeNode[], depth = 0, out: { path: string; name: stri
   return out;
 }
 
+/** Problems from the uploaded, past and graded exams that test the picked
+ *  topics (or their subtopics), as examples for new problems. Alternates
+ *  between exams so each is represented. */
+async function examExamples(picked: string[]): Promise<Example[]> {
+  const covered = (t: string) => picked.some((p) => t === p || t.startsWith(`${p}/`));
+  const sets = await api.listExams().catch(() => []);
+  const lists = await Promise.all(
+    sets.map(async (set) => {
+      const qs = await api.listQuestions(set.path, false).catch(() => [] as Question[]);
+      return qs
+        .filter((q) => covered(q.topic) || covered(set.topic))
+        .map((q, i) => ({
+          label: `${set.name}, question ${q.number ?? i + 1}`,
+          topic: covered(q.topic) ? q.topic : set.topic,
+          kind: q.kind,
+          prompt: q.prompt,
+          answer: q.kind === "multiple-choice" ? q.choices.filter((c) => c.correct).map((c) => c.text).join("; ") : q.answer,
+          exam: set,
+        }));
+    }),
+  );
+  const out: Example[] = [];
+  for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]);
+  return out;
+}
+
+type Example = ExampleQuestion & { exam: { path: string; name: string; note: string | null } };
+
+/** How many new problems to write, modeled on past exams. */
+export interface Modeled {
+  examples: Example[];
+  count: number;
+}
+
 function ExamSetup({
   tree,
   initialTopics,
   defaultCount,
+  aiReady,
   onStart,
 }: {
   tree: TreeNode[];
   initialTopics: string[];
   defaultCount: number;
-  onStart: (topics: string[], count: number) => void;
+  aiReady: boolean;
+  onStart: (topics: string[], count: number, modeled: Modeled | null) => void;
 }) {
   const topics = useMemo(() => allTopics(tree), [tree]);
   const [picked, setPicked] = useState<string[]>(initialTopics);
   const [count, setCount] = useState(defaultCount);
   const [available, setAvailable] = useState<number | null>(null);
+  const [examples, setExamples] = useState<Example[]>([]);
+  const [useModeled, setUseModeled] = useState(true);
+  const [modeledCount, setModeledCount] = useState(Math.min(10, defaultCount));
+  const [cost, setCost] = useState<string>("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setExamples([]);
+    if (!picked.length) return;
+    examExamples(picked).then((ex) => !cancelled && setExamples(ex));
+    return () => {
+      cancelled = true;
+    };
+  }, [picked]);
+
+  const exams = new Set(examples.map((e) => e.exam.path)).size;
+  const newCount = Math.min(modeledCount, count, 20);
+  const modeledOn = aiReady && useModeled && examples.length > 0;
+
+  useEffect(() => {
+    let cancelled = false;
+    setCost("");
+    if (!modeledOn) return;
+    const t = setTimeout(() => {
+      ai.estimateModeled(examples, picked, newCount)
+        .then((e) => {
+          if (cancelled) return;
+          const over = e.remainingUsd !== null && e.maxCostUsd > e.remainingUsd;
+          setCost(
+            over
+              ? `That could cost up to ${money(e.maxCostUsd)}, more than the ${money(Math.max(0, e.remainingUsd ?? 0))} left in your spending limit.`
+              : money(e.maxCostUsd).startsWith("under")
+                ? `Costs ${money(e.maxCostUsd)}.`
+                : `Could cost up to ${money(e.maxCostUsd)} (usually much less).`,
+          );
+        })
+        .catch((e) => !cancelled && setCost(message(e)));
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [modeledOn, examples, picked, newCount]);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,16 +195,51 @@ function ExamSetup({
           );
         })}
       </div>
+      {examples.length > 0 && (
+        <div className="exam-modeled">
+          <div className="modeled-row">
+            <label className="checkbox">
+              <input type="checkbox" checked={modeledOn} disabled={!aiReady} onChange={(e) => setUseModeled(e.target.checked)} />✦ Write
+            </label>
+            <input
+              type="number"
+              className="inline-number"
+              aria-label="New problems"
+              min={1}
+              max={20}
+              value={modeledCount}
+              disabled={!modeledOn}
+              onChange={(e) => setModeledCount(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
+            />
+            <span>new problems modeled on your past exams</span>
+          </div>
+          <p className="muted small">
+            {aiReady
+              ? `Your AI studies the ${examples.length} problem${examples.length === 1 ? "" : "s"} in ${exams} exam${exams === 1 ? "" : "s"} on these topics (past exams, your own and graded work) and writes new ones like them, with the numbers and details changed. They're saved as practice questions in their topics and make up ${newCount} of the ${count} questions. ${cost}`
+              : "Set up AI in Settings to have new problems written like the ones on your past exams."}
+          </p>
+        </div>
+      )}
       <div className="exam-start">
         <label className="field inline">
           <span>Questions</span>
           <input type="number" min={1} max={200} value={count} onChange={(e) => setCount(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} />
         </label>
         <span className="muted small">
-          {available === null ? "" : available === 0 ? "No questions in these topics yet." : `${available} available${available < count ? `, so the exam will have ${available}` : ""}.`}
+          {available === null
+            ? ""
+            : modeledOn
+              ? `${newCount} new, and ${Math.min(available, count - newCount)} from the ${available} practice question${available === 1 ? "" : "s"} you have.`
+              : available === 0
+                ? "No questions in these topics yet."
+                : `${available} available${available < count ? `, so the exam will have ${available}` : ""}.`}
         </span>
         <span className="spacer" />
-        <button className="primary big" disabled={!available} onClick={() => onStart(picked, count)}>
+        <button
+          className="primary big"
+          disabled={!available && !modeledOn}
+          onClick={() => onStart(picked, count, modeledOn ? { examples, count: newCount } : null)}
+        >
           Start exam
         </button>
       </div>
@@ -213,11 +328,39 @@ export function ExamView({
     window.scrollTo(0, 0);
   };
 
-  const start = async (ts: string[], count: number) => {
+  const start = async (ts: string[], count: number, modeled: Modeled | null) => {
     try {
-      await begin(await api.examQuestions(ts, count, newSeed()), new Date().toISOString());
+      const made: Question[] = [];
+      if (modeled) {
+        setPhase("loading");
+        setProgress(`Writing ${modeled.count} new problem${modeled.count === 1 ? "" : "s"} like the ones on your past exams…`);
+        const est = await ai.estimateModeled(modeled.examples, ts, modeled.count);
+        if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd)
+          throw new Error(`Writing new problems could take you past your spending limit (${money(Math.max(0, est.remainingUsd))} left), so it wasn't sent.`);
+        try {
+          const r = await ai.modeledQuestions(modeled.examples, ts, modeled.count);
+          for (const q of r.questions) {
+            const ex = modeled.examples[Number(q.number) - 1];
+            const topic = q.topic || ex?.topic || ts[0];
+            const { number: _n, topic: _t, myAnswer: _m, earned: _e, possible: _p, feedback: _f, ...fields } = q;
+            const source = ex?.exam.note ? `[[${ex.exam.note.replace(/\.md$/, "")}|${ex.exam.name}]]` : null;
+            try {
+              made.push(await api.saveQuestion({ ...fields, path: null, topic, covers: null, number: null, source }));
+            } catch {
+              // One that can't be saved is left out.
+            }
+          }
+        } finally {
+          actions.aiSpent();
+        }
+        actions.refresh();
+      }
+      const rest = Math.max(0, count - made.length);
+      const pool = rest ? (await api.examQuestions(ts, count, newSeed())).filter((q) => !made.some((m) => m.path === q.path)).slice(0, rest) : [];
+      await begin([...made, ...pool], new Date().toISOString());
       setTopics(ts);
     } catch (e) {
+      setPhase("setup");
       d.toast(message(e), true);
     }
   };
@@ -327,7 +470,8 @@ export function ExamView({
     api.logAttempt({ path: it.question.path, correct, mode: "exam", exam: examId }).catch(() => undefined);
   };
 
-  if (phase === "setup") return <ExamSetup tree={tree} initialTopics={initialTopics} defaultCount={defaultCount} onStart={start} />;
+  if (phase === "setup")
+    return <ExamSetup tree={tree} initialTopics={initialTopics} defaultCount={defaultCount} aiReady={actions.ai.ready} onStart={start} />;
 
   if (phase === "loading")
     return (
@@ -339,7 +483,7 @@ export function ExamView({
             {set && <button onClick={() => actions.open(set, { kind: "examset" })}>Open the exam</button>}
           </>
         ) : (
-          <p className="muted">Getting the exam ready…</p>
+          <p className="muted">{progress || "Getting the exam ready…"}</p>
         )}
       </div>
     );
@@ -403,7 +547,7 @@ export function ExamView({
                 <button onClick={() => begin(items.map((it) => it.question), new Date().toISOString()).catch((e) => d.toast(message(e), true))}>
                   Retake these questions
                 </button>
-                <button className="primary" onClick={() => start(topics, items.length)}>
+                <button className="primary" onClick={() => start(topics, items.length, null)}>
                   Retake with new questions
                 </button>
               </>

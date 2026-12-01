@@ -20,7 +20,7 @@ use studyaid_core::ai::provider::{
     ChatRequest, ChatResponse, Finish, HttpRequest, Image, ModelInfo, ProviderKind,
 };
 use studyaid_core::ai::tasks::{
-    self, ExamPart, ExamQuestion, ExplainStyle, GeneratedCard, GeneratedQuestion, PhotoGrade, Tier,
+    self, ExamPart, ExamQuestion, ExampleQuestion, ExplainStyle, GeneratedCard, GeneratedQuestion, PhotoGrade, Tier,
     WrittenAnswer,
 };
 use studyaid_core::questions::{Grade, QuestionKind};
@@ -898,6 +898,38 @@ pub async fn ai_review_chat(
     .await?;
     Ok(ChatReviewResult {
         review,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[tauri::command]
+pub fn ai_estimate_modeled(
+    app: AppHandle,
+    examples: Vec<ExampleQuestion>,
+    topics: Vec<String>,
+    count: u32,
+) -> CmdResult<Estimate> {
+    estimate(&app, &tasks::modeled_request(&examples, &topics, count), Tier::Smart)
+}
+
+/// New problems for an exam, modeled on the student's past and uploaded
+/// exam problems. Each comes back with the number of the example it's based on.
+#[tauri::command]
+pub async fn ai_modeled_questions(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    examples: Vec<ExampleQuestion>,
+    topics: Vec<String>,
+    count: u32,
+) -> CmdResult<ExamReadResult> {
+    let req = tasks::modeled_request(&examples, &topics, count);
+    let n = examples.len();
+    let (questions, cost) = run(&app, &state, "modeled", Tier::Smart, req, None, |r| {
+        tasks::parse_modeled(&r.text, &topics, n, count)
+    })
+    .await?;
+    Ok(ExamReadResult {
+        questions,
         cost_usd: micros_to_dollars(cost),
     })
 }

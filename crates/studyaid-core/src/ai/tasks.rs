@@ -596,6 +596,130 @@ pub fn parse_exam_questions(text: &str, topics: &[String]) -> Result<Vec<ExamQue
     Ok(out)
 }
 
+// ---- New problems modeled on past exams -----------------------------------
+
+/// Most new problems written in one request.
+pub const MAX_MODELED: u32 = 20;
+/// Example problems are cut to about this many characters in all.
+const MODELED_EXAMPLE_CHARS: usize = 40_000;
+
+/// A problem from one of the student's uploaded or past exams, shown to the
+/// model as an example to write new problems like.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExampleQuestion {
+    /// Where it's from, such as "Midterm 2025, question 3".
+    pub label: String,
+    pub topic: String,
+    pub kind: QuestionKind,
+    pub prompt: String,
+    #[serde(default)]
+    pub answer: String,
+}
+
+const MODELED_SYSTEM: &str = r#"You write new exam problems for a student, closely modeled on problems from their real exams (past exams, their own quizzes and graded work), so practice exams feel like the real thing.
+
+You get example problems, numbered. For each new problem, take one example as its model: keep the kind of question, its structure, the skill it tests, its difficulty and the style of its wording, but change the specifics (the numbers, functions, substances, objects or scenario) so it is a genuinely new problem, not a copy. Spread the new problems over the examples and their topics; base at most two new problems on the same example. Every problem needs a correct answer and a short explanation that shows the method.
+
+Set "number" to the number of the example it's modeled on, and "topic" to that example's topic, copied exactly from the list of topics.
+
+When a problem is a calculation with a single numeric answer, prefer "template", so its numbers change each time it is practised. Otherwise use the example's own kind.
+
+"#;
+
+/// Asks for `count` new problems modeled on `examples`, filed under
+/// `topics`.
+pub fn modeled_request(examples: &[ExampleQuestion], topics: &[String], count: u32) -> ChatRequest {
+    let count = count.clamp(1, MAX_MODELED);
+    let kinds_at = QUESTIONS_SYSTEM.find("Kinds, and which fields").unwrap_or(0);
+    let kinds_end = QUESTIONS_SYSTEM.find("Answer with JSON only").unwrap_or(QUESTIONS_SYSTEM.len());
+    let system = format!(
+        "{MODELED_SYSTEM}{}Answer with JSON only, in exactly this shape:\n{{\"questions\": [{{\"number\": \"1\", \"topic\": \"...\", \"kind\": \"...\", \"prompt\": \"...\", \"choices\": [{{\"text\": \"...\", \"correct\": false}}], \"answer\": \"...\", \"explanation\": \"...\", \"variables\": [], \"conditions\": [], \"decimals\": 0, \"unit\": \"\"}}]}}",
+        &QUESTIONS_SYSTEM[kinds_at..kinds_end]
+    );
+    let mut used = 0;
+    let mut shown = Vec::new();
+    for (i, e) in examples.iter().enumerate() {
+        let answer = if e.answer.trim().is_empty() {
+            String::new()
+        } else {
+            format!("\nAnswer: {}", e.answer.trim())
+        };
+        let block = format!(
+            "<example number=\"{}\" topic=\"{}\" kind=\"{}\" from=\"{}\">\n{}{answer}\n</example>",
+            i + 1,
+            e.topic.trim_matches('/'),
+            e.kind.id(),
+            e.label.replace('"', "'"),
+            e.prompt.trim()
+        );
+        if used + block.len() > MODELED_EXAMPLE_CHARS && !shown.is_empty() {
+            break;
+        }
+        used += block.len();
+        shown.push(block);
+    }
+    let topic_list = topics
+        .iter()
+        .map(|t| format!("- {}", t.trim_matches('/')))
+        .collect::<Vec<_>>()
+        .join("\n");
+    ChatRequest {
+        system,
+        user: format!(
+            "Topics:\n{topic_list}\n\nWrite {count} new problems modeled on these examples.\n\n{}",
+            shown.join("\n\n")
+        ),
+        max_tokens: 2_000 + 700 * count,
+        json_schema: Some(exam_schema(false)),
+        quick: false,
+        images: vec![],
+    }
+}
+
+/// Reads the new problems, keeping only those the app can show and mark.
+/// `number` stays the example each was modeled on ("" if unknown).
+pub fn parse_modeled(text: &str, topics: &[String], examples: usize, max: u32) -> Result<Vec<ExamQuestion>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        questions: Vec<ExamQuestion>,
+    }
+    let answer: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid question JSON ({e})"))?;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for mut e in answer.questions {
+        clean_question(&mut e.question);
+        if !seen.insert(e.question.prompt.to_lowercase()) {
+            continue;
+        }
+        if Question::preview(&e.question).validate().is_err() {
+            continue;
+        }
+        let n = e.number.trim().trim_end_matches(['.', ')']).trim();
+        e.number = n
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n >= 1 && n <= examples)
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        let t = e.topic.trim().trim_matches('/');
+        e.topic = topics.iter().find(|x| x.as_str() == t).cloned().unwrap_or_default();
+        e.my_answer.clear();
+        e.feedback.clear();
+        e.earned = None;
+        e.possible = None;
+        out.push(e);
+        if out.len() >= max.clamp(1, MAX_MODELED) as usize {
+            break;
+        }
+    }
+    if out.is_empty() {
+        return Err("the answer had no usable problems".into());
+    }
+    Ok(out)
+}
+
 // ---- Grading --------------------------------------------------------------
 
 /// One written answer to mark.
@@ -965,6 +1089,42 @@ mod tests {
         let items = &graded.json_schema.unwrap()["properties"]["questions"]["items"];
         assert_eq!(items["properties"]["earned"]["type"], "number");
         assert!(items["required"].as_array().unwrap().contains(&json!("myAnswer")));
+    }
+
+    #[test]
+    fn modeled_problems_follow_the_examples() {
+        let ex = |label: &str, topic: &str, prompt: &str| ExampleQuestion {
+            label: label.into(),
+            topic: topic.into(),
+            kind: QuestionKind::ShortAnswer,
+            prompt: prompt.into(),
+            answer: "2x".into(),
+        };
+        let examples = vec![
+            ex("Midterm, question 1", "Calc/Derivatives", "Differentiate $x^2$."),
+            ex("Quiz \"3\", question 2", "Calc/Limits", "Find $\\lim_{x\\to 0} \\frac{\\sin x}{x}$."),
+        ];
+        let topics = vec!["Calc/Derivatives".to_string(), "Calc/Limits".to_string()];
+        let req = modeled_request(&examples, &topics, 50);
+        assert!(req.user.contains("Write 20 new problems"));
+        assert!(req.user.contains(r#"<example number="2" topic="Calc/Limits" kind="short-answer" from="Quiz '3', question 2">"#));
+        assert!(req.user.contains("Answer: 2x"));
+        assert!(req.system.contains("Kinds, and which fields") && req.system.contains("\"number\": \"1\""));
+        assert!(!req.system.contains("from their own study material"));
+        assert!(check_size(&req).is_ok());
+
+        let text = r#"{"questions":[
+          {"number":"1","topic":"Calc/Derivatives","kind":"short-answer","prompt":"Differentiate $x^3$.","choices":[],"answer":"3x^2","explanation":"Power rule.","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"9","topic":"Elsewhere","kind":"template","prompt":"Slope of {{a}}x at any point?","choices":[],"answer":"a","explanation":"","variables":["a: 2 to 9"],"conditions":[],"decimals":0,"unit":""},
+          {"number":"2","topic":"Calc/Limits","kind":"template","prompt":"Broken {{b}}","choices":[],"answer":"q","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+          {"number":"1","topic":"Calc/Derivatives","kind":"short-answer","prompt":"differentiate $x^3$.","choices":[],"answer":"3x^2","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}
+        ]}"#;
+        let qs = parse_modeled(text, &topics, examples.len(), 10).unwrap();
+        assert_eq!(qs.len(), 2, "broken templates and repeats are dropped");
+        assert_eq!((qs[0].number.as_str(), qs[0].topic.as_str()), ("1", "Calc/Derivatives"));
+        assert_eq!((qs[1].number.as_str(), qs[1].topic.as_str()), ("", ""), "unknown example and topic");
+        assert_eq!(qs[1].question.variables, vec!["a: 2 to 9".to_string()]);
+        assert!(parse_modeled(r#"{"questions":[]}"#, &topics, 2, 5).is_err());
     }
 
     #[test]

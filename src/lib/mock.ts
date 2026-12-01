@@ -931,6 +931,24 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       };
     return { questions, costUsd: aiCharge(0.02) };
   },
+  ai_estimate_modeled: ({ examples, count }: { examples: { prompt: string }[]; count: number }) => {
+    aiReady();
+    const p = aiPrice(aiSettings.smartModel || aiSettings.fastModel);
+    if (!p) fail(`Enter the price of ${aiSettings.smartModel || aiSettings.fastModel} in Settings first.`);
+    const chars = examples.reduce((n, e) => n + e.prompt.length, 0);
+    const max = ((chars / 2.5 + 3000) * p!.input + (2000 + 700 * count) * p!.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // A variation on each example in turn, so modeled exams can be tried.
+  ai_modeled_questions: async ({ examples, count }: { examples: { label: string; topic: string; prompt: string; answer: string }[]; count: number }) => {
+    aiReady();
+    await wait(500);
+    const questions = Array.from({ length: Math.min(count, 20) }, (_, i) => {
+      const e = examples[i % examples.length];
+      return { number: String((i % examples.length) + 1), topic: e.topic, kind: "short-answer", prompt: `(New, like ${e.label}) ${e.prompt.replace(/\d+/g, (d) => String(Number(d) + i + 1))}`, choices: [], answer: e.answer || "Preview answer", explanation: "Preview: modeled on a past exam problem.", variables: [], conditions: [], decimals: null, unit: null };
+    });
+    return { questions, costUsd: aiCharge(0.01) };
+  },
   ai_grade_photo: async () => {
     aiReady();
     await wait(800);

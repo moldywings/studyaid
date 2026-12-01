@@ -576,6 +576,8 @@ pub fn run() {
             ai::ai_annotate,
             ai::ai_estimate_review_chat,
             ai::ai_review_chat,
+            ai::ai_estimate_modeled,
+            ai::ai_modeled_questions,
             ai::ai_estimate_questions,
             ai::ai_generate_cards,
             ai::ai_generate_questions,

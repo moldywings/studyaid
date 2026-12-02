@@ -560,6 +560,16 @@ fn weak_areas(state: State<AppState>, days: u32, topic: Option<String>) -> CmdRe
 }
 
 #[tauri::command]
+fn study_stats(state: State<AppState>, days: u32) -> CmdResult<studyaid_core::stats::StudyStats> {
+    with_vault(&state, |v| Ok(v.study_stats(today(), days)))
+}
+
+#[tauri::command]
+fn add_study_minutes(state: State<AppState>, kind: String, minutes: u32) -> CmdResult<()> {
+    with_vault(&state, |v| v.add_study_minutes(today(), &kind, minutes))
+}
+
+#[tauri::command]
 fn list_exams(state: State<AppState>) -> CmdResult<Vec<ExamSet>> {
     with_vault(&state, |v| v.list_exams())
 }
@@ -780,6 +790,8 @@ pub fn run() {
             concept_map,
             save_concept_map,
             backups::list_backups,
+            study_stats,
+            add_study_minutes,
             backups::backup_now,
             backups::restore_backup,
             backups::delete_backup,

@@ -27,6 +27,7 @@ pub mod pdftext;
 pub mod questions;
 pub mod search;
 pub mod srs;
+pub mod stats;
 pub mod vault;
 pub mod weak;
 

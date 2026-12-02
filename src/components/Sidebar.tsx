@@ -4,6 +4,7 @@ import { isInside, parentOf, stripExt } from "../lib/paths";
 import type { WorkspaceActions } from "./Workspace";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { SpendingBar } from "./Ai";
+import { api } from "../lib/api";
 
 /** Flashcards in a topic and every topic inside it. */
 const cardTotals = new WeakMap<TreeNode, number>();
@@ -118,6 +119,13 @@ export default function Sidebar({
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded(vault.path));
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
+  const [streak, setStreak] = useState<{ days: number; today: boolean } | null>(null);
+  useEffect(() => {
+    api
+      .studyStats(1)
+      .then((s) => setStreak({ days: s.streak, today: s.studiedToday }))
+      .catch(() => {});
+  }, [actions.version]);
 
   useEffect(() => {
     try {
@@ -460,6 +468,13 @@ export default function Sidebar({
       <div className="sidebar-footer">
         <button className="link" onClick={onSettings} title="Settings (Ctrl+,)">
           ⚙ Settings
+        </button>
+        <button
+          className="link sidebar-streak"
+          onClick={() => actions.stats()}
+          title={streak?.days ? `${streak.days} day${streak.days === 1 ? "" : "s"} in a row${streak.today ? "" : ". Study today to keep it going"}. See your stats.` : "Time studied, cards reviewed and accuracy"}
+        >
+          {streak?.days ? `🔥 ${streak.days} day${streak.days === 1 ? "" : "s"}` : "📈 Stats"}
         </button>
         {canSwitchVault && (
           <button className="link" onClick={onCloseVault} title="Open a different vault">

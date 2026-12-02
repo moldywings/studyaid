@@ -21,6 +21,50 @@ function mockBackup(reason: import("./types").BackupInfo["reason"]) {
   backups.push({ info, files: all, dirs: [...dirs] });
   return info;
 }
+const studyTime = new Map<string, { notes: number; practice: number }>();
+/** A made-up year of studying for the preview, steady from run to run. */
+function mockStats(days: number) {
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const out: import("./types").DayStats[] = [];
+  const now = new Date(`${today()}T12:00:00`);
+  for (let i = 364; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const date = d.toISOString().slice(0, 10);
+    const busy = i < 120 && i > 0 && rand() < (i < 10 ? 1 : 0.6);
+    const cards = busy ? Math.round(rand() * 40) : 0;
+    const questions = busy ? Math.round(rand() * 12) : 0;
+    const added = studyTime.get(date) ?? { notes: 0, practice: 0 };
+    out.push({
+      date,
+      minutes: { notes: (busy ? Math.round(rand() * 40) : 0) + added.notes, practice: (busy ? Math.round(rand() * 30) : 0) + added.practice },
+      cards,
+      cardsMissed: Math.round(cards * (0.35 - Math.min(0.25, (120 - i) / 500)) * rand() * 1.5),
+      questions,
+      questionsRight: Math.round(questions * (0.55 + rand() * 0.35)),
+    });
+  }
+  const studied = (x: (typeof out)[number]) => x.cards + x.questions > 0 || x.minutes.notes + x.minutes.practice >= 5;
+  let streak = 0;
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (studied(out[i])) streak++;
+    else if (i !== out.length - 1) break;
+  }
+  let best = 0;
+  let run = 0;
+  for (const x of out) best = Math.max(best, (run = studied(x) ? run + 1 : 0));
+  return {
+    days: out.slice(-days),
+    streak,
+    bestStreak: best,
+    studiedToday: studied(out[out.length - 1]),
+    subjects: [
+      { subject: "Biology", answers: 1840, right: 1490 },
+      { subject: "Math", answers: 960, right: 700 },
+    ],
+  };
+}
 function snapshot(path: string, text: string) {
   const list = history.get(path) ?? [];
   const at = new Date(Math.max(Date.now(), list.length ? Date.parse(list[list.length - 1].at) + 1 : 0));
@@ -451,6 +495,12 @@ const commands: Record<string, (a: any) => unknown> = {
     if (!v) fail(`${path} version ${id} was not found`);
     return v.text;
   },
+  add_study_minutes: ({ kind, minutes }: { kind: "notes" | "practice"; minutes: number }) => {
+    const m = studyTime.get(today()) ?? { notes: 0, practice: 0 };
+    m[kind] += minutes;
+    studyTime.set(today(), m);
+  },
+  study_stats: ({ days }: { days: number }) => mockStats(days),
   list_backups: () => ({ folder: "(in memory)/backups", backups: [...backups].reverse().map((b) => b.info) }),
   backup_now: () => mockBackup("manual"),
   restore_backup: ({ file }: { file: string }) => {

@@ -5,6 +5,7 @@ import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
 import { QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
 import { ExamView, WeakAreasView } from "./Exam";
+import StatsView from "./StatsView";
 import { ExamSetView, ExamsHome, ReadExamModal, UploadExamModal } from "./ExamSets";
 import { useDialogs } from "./Dialogs";
 import Sidebar from "./Sidebar";
@@ -42,6 +43,7 @@ export type TabKind =
   | "exams"
   | "examset"
   | "weak"
+  | "stats"
   | "graph"
   | "prereqs"
   | "settings";
@@ -102,6 +104,7 @@ export interface WorkspaceActions {
   /** Have the AI read an uploaded exam's paper and key into questions. */
   readExam(set: string): void;
   weakAreas(): void;
+  stats(): void;
   /** The graph of topics, or only what's connected to one topic. */
   graph(topic?: string): void;
   /** A topic's prerequisites laid out from foundations to advanced. */
@@ -177,6 +180,8 @@ function tabTitle(tab: Tab): string {
       return `📝 ${baseName(tab.path)}`;
     case "weak":
       return "Weak areas";
+    case "stats":
+      return "Stats";
     case "graph":
       return tab.path ? `Graph: ${baseName(tab.path)}` : "Graph";
     case "prereqs":
@@ -314,6 +319,28 @@ export default function Workspace({
   const activeRef = useRef(active);
   activeRef.current = active;
 
+  // Time studied: each minute the window is in front and you've done
+  // something in the last two, a minute goes to notes or practice.
+  useEffect(() => {
+    let lastActive = Date.now();
+    const mark = () => {
+      lastActive = Date.now();
+    };
+    const events = ["keydown", "pointerdown", "pointermove", "wheel"] as const;
+    events.forEach((e) => window.addEventListener(e, mark, { passive: true }));
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || !document.hasFocus() || Date.now() - lastActive > 120_000) return;
+      const tab = tabsRef.current.find((t) => t.id === activeRef.current);
+      if (!tab || tab.kind === "settings" || tab.kind === "stats") return;
+      const practice = ["study", "practice", "quiz", "exam"].includes(tab.kind);
+      void api.addStudyMinutes(practice ? "practice" : "notes", 1).catch(() => {});
+    }, 60_000);
+    return () => {
+      window.clearInterval(timer);
+      events.forEach((e) => window.removeEventListener(e, mark));
+    };
+  }, []);
+
   const open = useCallback((target: string, opts: OpenOptions = {}) => {
     let path = target;
     // A topic's own note (Topic/Topic.md) opens as the topic page.
@@ -439,6 +466,11 @@ export default function Workspace({
     },
     weakAreas() {
       open("", { kind: "weak", newTab: true });
+    },
+    stats() {
+      const existing = tabsRef.current.find((t) => t.kind === "stats");
+      if (existing) setActive(existing.id);
+      else open("", { kind: "stats", newTab: true });
     },
     graph(topic) {
       refreshAi();
@@ -845,6 +877,7 @@ export default function Workspace({
           {body?.kind === "exams" && <ExamsHome key={body.id} tree={tree} actions={actions} />}
           {body?.kind === "examset" && <ExamSetView key={`${body.id}:${body.path}`} path={body.path} tree={tree} actions={actions} />}
           {body?.kind === "weak" && <WeakAreasView key={body.id} actions={actions} />}
+          {body?.kind === "stats" && <StatsView key={body.id} actions={actions} />}
           {body?.kind === "graph" && <GraphView key={body.id} focus={body.path} actions={actions} />}
           {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
           {body?.kind === "settings" && (

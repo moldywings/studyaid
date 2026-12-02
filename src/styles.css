@@ -3932,3 +3932,187 @@ h1 .graded-pill {
 .link.danger-link {
   color: var(--danger);
 }
+
+/* Stats */
+.stats-view {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px 32px 64px;
+}
+.stats-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.stats-head h1 {
+  margin: 0;
+}
+.stats-head .segmented {
+  margin: 0;
+}
+.stats-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 20px 0 8px;
+}
+.stats-tile {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.stats-tile-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.stats-tile-value {
+  font-size: 24px;
+  font-weight: 600;
+  margin: 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+.stats-view section {
+  margin-top: 24px;
+}
+.stats-view h2 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.stats-empty {
+  margin: 12px 0;
+}
+.stats-chart {
+  position: relative;
+}
+.stats-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+.stats-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.stats-baseline {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+.stats-axis {
+  fill: var(--text-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-bar {
+  fill: var(--accent);
+}
+.stats-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.stats-dot {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+.stats-crosshair {
+  stroke: var(--text-muted);
+  stroke-dasharray: 3 3;
+}
+.stats-tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 8px));
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  padding: 6px 9px;
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 5;
+}
+.stats-tip-title {
+  font-weight: 600;
+}
+.stats-cell.level-0,
+.stats-swatch.level-0 {
+  fill: color-mix(in srgb, var(--text-muted) 14%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+}
+.stats-cell.level-1,
+.stats-swatch.level-1 {
+  fill: color-mix(in srgb, var(--accent) 30%, var(--bg));
+  background: color-mix(in srgb, var(--accent) 30%, var(--bg));
+}
+.stats-cell.level-2,
+.stats-swatch.level-2 {
+  fill: color-mix(in srgb, var(--accent) 55%, var(--bg));
+  background: color-mix(in srgb, var(--accent) 55%, var(--bg));
+}
+.stats-cell.level-3,
+.stats-swatch.level-3 {
+  fill: color-mix(in srgb, var(--accent) 78%, var(--bg));
+  background: color-mix(in srgb, var(--accent) 78%, var(--bg));
+}
+.stats-cell.level-4,
+.stats-swatch.level-4 {
+  fill: var(--accent);
+  background: var(--accent);
+}
+.stats-legend {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.stats-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.stats-table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.stats-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.stats-meter-cell {
+  width: 40%;
+}
+.stats-meter {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  overflow: hidden;
+}
+.stats-meter span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+}
+.sidebar-streak {
+  font-size: 12px;
+}
+.stats-tip.is-flipped {
+  transform: translate(calc(-100% + 12px), calc(-100% - 8px));
+}

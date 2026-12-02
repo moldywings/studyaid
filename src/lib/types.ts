@@ -557,3 +557,20 @@ export interface BackupInfo {
   file: string;
   bytes: number;
 }
+
+export interface DayStats {
+  date: string;
+  minutes: { notes: number; practice: number };
+  cards: number;
+  cardsMissed: number;
+  questions: number;
+  questionsRight: number;
+}
+
+export interface StudyStats {
+  days: DayStats[];
+  streak: number;
+  bestStreak: number;
+  studiedToday: boolean;
+  subjects: { subject: string; answers: number; right: number }[];
+}

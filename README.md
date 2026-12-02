@@ -16,7 +16,9 @@ the same folder in Obsidian, and everything stays readable even without the app.
   `%%comments%%`, `#nested/tags`, callouts, `$math$` and `$$display math$$` (KaTeX), footnotes, task lists and
   tables. Clicking a link to a note that doesn't exist offers to create it. Notes autosave.
 - **PDFs:** import PDFs and images into a topic (button, or drag files onto a topic in the sidebar), read them in the
-  built-in reader, select text and turn it into a flashcard that links back to its page. Highlight in four colours
+  built-in reader, select text and turn it into a flashcard that links back to its page. Jump to a page by typing it
+  (<kbd>Ctrl</kbd>+<kbd>G</kbd>), with the arrows, or from the PDF's own contents panel; links inside the PDF work
+  as they do in other readers. Highlight in four colours
   and add notes; they're saved in the PDF itself, so other PDF apps show them too, and a Highlights panel lists them
   and can copy them all into a note. With AI connected, "Annotate" highlights the key ideas, definitions and examples
   and writes a short summary of each section, all of which you can change.
@@ -72,7 +74,8 @@ the same folder in Obsidian, and everything stays readable even without the app.
   PDFs and past answers, asks a few questions to find where your understanding is solid and where it runs out, then
   plans the shortest route to your goal and shows it as a map. It teaches from your own material first (you pick
   which notes and PDFs, a whole textbook included), in its terms and order, citing pages, and only goes beyond it
-  where it doesn't cover something. It teaches one step at a time: you predict, it
+  where it doesn't cover something. Link the pages of a textbook a topic is on ("📖 Link pages" in the reader or on
+  the topic page, or write `[[Textbook.pdf#page=40-48]]` in the topic's overview) and the tutor reads those first. It teaches one step at a time: you predict, it
   explains, and a question checks it landed. Answer with how sure you are (a colored slider), think out loud (typed or spoken), or say you don't know;
   steer it at any time, ask a quick side question about a selection, or tell it you already know a step. Its words
   stream in as it writes, it keeps a short learner profile per topic that you can read and edit, and lessons are

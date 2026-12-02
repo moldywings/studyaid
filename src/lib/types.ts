@@ -700,6 +700,8 @@ export interface Material {
   kind: "note" | "pdf" | "text";
   pages: number | null;
   overview: boolean;
+  /** Pages the topic's overview links to, like "40-48". */
+  range: string | null;
 }
 
 export interface LessonInfo {

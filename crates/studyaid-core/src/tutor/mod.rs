@@ -275,6 +275,34 @@ fn str_field(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().trim().to_string()
 }
 
+/// Something a lesson is taught from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Source {
+    pub path: String,
+    /// A PDF's page count.
+    pub pages: Option<usize>,
+    /// The pages to read first, such as "40-48".
+    pub range: Option<String>,
+}
+
+impl Source {
+    pub fn new(path: &str) -> Source {
+        Source {
+            path: path.into(),
+            pages: None,
+            range: None,
+        }
+    }
+
+    /// `Book.pdf#page=40-48`, or the bare path.
+    pub fn link(&self) -> String {
+        match &self.range {
+            Some(r) => format!("{}#page={r}", self.path),
+            None => self.path.clone(),
+        }
+    }
+}
+
 impl Lesson {
     /// A new lesson toward `goal` in `topic`.
     pub fn new(topic: &str, goal: &str) -> Lesson {
@@ -283,7 +311,7 @@ impl Lesson {
 
     /// A new lesson taught from `sources` (paths, with a page count for
     /// PDFs whose text has been read) before anything else.
-    pub fn from_material(topic: &str, goal: &str, sources: &[(String, Option<usize>)]) -> Lesson {
+    pub fn from_material(topic: &str, goal: &str, sources: &[Source]) -> Lesson {
         let at = now();
         let goal = goal.trim().to_string();
         let mut first = format!("Lesson topic: {topic}\nMy goal: {goal}\n\n");
@@ -291,17 +319,21 @@ impl Lesson {
             first.push_str("Start by probing what I already know. Read my record and the topic's material first.");
         } else {
             first.push_str("Teach me from my own material first. It's what my course uses:\n");
-            for (p, pages) in sources {
-                match pages {
-                    Some(n) => {
-                        let _ = writeln!(first, "- {p} ({n} pages)");
-                    }
-                    None => {
-                        let _ = writeln!(first, "- {p}");
-                    }
+            for s in sources {
+                let _ = write!(first, "- {}", s.path);
+                if let Some(n) = s.pages {
+                    let _ = write!(first, " ({n} pages)");
                 }
+                if let Some(r) = &s.range {
+                    let _ = write!(first, ": this topic is on pages {r}, so read those first");
+                }
+                first.push('\n');
             }
-            first.push_str("\nFind where my goal is covered in it before planning, and follow its terms, notation, examples and order. Then start by probing what I already know; read my record too.");
+            if sources.iter().any(|s| s.range.is_some()) {
+                first.push_str("\nI've marked the pages my topic is on. Teach mainly from those, and look at other pages only when they're needed (for something those pages assume, say). Follow their terms, notation, examples and order. Then start by probing what I already know; read my record too.");
+            } else {
+                first.push_str("\nFind where my goal is covered in it before planning, and follow its terms, notation, examples and order. Then start by probing what I already know; read my record too.");
+            }
         }
         Lesson {
             id: uuid::Uuid::new_v4().simple().to_string()[..12].to_string(),
@@ -326,7 +358,7 @@ impl Lesson {
             summary: String::new(),
             side_questions: Vec::new(),
             stats: LessonStats::default(),
-            sources: sources.iter().map(|(p, _)| p.clone()).collect(),
+            sources: sources.iter().map(Source::link).collect(),
             continues: 0,
         }
     }
@@ -1187,11 +1219,19 @@ impl Vault {
 
     /// Starts a lesson in `topic` and writes its files. Returns it.
     pub fn create_lesson(&self, topic: &str, goal: &str) -> Result<Lesson> {
-        let all: Vec<String> = self.material(topic).into_iter().map(|m| m.path).collect();
+        let all: Vec<String> = self
+            .material(topic)
+            .into_iter()
+            .map(|m| match m.range {
+                Some(r) => format!("{}#page={r}", m.path),
+                None => m.path,
+            })
+            .collect();
         self.create_lesson_from(topic, goal, &all)
     }
 
-    /// Starts a lesson taught from `sources` first (paths in the library).
+    /// Starts a lesson taught from `sources` first: paths in the library, a
+    /// PDF's maybe with the pages to read first (`Book.pdf#page=40-48`).
     pub fn create_lesson_from(
         &self,
         topic: &str,
@@ -1205,15 +1245,21 @@ impl Vault {
         if goal.trim().is_empty() {
             return Err(Error::Refused("Say what you'd like to learn first.".into()));
         }
-        let sources: Vec<(String, Option<usize>)> = sources
+        let sources: Vec<Source> = sources
             .iter()
-            .map(|p| p.trim().trim_matches('/').to_string())
-            .filter(|p| self.exists(p))
-            .map(|p| {
-                let pages = (crate::vault::extension(&p) == "pdf")
-                    .then(|| self.pdf_text(&p).map(|t| t.len()))
-                    .flatten();
-                (p, pages)
+            .filter_map(|s| {
+                let (p, range) = crate::look::split_pages(s);
+                let p = p.trim_matches('/').to_string();
+                if !self.exists(&p) {
+                    return None;
+                }
+                let pdf = crate::vault::extension(&p) == "pdf";
+                let pages = pdf.then(|| self.pdf_text(&p).map(|t| t.len())).flatten();
+                Some(Source {
+                    path: p,
+                    pages,
+                    range: range.filter(|_| pdf),
+                })
             })
             .collect();
         let mut l = Lesson::from_material(topic, goal, &sources);

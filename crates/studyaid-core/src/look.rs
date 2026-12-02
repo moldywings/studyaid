@@ -37,6 +37,41 @@ pub struct Material {
     pub pages: Option<usize>,
     /// The topic's own note.
     pub overview: bool,
+    /// The pages the topic covers, from a `[[Book.pdf#page=40-48]]` link in
+    /// the topic's own note ("40-48", or "40-48, 60").
+    pub range: Option<String>,
+}
+
+/// A link target's file and page range: `Book.pdf#page=40-48|label` gives
+/// ("Book.pdf", Some("40-48")).
+pub fn split_pages(target: &str) -> (&str, Option<String>) {
+    let target = target.split('|').next().unwrap_or("").trim();
+    match target.split_once('#') {
+        Some((file, frag)) => {
+            let frag = frag.trim();
+            let spec = frag
+                .strip_prefix("pages=")
+                .or_else(|| frag.strip_prefix("page="))
+                .map(clean_range)
+                .filter(|s| !s.is_empty());
+            (file.trim(), spec)
+        }
+        None => (target, None),
+    }
+}
+
+/// A page range with only digits, dashes, commas and single spaces.
+pub fn clean_range(spec: &str) -> String {
+    let kept: String = spec
+        .chars()
+        .map(|c| if c == '–' || c == '—' { '-' } else { c })
+        .filter(|c| c.is_ascii_digit() || matches!(c, '-' | ',' | ' '))
+        .collect();
+    kept.split(',')
+        .map(|part| part.split_whitespace().collect::<String>())
+        .filter(|part| !part.is_empty() && part.chars().any(|c| c.is_ascii_digit()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Page numbers (from 1) to indexes, from "3", "40-48" or "3, 7-9".
@@ -238,10 +273,59 @@ impl Vault {
                     path: rel,
                     kind: kind.into(),
                     pages,
+                    range: None,
                 });
             }
         }
+        self.linked_ranges(topic, &mut out);
         out
+    }
+
+    /// Page ranges of PDFs that the topic's own note links to, such as
+    /// `[[Textbook.pdf#page=40-48]]`. A PDF kept elsewhere in the library is
+    /// added; one already in the topic gets the range.
+    fn linked_ranges(&self, topic: &str, out: &mut Vec<Material>) {
+        let note = Vault::topic_note(topic.trim_matches('/'));
+        let Ok(text) = self.abs(&note).and_then(|a| fs::read_to_string(&a).at(&a)) else {
+            return;
+        };
+        let mut found = Vec::new();
+        wikilinks(&text, &mut found);
+        for link in found {
+            let (file, Some(range)) = split_pages(&link) else {
+                continue;
+            };
+            if extension(file) != "pdf" {
+                continue;
+            }
+            let Some(path) = self.resolve_link(file, &note) else {
+                continue;
+            };
+            match out.iter_mut().find(|m| m.path == path) {
+                Some(m) => {
+                    m.range = Some(match m.range.take() {
+                        Some(r) if !r.split(", ").any(|x| x == range) => format!("{r}, {range}"),
+                        Some(r) => r,
+                        None => range,
+                    })
+                }
+                None => {
+                    let pages = self.pdf_text(&path).map(|p| p.len());
+                    out.insert(
+                        0,
+                        Material {
+                            path,
+                            kind: "pdf".into(),
+                            pages,
+                            overview: false,
+                            range: Some(range),
+                        },
+                    );
+                }
+            }
+        }
+        // Linked pages first: they're where the topic is.
+        out.sort_by_key(|m| m.range.is_none());
     }
 
     fn look_topic(&self, topic: &str) -> Result<String> {
@@ -512,5 +596,19 @@ mod tests {
         assert_eq!(page_list("p4-6, 2", 10), vec![3, 4, 5, 1]);
         assert_eq!(page_list("8-20", 10), vec![7, 8, 9]);
         assert!(page_list("x", 10).is_empty());
+    }
+
+    #[test]
+    fn page_links_split() {
+        assert_eq!(
+            split_pages("Book.pdf#page=40-48|Book"),
+            ("Book.pdf", Some("40-48".into()))
+        );
+        assert_eq!(
+            split_pages("Book.pdf#pages=40 – 48, 60"),
+            ("Book.pdf", Some("40-48, 60".into()))
+        );
+        assert_eq!(split_pages("Book.pdf#Intro"), ("Book.pdf", None));
+        assert_eq!(split_pages("Book.pdf"), ("Book.pdf", None));
     }
 }

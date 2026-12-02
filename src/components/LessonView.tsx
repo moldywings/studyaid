@@ -10,6 +10,7 @@ import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import { NotReady, money } from "./Ai";
 import Dictate from "./Dictate";
+import { pageLabel } from "../lib/markdown";
 import type { WorkspaceActions } from "./Workspace";
 
 function message(e: unknown) {
@@ -45,6 +46,11 @@ const STATE_LABEL: Record<PlanStep["state"], string> = {
 };
 
 const letter = (i: number) => String.fromCharCode(65 + i);
+
+/** Marked textbook pages first, then PDFs, then notes. */
+function sourceRank(s: string) {
+  return s.includes("#page") ? 0 : s.endsWith(".pdf") ? 1 : 2;
+}
 
 export default function LessonView({
   note,
@@ -227,16 +233,23 @@ export default function LessonView({
             <div className="lesson-from muted small" title={lesson.sources.join("\n")}>
               From your{" "}
               {[...lesson.sources]
-                .sort((a, b) => Number(b.endsWith(".pdf")) - Number(a.endsWith(".pdf")))
+                .sort((a, b) => sourceRank(a) - sourceRank(b))
                 .slice(0, 3)
-                .map((x, i) => (
-                  <span key={x}>
-                    {i > 0 && ", "}
-                    <button className="link small" onClick={() => actions.open(x)}>
-                      {x.split("/").pop()?.replace(/\.md$/, "")}
-                    </button>
-                  </span>
-                ))}
+                .map((x, i) => {
+                  const [file] = x.split("#");
+                  const page = /#pages?=(\d+)/.exec(x)?.[1];
+                  return (
+                    <span key={x}>
+                      {i > 0 && ", "}
+                      <button
+                        className="link small"
+                        onClick={() => actions.open(file, page ? { page: Number(page) } : undefined)}
+                      >
+                        {pageLabel(x) ?? file.split("/").pop()?.replace(/\.md$/, "")}
+                      </button>
+                    </span>
+                  );
+                })}
               {lesson.sources.length > 3 && ` and ${lesson.sources.length - 3} more`}
             </div>
           )}
@@ -1069,6 +1082,8 @@ export function StartLessonModal({
   const [busy, setBusy] = useState(false);
   const [material, setMaterial] = useState<Material[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  /** The pages to read first, per PDF. */
+  const [ranges, setRanges] = useState<Record<string, string>>({});
   const name = topic.split("/").pop() ?? topic;
 
   useEffect(() => {
@@ -1077,6 +1092,7 @@ export function StartLessonModal({
       .then((m) => {
         setMaterial(m);
         setPicked(new Set(m.map((x) => x.path)));
+        setRanges(Object.fromEntries(m.filter((x) => x.range).map((x) => [x.path, x.range!])));
       })
       .catch(() => setMaterial([]));
   }, [topic]);
@@ -1085,7 +1101,12 @@ export function StartLessonModal({
     if (!goal.trim()) return;
     setBusy(true);
     try {
-      const l = await tutor.start(topic, goal.trim(), material ? material.filter((m) => picked.has(m.path)).map((m) => m.path) : null);
+      const l = await tutor.start(topic, goal.trim(), material
+          ? material
+              .filter((m) => picked.has(m.path))
+              .map((m) => (m.kind === "pdf" && ranges[m.path]?.trim() ? `${m.path}#page=${ranges[m.path].trim()}` : m.path))
+          : null,
+      );
       onStarted(l.note);
     } catch (e) {
       d.toast(message(e), true);
@@ -1140,7 +1161,7 @@ export function StartLessonModal({
                 </div>
                 <ul>
                   {material.map((m) => {
-                    const rel = m.path.slice(topic.length + 1);
+                    const rel = m.path.startsWith(`${topic}/`) ? m.path.slice(topic.length + 1) : m.path;
                     return (
                       <li key={m.path}>
                         <label>
@@ -1162,6 +1183,17 @@ export function StartLessonModal({
                             <span className="muted small">{m.pages ? `${m.pages} page${m.pages === 1 ? "" : "s"}` : "text not read yet: open it once"}</span>
                           )}
                         </label>
+                        {m.kind === "pdf" && picked.has(m.path) && (
+                          <label className="lesson-source-range" title="The pages this topic is on, read first. Link them from the topic's overview to keep them.">
+                            <span className="muted small">Pages</span>
+                            <input
+                              value={ranges[m.path] ?? ""}
+                              placeholder="all"
+                              aria-label={`Pages of ${rel} to teach from`}
+                              onChange={(e) => setRanges((r) => ({ ...r, [m.path]: e.target.value }))}
+                            />
+                          </label>
+                        )}
                       </li>
                     );
                   })}

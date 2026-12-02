@@ -130,6 +130,57 @@ function samplePdf(): Uint8Array {
   return new TextEncoder().encode(out);
 }
 
+/** A small textbook with contents: an outline, a contents page whose lines
+ *  link to their chapters, and a web link. */
+function sampleTextbook(): Uint8Array {
+  const chapters = ["Cells and their parts", "The cell membrane", "The cell cycle", "Mitosis step by step", "Meiosis"];
+  const esc = (t: string) => t.replace(/[()\\]/g, "\\$&");
+  const pageCount = 2 + chapters.length * 2;
+  // Objects: 1 catalog, 2 pages, 3 font, 4 outlines, then per page: page, content.
+  const objs: string[] = [];
+  const pageObj = (i: number) => 5 + chapters.length + i * 2; // 0-based page index
+  const chapterPage = (c: number) => 2 + c * 2;
+  objs[1] = "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /PageMode /UseOutlines >>";
+  objs[2] = `<< /Type /Pages /Kids [${Array.from({ length: pageCount }, (_, i) => `${pageObj(i)} 0 R`).join(" ")}] /Count ${pageCount} >>`;
+  objs[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+  objs[4] = `<< /Type /Outlines /First 5 0 R /Last ${4 + chapters.length} 0 R /Count ${chapters.length} >>`;
+  chapters.forEach((c, i) => {
+    const prev = i > 0 ? ` /Prev ${4 + i} 0 R` : "";
+    const next = i < chapters.length - 1 ? ` /Next ${6 + i} 0 R` : "";
+    objs[5 + i] = `<< /Title (${esc(`Chapter ${i + 1}: ${c}`)}) /Parent 4 0 R${prev}${next} /Dest [${pageObj(chapterPage(i))} 0 R /XYZ 0 792 null] >>`;
+  });
+  for (let i = 0; i < pageCount; i++) {
+    let lines: string[];
+    let annots = "";
+    if (i === 0) lines = ["Biology for Beginners", "", "A sample textbook"];
+    else if (i === 1) {
+      lines = ["Contents", "", ...chapters.map((c, k) => `Chapter ${k + 1}: ${c} .......... ${chapterPage(k) + 1}`), "", "Website: example.org/biology"];
+      const links = chapters.map(
+        (_, k) => `<< /Type /Annot /Subtype /Link /Rect [56 ${735 - (k + 2) * 28} 540 ${755 - (k + 2) * 28}] /Border [0 0 0] /Dest [${pageObj(chapterPage(k))} 0 R /XYZ 0 792 null] >>`,
+      );
+      links.push(`<< /Type /Annot /Subtype /Link /Rect [56 ${735 - (chapters.length + 3) * 28} 300 ${755 - (chapters.length + 3) * 28}] /Border [0 0 0] /A << /S /URI /URI (https://example.org/biology) >> >>`);
+      annots = ` /Annots [${links.join(" ")}]`;
+    } else {
+      const c = Math.floor((i - 2) / 2);
+      lines = i % 2 === 0 ? [`Chapter ${c + 1}: ${chapters[c]}`, "", `This chapter is about ${chapters[c].toLowerCase()}.`] : [`${chapters[c]}, continued`, "", "More detail and worked examples."];
+    }
+    const text = lines.map((l, k) => `BT /F1 ${k === 0 ? 20 : 13} Tf 60 ${740 - k * 28} Td (${esc(l)}) Tj ET`).join("\n");
+    objs[pageObj(i)] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${pageObj(i) + 1} 0 R /Resources << /Font << /F1 3 0 R >> >>${annots} >>`;
+    objs[pageObj(i) + 1] = `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
+  }
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  for (let n = 1; n < objs.length; n++) {
+    offsets.push(out.length);
+    out += `${n} 0 obj\n${objs[n]}\nendobj\n`;
+  }
+  const xref = out.length;
+  out += `xref\n0 ${objs.length}\n0000000000 65535 f \n`;
+  out += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
+
 function card(topic: string, slug: string, front: string, back: string, extra = "") {
   put(
     `${topic}/Cards/${slug}.md`,
@@ -171,6 +222,7 @@ function seed() {
     ].join("\n"),
   );
   put("Biology/Cell Biology/Lecture 3 - The Cell Cycle.pdf", samplePdf());
+  put("Biology/Biology Textbook.pdf", sampleTextbook());
   put(
     "Biology/Cell Biology/Mitosis/Mitosis.md",
     "# Mitosis\n\nNuclear division in four phases: prophase, metaphase, anaphase and telophase.[^1]\n\n[^1]: Cytokinesis usually overlaps with telophase.\n",
@@ -1376,8 +1428,8 @@ const aiCommands: Record<string, (a: any) => unknown> = {
   },
 };
 
-const tutor = tutorCommands(fail, (topic) => dirs.has(topic), (topic) =>
-  [...files.keys()]
+const tutor = tutorCommands(fail, (topic) => dirs.has(topic), (topic) => {
+  const out: import("./types").Material[] = [...files.keys()]
     .filter((f) => f.startsWith(`${topic}/`) && !/\/(Cards|Questions|Lessons|Exams|Attachments)\//.test(f.slice(topic.length)))
     .filter((f) => ["md", "pdf", "txt"].includes(ext(f)))
     .sort()
@@ -1386,8 +1438,21 @@ const tutor = tutorCommands(fail, (topic) => dirs.has(topic), (topic) =>
       kind: ext(f) === "md" ? ("note" as const) : ext(f) === "pdf" ? ("pdf" as const) : ("text" as const),
       pages: ext(f) === "pdf" ? (pdfText.get(f)?.length ?? null) : null,
       overview: f === `${parent(f)}/${base(parent(f))}.md`,
-    })),
-);
+      range: null as string | null,
+    }));
+  // Pages of PDFs the topic's own note links to.
+  const note = files.get(`${topic}/${base(topic)}.md`);
+  for (const m of typeof note === "string" ? note.matchAll(/\[\[([^\]|#]+\.pdf)#pages?=([0-9 ,\-–]+)(?:\|[^\]]*)?\]\]/gi) : []) {
+    const name = m[1].trim().split("/").pop()!;
+    const range = m[2].replace(/–/g, "-").replace(/\s+/g, "").replace(/,/g, ", ");
+    const path = [...files.keys()].find((f) => f.split("/").pop() === name);
+    if (!path) continue;
+    const have = out.find((x) => x.path === path);
+    if (have) have.range = have.range ? `${have.range}, ${range}` : range;
+    else out.unshift({ path, kind: "pdf", pages: pdfText.get(path)?.length ?? null, overview: false, range });
+  }
+  return out.sort((a, b) => Number(!a.range) - Number(!b.range));
+});
 
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const fn = commands[cmd] ?? aiCommands[cmd] ?? tutor[cmd];

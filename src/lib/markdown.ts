@@ -50,6 +50,15 @@ function renderMath(tex: string, displayMode: boolean): string {
   }
 }
 
+/** "Book, pages 40–48" for `Book.pdf#page=40-48`. */
+export function pageLabel(target: string): string | null {
+  const m = /^(.*?)\.pdf#pages?=\s*([0-9][0-9 ,\-–]*)$/i.exec(target.trim());
+  if (!m) return null;
+  const name = m[1].split("/").pop();
+  const range = m[2].trim().replace(/\s*[-–]\s*/g, "–").replace(/\s*,\s*/g, ", ");
+  return `${name}, ${/[–,]/.test(range) ? "pages" : "page"} ${range}`;
+}
+
 // [[Target#heading|Alias]] and ![[file.png|300]]
 function wikilinks(md: MarkdownIt) {
   md.inline.ruler.before("link", "wikilink", (state: StateInline, silent: boolean) => {
@@ -74,7 +83,7 @@ function wikilinks(md: MarkdownIt) {
   });
   md.renderer.rules.wikilink = (tokens, idx) => {
     const { target, alias } = tokens[idx].meta as { target: string; alias: string };
-    const label = alias || target.replace(/#\^?/, " › ");
+    const label = alias || pageLabel(target) || target.replace(/#\^?/, " › ");
     return `<a class="internal-link" href="#" data-target="${escapeHtml(target)}">${escapeHtml(label)}</a>`;
   };
   md.renderer.rules.wikiembed = (tokens, idx) => {

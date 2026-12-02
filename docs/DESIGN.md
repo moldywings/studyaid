@@ -463,6 +463,17 @@ goal is covered there, follow the material's terms and order, cite pages, and sa
 takes `pages` for PDFs ("40-48", at most 60 pages, up to 30,000 characters for the tutor); a PDF too long to show
 whole starts with an outline of each page's first line, so a textbook can be navigated.
 
+Page ranges: a link like `[[Textbook.pdf#page=40-48]]` (or `#page=40-48, 60`) in a topic's own note marks the pages
+the topic is on. `Vault::material` reads them (`linked_ranges`), adds a PDF kept elsewhere in the library, and puts
+linked PDFs first with their `range`; the Learn dialog fills a Pages box per PDF from it, and sources reach
+`create_lesson_from` as `path#page=range`. The first message then says to read those pages first and teach mainly
+from them. The same link opens the reader at the range's first page and renders as "Textbook, pages 40–48". The
+reader's "Link pages" and the topic page's "Link textbook pages" write such links under "## Textbook pages".
+Page numbers are the PDF's own (what the reader's page box shows); a book's printed number is shown beside it.
+
+The PDF reader draws PDF.js link annotations as its own link layer (internal destinations scroll to the page and
+position; only http(s) and mailto links open outside) and shows the PDF's outline as a contents panel.
+
 Voice input records a clip (MediaRecorder), turns it into 16 kHz mono WAV in the window, and sends it to the
 provider: OpenAI's transcription endpoint (`gpt-4o-mini-transcribe`, priced at most $0.006 a minute for the guard)
 or Gemini (audio in an ordinary request, 32 tokens a second). With other providers the web view's own speech

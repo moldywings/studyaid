@@ -8,6 +8,11 @@ import CardList from "./CardList";
 import { QuestionList } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
 import { TopicLinksBar } from "./PrereqView";
+import { LinkPagesModal } from "./LinkPages";
+
+function hasPdf(nodes: TreeNode[]): boolean {
+  return nodes.some((n) => n.kind === "pdf" || hasPdf(n.children));
+}
 
 function findNode(nodes: TreeNode[], path: string): TreeNode | null {
   for (const n of nodes) {
@@ -25,6 +30,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
   const [summary, setSummary] = useState<DeckSummary | null>(null);
   const [section, setSection] = useState<"overview" | "cards" | "questions">("overview");
   const [questionCount, setQuestionCount] = useState<number | null>(null);
+  const [linking, setLinking] = useState(false);
   const [exams, setExams] = useState<ExamSet[]>([]);
   const [lessons, setLessons] = useState<LessonInfo[]>([]);
   const node = findNode(tree, topic);
@@ -51,6 +57,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
 
   const subtopics = node.children.filter((c) => c.kind === "topic");
   const files = node.children.filter((c) => c.kind !== "topic");
+  const anyPdf = hasPdf(tree);
   const crumbs = topic.split("/");
   const toStudy = summary ? summary.due + Math.min(summary.new, 9999) : 0;
 
@@ -228,7 +235,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                   </div>
                 </section>
               )}
-              {files.length > 0 && (
+              {(files.length > 0 || anyPdf) && (
                 <section>
                   <div className="section-head">
                     <h3>Material</h3>
@@ -237,7 +244,17 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                         Photos to a searchable PDF
                       </button>
                     )}
+                    {anyPdf && (
+                      <button
+                        className="small link-pages-button"
+                        onClick={() => setLinking(true)}
+                        title="Say which pages of a textbook this topic is on. The tutor reads them first."
+                      >
+                        📖 Link textbook pages
+                      </button>
+                    )}
                   </div>
+                  {files.length === 0 && <p className="muted small">No notes or PDFs in this topic yet.</p>}
                   <ul className="file-list">
                     {files.map((f) => (
                       <li key={f.path}>
@@ -258,6 +275,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
       ) : (
         <QuestionList topic={topic} actions={actions} />
       )}
+      {linking && <LinkPagesModal topic={topic} actions={actions} onClose={() => setLinking(false)} />}
     </div>
   );
 }

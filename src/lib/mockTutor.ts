@@ -100,10 +100,12 @@ const SCRIPT: Turn[] = [
   {
     before: (m) => {
       m.lesson.transcript.push({ type: "activity", text: `Looked at your record for ${m.lesson.topic.split("/").pop()}` });
-      const pdf = m.lesson.sources.find((s) => s.endsWith(".pdf"));
+      const pdf = m.lesson.sources.find((s) => s.split("#")[0].endsWith(".pdf"));
       if (pdf) {
-        m.lesson.transcript.push({ type: "activity", text: `Searched your library for "acceleration"` });
-        m.lesson.transcript.push({ type: "activity", text: `Read ${pdf.split("/").pop()}, pages 1-2` });
+        const [file, frag] = pdf.split("#");
+        const range = frag?.replace(/^pages?=/, "").split(",")[0].trim();
+        if (!range) m.lesson.transcript.push({ type: "activity", text: `Searched your library for "acceleration"` });
+        m.lesson.transcript.push({ type: "activity", text: `Read ${file.split("/").pop()}, pages ${range || "1-2"}` });
       } else {
         m.lesson.transcript.push({ type: "activity", text: `Read ${m.lesson.topic.split("/").pop()}` });
       }
@@ -319,7 +321,7 @@ export function tutorCommands(fail: Fail, exists: (topic: string) => boolean, ma
           sideQuestions: [],
           steers: [],
           summary: "",
-          sources: sources ?? material(topic).map((x) => x.path),
+          sources: sources ?? material(topic).map((x) => (x.range ? `${x.path}#page=${x.range}` : x.path)),
           stats: { usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, costMicros: 0, calls: 0, context: 0, contextLimit: 200000, condensed: 0 },
           draft: "",
         },

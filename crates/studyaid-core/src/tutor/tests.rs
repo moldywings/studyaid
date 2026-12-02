@@ -521,3 +521,45 @@ fn lessons_start_from_the_learners_material() {
     let all = v.create_lesson("Physics/Motion", "x").unwrap();
     assert!(all.sources.iter().any(|s| s.ends_with("Motion.md")));
 }
+
+#[test]
+fn linked_textbook_pages_come_first() {
+    let (t, v) = vault();
+    // The textbook lives in another topic; the overview links its pages.
+    std::fs::write(t.path().join("Physics/Book.pdf"), b"%PDF-1").unwrap();
+    v.save_pdf_text(
+        "Physics/Book.pdf",
+        (1..=300).map(|i| format!("Page {i}")).collect(),
+    )
+    .unwrap();
+    v.write_note(
+        "Physics/Motion/Motion.md",
+        "# Motion\n\nRead [[Book.pdf#page=40-48|Book, pages 40-48]] and [[Book.pdf#page=60]].\n",
+    )
+    .unwrap();
+    let m = v.material("Physics/Motion");
+    assert_eq!(m[0].path, "Physics/Book.pdf");
+    assert_eq!(m[0].range.as_deref(), Some("40-48, 60"));
+    assert_eq!(m[0].pages, Some(300));
+
+    let l = v.create_lesson("Physics/Motion", "speed").unwrap();
+    assert_eq!(l.sources[0], "Physics/Book.pdf#page=40-48, 60");
+    let first = l.messages[0].text();
+    assert!(
+        first.contains(
+            "- Physics/Book.pdf (300 pages): this topic is on pages 40-48, 60, so read those first"
+        ),
+        "{first}"
+    );
+    assert!(first.contains("Teach mainly from those"));
+
+    // A range typed in the Learn dialog.
+    let l = v
+        .create_lesson_from(
+            "Physics/Motion",
+            "speed",
+            &["Physics/Book.pdf#page=p12–14".into()],
+        )
+        .unwrap();
+    assert_eq!(l.sources, vec!["Physics/Book.pdf#page=12-14".to_string()]);
+}

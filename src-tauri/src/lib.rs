@@ -513,6 +513,16 @@ fn graph(state: State<AppState>, with_notes: bool) -> CmdResult<studyaid_core::g
 }
 
 #[tauri::command]
+fn graph_layout(state: State<AppState>) -> CmdResult<serde_json::Value> {
+    with_vault(&state, |v| Ok(v.graph_layout()))
+}
+
+#[tauri::command]
+fn save_graph_layout(state: State<AppState>, layout: serde_json::Value) -> CmdResult<()> {
+    with_vault(&state, |v| v.save_graph_layout(&layout))
+}
+
+#[tauri::command]
 fn topic_links(state: State<AppState>, topic: String) -> CmdResult<studyaid_core::links::TopicLinks> {
     with_vault(&state, |v| v.topic_links(&topic))
 }
@@ -632,6 +642,8 @@ pub fn run() {
             add_related,
             remove_related,
             dismiss_link,
+            graph_layout,
+            save_graph_layout,
             topic_material,
             concept_map,
             save_concept_map,

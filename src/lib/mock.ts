@@ -643,6 +643,8 @@ const commands: Record<string, (a: any) => unknown> = {
   add_related: ({ topic, other }: { topic: string; other: string }) => G.addRelated(gfs, topic, other),
   remove_related: ({ topic, other }: { topic: string; other: string }) => G.removeRelated(gfs, topic, other),
   dismiss_link: ({ a, b }: { a: string; b: string }) => G.dismiss(a, b),
+  graph_layout: () => G.layout(),
+  save_graph_layout: ({ layout }: { layout: unknown }) => G.saveLayout(layout),
   topic_material: ({ topic }: { topic: string }) =>
     [...files]
       .filter(([f, c]) => f.startsWith(`${topic}/`) && typeof c === "string" && !f.endsWith("Key ideas.md"))

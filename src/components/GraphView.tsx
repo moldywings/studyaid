@@ -1,34 +1,42 @@
 // The graph: every topic as a dot, with lines for links, topics inside
 // topics, related topics and prerequisites (arrows), and dotted lines for
-// suggested links. It works like Obsidian's graph: the dots float and
-// settle, and you can drag them, pan, zoom and hover to see what's connected.
+// suggested links. Notes and PDFs, and a topic's key ideas, are layers you
+// can turn on; the tutor's knowledge will be another layer of this same
+// graph, never a second one.
+//
+// The drawing and physics live in ../graph (one engine for every layer).
+// This component decides what's shown (filters, search, the "connected to
+// one topic" view), colors and groups the dots, and owns the panel: what
+// to show, the folder filter, and the display, group, physics and
+// orientation settings, which are saved with the library together with
+// where the dots are.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  forceCollide,
-  forceLink,
-  forceManyBody,
-  forceSimulation,
-  forceX,
-  forceY,
-  type Simulation,
-  type SimulationLinkDatum,
-  type SimulationNodeDatum,
-} from "d3-force";
 import { ai, api, inTauri } from "../lib/api";
-import { baseName } from "../lib/paths";
-import type { ConceptMap, EdgeKind, Graph, GraphEdge, GraphNode, WeakAreas } from "../lib/types";
+import { baseName, parentOf } from "../lib/paths";
+import type { ConceptMap, Graph, GraphEdge, GraphNode, WeakAreas } from "../lib/types";
+import { isLevelLine, levels } from "../graph/layout";
+import { GraphRenderer, type DrawEdge, type DrawGroup, type DrawNode, type Pt } from "../graph/renderer";
+import {
+  cleanSettings,
+  DEFAULT_SETTINGS,
+  fromPosition,
+  KNOBS,
+  showValue,
+  sliderMax,
+  toPosition,
+  type GraphSettings,
+  type Knob,
+} from "../graph/settings";
 import { money } from "./Ai";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
-type SimNode = SimulationNodeDatum & GraphNode & { r: number };
-type SimLink = SimulationLinkDatum<SimNode> & { edge: GraphEdge };
-
-/** Colors for subjects, readable on dark and light backgrounds. */
+/** Colors for subjects and groups, readable on dark and light backgrounds. */
 const PALETTE = ["#7f9cf5", "#4fc1a6", "#e6a756", "#e07aa0", "#a58bf0", "#58b4d8", "#c4c25a", "#ec8a68", "#8fc16b", "#d58ad8"];
 
+/** What's remembered on this computer (the settings travel with the library). */
 const PREFS_KEY = "studyaid.graph";
 
 interface Prefs {
@@ -37,22 +45,39 @@ interface Prefs {
   suggested: boolean;
   orphans: boolean;
   color: "subject" | "known";
-  hidden: string[];
   depth: number;
   panel: boolean;
+  /** Folder filter: only these topics (and what's in them). Empty = everything. */
+  folders: string[];
+  /** Which panel sections are open. */
+  open: string[];
 }
 
-const DEFAULT_PREFS: Prefs = { notes: false, inside: true, suggested: true, orphans: true, color: "subject", hidden: [], depth: 1, panel: true };
+const DEFAULT_PREFS: Prefs = {
+  notes: false,
+  inside: true,
+  suggested: true,
+  orphans: true,
+  color: "subject",
+  depth: 1,
+  panel: true,
+  folders: [],
+  open: ["show", "color"],
+};
 
 function loadPrefs(): Prefs {
   try {
-    return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") };
+    const p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") };
+    return { ...p, folders: Array.isArray(p.folders) ? p.folders : [], open: Array.isArray(p.open) ? p.open : DEFAULT_PREFS.open };
   } catch {
     return DEFAULT_PREFS;
   }
 }
 
-const within = (inner: string, outer: string) => inner === outer || inner.startsWith(`${outer}/`);
+const within = (inner: string, outer: string) => inner === outer || inner.startsWith(`${outer}/`) || inner.startsWith(`${outer}#`);
+
+/** For search: lower case, without accents. */
+const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** How well each topic is known (its subtopics count too), from the weak-areas data. */
 export function knownness(weak: WeakAreas | null, topic: string): { accuracy: number; answers: number } | null {
@@ -60,7 +85,7 @@ export function knownness(weak: WeakAreas | null, topic: string): { accuracy: nu
   let answers = 0;
   let right = 0;
   for (const t of weak.topics)
-    if (within(t.topic, topic)) {
+    if (t.topic === topic || t.topic.startsWith(`${topic}/`)) {
       answers += t.answers;
       right += t.accuracy * t.answers;
     }
@@ -73,6 +98,97 @@ export function knownColor(k: { accuracy: number; answers: number } | null, css:
   if (k.accuracy >= 0.7) return css("--warning");
   return css("--danger");
 }
+
+/** Saved positions from the layout file. */
+function readPositions(raw: unknown): Map<string, Pt> {
+  const out = new Map<string, Pt>();
+  if (raw && typeof raw === "object")
+    for (const [id, p] of Object.entries(raw as Record<string, unknown>))
+      if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) out.set(id, { x: p[0], y: p[1] });
+  return out;
+}
+
+function radius(n: GraphNode): number {
+  if (n.kind === "topic") return 5 + Math.min(18, Math.sqrt(n.size) * 2.2) + (n.parent ? 0 : 3);
+  return n.kind === "idea" ? 5 : 3.5;
+}
+
+// ---- Panel pieces -------------------------------------------------------------
+
+function Slider({ label, knob, value, onChange, show, disabled }: { label: string; knob: Knob; value: number; onChange: (v: number) => void; show: string; disabled?: boolean }) {
+  return (
+    <label className={`graph-slider${disabled ? " is-disabled" : ""}`}>
+      <span>{label}</span>
+      <output>{show}</output>
+      <input
+        type="range"
+        min={0}
+        max={sliderMax(knob)}
+        step={1}
+        value={toPosition(knob, value)}
+        disabled={disabled}
+        aria-label={label}
+        onChange={(e) => onChange(fromPosition(knob, Number(e.target.value)))}
+      />
+    </label>
+  );
+}
+
+function Section({ id, title, prefs, toggle, onReset, children }: { id: string; title: string; prefs: Prefs; toggle: (id: string) => void; onReset?: () => void; children: React.ReactNode }) {
+  const open = prefs.open.includes(id);
+  return (
+    <section className={`graph-section${open ? " is-open" : ""}`} data-section={id}>
+      <h4>
+        <button className="graph-section-toggle" aria-expanded={open} onClick={() => toggle(id)}>
+          <span className="graph-caret">{open ? "▾" : "▸"}</span> {title}
+        </button>
+        {open && onReset && (
+          <button className="link small graph-reset" onClick={onReset} title={`Put the ${title.toLowerCase()} settings back to how they started`}>
+            Reset
+          </button>
+        )}
+      </h4>
+      {open && <div className="graph-section-body">{children}</div>}
+    </section>
+  );
+}
+
+interface Folder {
+  id: string;
+  name: string;
+  children: Folder[];
+}
+
+function FolderTree({ folders, ticked, onTick, depth = 0 }: { folders: Folder[]; ticked: string[]; onTick: (id: string, on: boolean) => void; depth?: number }) {
+  const [open, setOpen] = useState<string[]>([]);
+  return (
+    <ul className="graph-folders">
+      {folders.map((f) => {
+        const isOpen = open.includes(f.id);
+        const inTicked = ticked.some((t) => t !== f.id && within(f.id, t));
+        return (
+          <li key={f.id}>
+            <div className="graph-folder-row" style={{ paddingLeft: depth * 14 }}>
+              {f.children.length ? (
+                <button className="graph-caret-button" aria-label={isOpen ? `Close ${f.name}` : `Open ${f.name}`} onClick={() => setOpen(isOpen ? open.filter((x) => x !== f.id) : [...open, f.id])}>
+                  {isOpen ? "▾" : "▸"}
+                </button>
+              ) : (
+                <span className="graph-caret-button" />
+              )}
+              <label className="checkbox">
+                <input type="checkbox" checked={ticked.includes(f.id) || inTicked} disabled={inTicked} onChange={(e) => onTick(f.id, e.target.checked)} /> {f.name}
+              </label>
+            </div>
+            {isOpen && f.children.length > 0 && <FolderTree folders={f.children} ticked={ticked} onTick={onTick} depth={depth + 1} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ---- The view ---------------------------------------------------------------------
 
 export default function GraphView({ actions, focus }: { actions: WorkspaceActions; focus: string }) {
   const d = useDialogs();
@@ -87,14 +203,18 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       }
       return next;
     });
+  const toggleSection = (id: string) => setPrefs({ open: prefs.open.includes(id) ? prefs.open.filter((x) => x !== id) : [...prefs.open, id] });
+
   const [graph, setGraph] = useState<Graph | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [weak, setWeak] = useState<WeakAreas | null>(null);
   const [query, setQuery] = useState("");
+  const [walk, setWalk] = useState(-1);
   const [local, setLocal] = useState<string>(focus);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [hoverEdge, setHoverEdge] = useState<GraphEdge | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [card, setCard] = useState<{ id: string; x: number; y: number } | null>(null);
   const [ideas, setIdeas] = useState<ConceptMap | null>(null);
   const [showIdeas, setShowIdeas] = useState(false);
   const [mapping, setMapping] = useState(false);
@@ -102,7 +222,48 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
 
   useEffect(() => setLocal(focus), [focus]);
 
-  // A topic's key ideas, when looking at what's connected to it.
+  // ---- The library's graph settings and dot positions ----
+
+  const [settings, setSettingsState] = useState<GraphSettings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const saved = useRef(new Map<string, Pt>());
+  const [layoutLoaded, setLayoutLoaded] = useState(false);
+  useEffect(() => {
+    api
+      .graphLayout()
+      .then((raw) => {
+        const r = (raw ?? {}) as { settings?: unknown; positions?: unknown };
+        setSettingsState(cleanSettings(r.settings));
+        saved.current = readPositions(r.positions);
+      })
+      .catch(() => undefined)
+      .finally(() => setLayoutLoaded(true));
+  }, []);
+
+  const rendererRef = useRef<GraphRenderer | null>(null);
+  const saveTimer = useRef(0);
+  const saveSoon = useCallback(() => {
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      const r = rendererRef.current;
+      if (r) for (const [id, p] of r.positions()) saved.current.set(id, p);
+      const positions: Record<string, [number, number]> = {};
+      for (const [id, p] of saved.current) positions[id] = [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10];
+      api.saveGraphLayout({ version: 1, settings: settingsRef.current, positions }).catch(() => undefined);
+    }, 600);
+  }, []);
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+
+  const change = (fn: (s: GraphSettings) => GraphSettings) => {
+    setSettingsState((cur) => cleanSettings(fn(cur)));
+    saveSoon();
+  };
+  const set = <S extends keyof GraphSettings>(section: S, values: Partial<GraphSettings[S]>) => change((s) => ({ ...s, [section]: { ...s[section], ...values } }));
+  const resetSection = (section: keyof GraphSettings) => change((s) => ({ ...s, [section]: DEFAULT_SETTINGS[section] }));
+
+  // ---- Key ideas ----
+
   useEffect(() => {
     setIdeas(null);
     setIdeasCost("");
@@ -119,7 +280,6 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
 
   const isTopicId = (id: string) => !!graph?.nodes.some((n) => n.id === id && n.kind === "topic");
 
-  // What mapping the key ideas would cost.
   useEffect(() => {
     let cancelled = false;
     setIdeasCost("");
@@ -169,6 +329,8 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     }
   };
 
+  // ---- The graph ----
+
   const load = useCallback(() => {
     api
       .graph(prefs.notes)
@@ -192,25 +354,35 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     [subjects],
   );
 
-  // What's shown, after the filters and the local view.
+  const folders = useMemo(() => {
+    const topics = (graph?.nodes ?? []).filter((n) => n.kind === "topic");
+    const byId = new Map<string, Folder>(topics.map((n) => [n.id, { id: n.id, name: n.name, children: [] }]));
+    const roots: Folder[] = [];
+    for (const n of topics) {
+      const f = byId.get(n.id)!;
+      const parent = n.parent ? byId.get(n.parent) : undefined;
+      if (parent) parent.children.push(f);
+      else roots.push(f);
+    }
+    return roots;
+  }, [graph]);
+  const ticked = useMemo(() => prefs.folders.filter((f) => graph?.nodes.some((n) => n.id === f)), [prefs.folders, graph]);
+
+  // What's shown, after the filters, the "connected to one topic" view and the search.
   const shown = useMemo(() => {
     if (!graph) return null;
-    let nodes = graph.nodes.filter((n) => !prefs.hidden.includes(n.subject));
-    const q = query.trim().toLowerCase();
-    if (q) nodes = nodes.filter((n) => n.name.toLowerCase().includes(q) || n.id.toLowerCase().includes(q));
+    let nodes = graph.nodes.filter((n) => !ticked.length || ticked.some((t) => within(n.id, t)));
     let ids = new Set(nodes.map((n) => n.id));
     const topicIds = new Set(graph.nodes.filter((n) => n.kind === "topic").map((n) => n.id));
     // Turning off lines to the topics inside keeps the lines from notes to their topic.
-    const lines = graph.edges.filter(
-      (e) => ids.has(e.source) && ids.has(e.target) && (e.kind !== "parent" || prefs.inside || !topicIds.has(e.target)),
-    );
+    const lines = graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target) && (e.kind !== "parent" || prefs.inside || !topicIds.has(e.target)));
     const solid = lines.filter((e) => e.kind !== "suggested");
     if (local && ids.has(local)) {
       const near = new Set([local]);
       let frontier = [local];
       for (let i = 0; i < prefs.depth; i++) {
         const next: string[] = [];
-        for (const e of solid) {
+        for (const e of solid)
           for (const [a, b] of [
             [e.source, e.target],
             [e.target, e.source],
@@ -219,7 +391,6 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               near.add(b);
               next.push(b);
             }
-        }
         frontier = next;
       }
       for (const e of lines) if (e.kind === "suggested" && (e.source === local || e.target === local)) near.add(e.source === local ? e.target : e.source);
@@ -227,10 +398,14 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       ids = near;
     }
     if (!prefs.orphans) {
-      const linked = new Set(solid.flatMap((e) => [e.source, e.target]));
+      const linked = new Set(solid.filter((e) => ids.has(e.source) && ids.has(e.target)).flatMap((e) => [e.source, e.target]));
       nodes = nodes.filter((n) => linked.has(n.id) || n.id === local);
-      ids = new Set(nodes.map((n) => n.id));
     }
+    // The search narrows what's left, after deciding what has links, so a
+    // match never disappears because what it's linked to doesn't match.
+    const q = fold(query.trim());
+    if (q) nodes = nodes.filter((n) => fold(n.name).includes(q));
+    ids = new Set(nodes.map((n) => n.id));
     const edges = lines.filter((e) => ids.has(e.source) && ids.has(e.target) && (e.kind !== "suggested" || prefs.suggested));
     // Zoomed into a topic: its key ideas as small dots around it.
     if (local && showIdeas && ideas && ids.has(local)) {
@@ -239,13 +414,18 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       const linked = new Set(ideas.links.flatMap((l) => [l.from, l.to]));
       for (const i of ideas.ideas) {
         nodes = [...nodes, { id: idOf(i.name), name: i.name, kind: "idea", subject: home.subject, parent: local, size: 0 }];
-        if (!linked.has(i.name) || ideas.links.every((l) => l.to !== i.name))
-          edges.push({ source: local, target: idOf(i.name), kind: "parent", weight: 1 });
+        if (!linked.has(i.name) || ideas.links.every((l) => l.to !== i.name)) edges.push({ source: local, target: idOf(i.name), kind: "parent", weight: 1 });
       }
       for (const l of ideas.links) edges.push({ source: idOf(l.from), target: idOf(l.to), kind: "idea", weight: 1, label: l.label });
     }
     return { nodes, edges };
-  }, [graph, prefs, query, local, showIdeas, ideas]);
+  }, [graph, prefs.inside, prefs.depth, prefs.orphans, prefs.suggested, ticked, query, local, showIdeas, ideas]);
+
+  // Search results, and matches the filters are hiding.
+  const q = fold(query.trim());
+  const results = useMemo(() => (q && shown ? shown.nodes.filter((n) => n.kind !== "idea").slice(0, 8) : []), [q, shown]);
+  const hiddenMatches = useMemo(() => (q && graph && shown ? graph.nodes.filter((n) => fold(n.name).includes(q)).length - shown.nodes.filter((n) => n.kind !== "idea").length : 0), [q, graph, shown]);
+  useEffect(() => setWalk(-1), [query]);
 
   const suggestions = useMemo(() => {
     const all = (shown?.edges ?? []).filter((e) => e.kind === "suggested");
@@ -253,355 +433,149 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     return (pick ? all.filter((e) => e.source === pick || e.target === pick) : all).slice(0, 12);
   }, [shown, selected, local]);
 
-  // ---- Drawing -------------------------------------------------------------
+  // What the engine draws: colors, groups and levels.
+  const drawn = useMemo(() => {
+    if (!shown) return null;
+    const by = settings.groups.by;
+    const groupOf = (n: GraphNode): string | null => {
+      if (by === "none") return null;
+      if (by === "subject") return `s:${n.subject}`;
+      if (n.kind === "idea") return `t:${n.parent}`;
+      return `t:${n.parent ?? n.id}`;
+    };
+    const lvFrom = settings.orientation.levels;
+    const lv = levels(
+      shown.nodes.map((n) => n.id),
+      shown.edges.filter((e) => isLevelLine(e.kind, lvFrom)),
+    );
+    const nodes: DrawNode[] = shown.nodes.map((n) => ({
+      id: n.id,
+      name: n.name,
+      kind: n.kind,
+      group: groupOf(n),
+      level: lv.get(n.id) ?? 0,
+      r: radius(n),
+      color:
+        prefs.color === "known" && n.kind === "topic"
+          ? knownColor(knownness(weak, n.id), (v) => v)
+          : n.kind === "topic" || n.kind === "idea"
+            ? subjectColor(n.subject)
+            : "--text-muted",
+    }));
+    const groupIds = [...new Set(nodes.map((n) => n.group).filter((g): g is string => !!g))];
+    // A topic's group takes its subject's color, so it matches its dots.
+    const subjectOf = new Map(shown.nodes.map((n) => [n.id, n.subject]));
+    const groups: DrawGroup[] = groupIds.map((g) => ({
+      id: g,
+      name: g.startsWith("s:") ? g.slice(2) : baseName(g.slice(2)),
+      color: subjectColor(g.startsWith("s:") ? g.slice(2) : (subjectOf.get(g.slice(2)) ?? g.slice(2).split("/")[0])),
+    }));
+    const edges: DrawEdge[] = shown.edges.map((e) => ({ source: e.source, target: e.target, kind: e.kind, weight: e.weight, label: e.label }));
+    return { nodes, edges, groups };
+  }, [shown, settings.groups.by, settings.orientation.levels, prefs.color, weak, subjectColor]);
+
+  // ---- The engine ----
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const simRef = useRef<Simulation<SimNode, SimLink> | null>(null);
-  const nodesRef = useRef<SimNode[]>([]);
-  const linksRef = useRef<SimLink[]>([]);
-  const positions = useRef(new Map<string, { x: number; y: number }>());
-  const view = useRef({ x: 0, y: 0, k: 1 });
-  const hoverRef = useRef<SimNode | null>(null);
-  const fitted = useRef(false);
-  const frame = useRef(0);
-  const extra = useRef({ hoverEdge: null as GraphEdge | null, selected: null as string | null, color: prefs.color, weak, subjectColor, query });
-  extra.current = { hoverEdge, selected, color: prefs.color, weak, subjectColor, query };
+  const searchRef = useRef<HTMLInputElement>(null);
+  const handlers = useRef({
+    select: (_id: string | null, _at: Pt) => {},
+    open: (_id: string) => {},
+    context: (_id: string | null, _at: Pt) => {},
+  });
 
-  const draw = useCallback(() => {
-    frame.current = 0;
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const style = getComputedStyle(canvas);
-    const css = (v: string) => style.getPropertyValue(v).trim() || "#888";
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.width / dpr;
-    const h = canvas.height / dpr;
-    const { x: tx, y: ty, k } = view.current;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    ctx.translate(w / 2 + tx, h / 2 + ty);
-    ctx.scale(k, k);
-
-    const hover = hoverRef.current;
-    const { hoverEdge, selected, color, weak, subjectColor } = extra.current;
-    const focusId = hover?.id ?? selected;
-    const near = new Set<string>();
-    if (focusId) {
-      near.add(focusId);
-      for (const l of linksRef.current) {
-        const s = (l.source as SimNode).id;
-        const t = (l.target as SimNode).id;
-        if (s === focusId) near.add(t);
-        if (t === focusId) near.add(s);
-      }
-    }
-    if (hoverEdge) {
-      near.add(hoverEdge.source);
-      near.add(hoverEdge.target);
-    }
-    const dim = (id: string) => (near.size ? !near.has(id) : false);
-    const accent = css("--accent");
-    const lineColor = css("--text-faint");
-    const prereqColor = css("--warning");
-
-    for (const l of linksRef.current) {
-      const s = l.source as SimNode;
-      const t = l.target as SimNode;
-      if (s.x === undefined || t.x === undefined) continue;
-      const kind: EdgeKind = l.edge.kind;
-      const lit =
-        (focusId && (s.id === focusId || t.id === focusId)) ||
-        (hoverEdge && hoverEdge.source === s.id && hoverEdge.target === t.id && hoverEdge.kind === kind);
-      ctx.globalAlpha = near.size && !lit ? 0.12 : kind === "parent" ? 0.45 : 0.8;
-      ctx.strokeStyle = lit ? accent : kind === "prerequisite" ? prereqColor : kind === "idea" ? css("--text-muted") : lineColor;
-      ctx.lineWidth = (kind === "prerequisite" ? 1.6 : kind === "parent" ? 0.8 : Math.min(3, 0.9 + l.edge.weight * 0.25)) / Math.sqrt(k);
-      ctx.setLineDash(kind === "suggested" ? [4 / k, 4 / k] : kind === "related" ? [1.5 / k, 2.5 / k] : []);
-      ctx.beginPath();
-      ctx.moveTo(s.x!, s.y!);
-      ctx.lineTo(t.x!, t.y!);
-      ctx.stroke();
-      if (kind === "idea" && l.edge.label && (k > 0.9 || lit)) {
-        ctx.setLineDash([]);
-        ctx.globalAlpha = near.size && !lit ? 0.15 : 0.85;
-        ctx.fillStyle = css("--text-muted");
-        ctx.font = `${10.5 / Math.max(0.75, Math.sqrt(k))}px ${css("--font-ui")}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(l.edge.label, (s.x! + t.x!) / 2, (s.y! + t.y!) / 2 - 6 / k);
-      }
-      if (kind === "prerequisite" || kind === "idea") {
-        const dx = t.x! - s.x!;
-        const dy = t.y! - s.y!;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len;
-        const uy = dy / len;
-        const tipX = t.x! - ux * (t.r + 2);
-        const tipY = t.y! - uy * (t.r + 2);
-        const size = (kind === "idea" ? 5 : 7) / Math.sqrt(k);
-        ctx.setLineDash([]);
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.beginPath();
-        ctx.moveTo(tipX, tipY);
-        ctx.lineTo(tipX - ux * size - uy * size * 0.55, tipY - uy * size + ux * size * 0.55);
-        ctx.lineTo(tipX - ux * size + uy * size * 0.55, tipY - uy * size - ux * size * 0.55);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-    ctx.setLineDash([]);
-
-    const labelAlpha = Math.max(0, Math.min(1, (k - 0.55) / 0.45));
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    for (const n of nodesRef.current) {
-      if (n.x === undefined) continue;
-      const faded = dim(n.id);
-      ctx.globalAlpha = faded ? 0.15 : 1;
-      ctx.fillStyle =
-        n.id === focusId
-          ? accent
-          : color === "known" && n.kind === "topic"
-            ? knownColor(knownness(weak, n.id), css)
-            : n.kind === "topic" || n.kind === "idea"
-              ? subjectColor(n.subject)
-              : css("--text-muted");
-      ctx.beginPath();
-      ctx.arc(n.x, n.y!, n.r, 0, Math.PI * 2);
-      ctx.fill();
-      if (n.kind === "idea") {
-        ctx.strokeStyle = css("--bg");
-        ctx.lineWidth = 1.5 / k;
-        ctx.stroke();
-      }
-      if (n.id === selected) {
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 2 / k;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y!, n.r + 3 / k, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      const always = !n.parent || near.has(n.id) || n.kind === "idea";
-      const a = faded ? 0.15 : always ? 1 : labelAlpha;
-      if (a > 0.02) {
-        ctx.globalAlpha = a;
-        ctx.fillStyle = css("--text");
-        const size = (n.id === focusId ? 14 : 12) / Math.max(0.75, Math.sqrt(k));
-        ctx.font = `${n.id === focusId ? "600 " : ""}${size}px ${css("--font-ui")}`;
-        ctx.fillText(n.name, n.x, n.y! + n.r + 3);
-      }
-    }
-    ctx.globalAlpha = 1;
-  }, []);
-
-  const redraw = useCallback(() => {
-    if (!frame.current) frame.current = requestAnimationFrame(draw);
-  }, [draw]);
-  useEffect(redraw, [hoverEdge, selected, prefs.color, weak, subjectColor, redraw]);
-
-  const fit = useCallback(() => {
-    const canvas = canvasRef.current;
-    const ns = nodesRef.current.filter((n) => n.x !== undefined);
-    if (!canvas || !ns.length) return;
-    const xs = ns.map((n) => n.x!);
-    const ys = ns.map((n) => n.y!);
-    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    const k = Math.max(0.2, Math.min(2.2, Math.min(w / (maxX - minX + 140), h / (maxY - minY + 140))));
-    view.current = { k, x: -((minX + maxX) / 2) * k, y: -((minY + maxY) / 2) * k };
-    redraw();
-  }, [redraw]);
-
-  // Rebuild the simulation when what's shown changes, keeping positions.
-  useEffect(() => {
-    if (!shown) return;
-    for (const n of nodesRef.current) if (n.x !== undefined) positions.current.set(n.id, { x: n.x, y: n.y! });
-    const nodes: SimNode[] = shown.nodes.map((n) => {
-      const p = positions.current.get(n.id) ?? (n.parent && positions.current.get(n.parent));
-      const jitter = () => (Math.random() - 0.5) * 40;
-      return {
-        ...n,
-        r: n.kind === "topic" ? 5 + Math.min(18, Math.sqrt(n.size) * 2.2) + (n.parent ? 0 : 3) : n.kind === "idea" ? 5 : 3.5,
-        x: p ? p.x + (positions.current.has(n.id) ? 0 : jitter()) : jitter() * 6,
-        y: p ? p.y + (positions.current.has(n.id) ? 0 : jitter()) : jitter() * 6,
-      };
+    const r = new GraphRenderer(canvas, settingsRef.current, {
+      select: (id, at) => handlers.current.select(id, at),
+      open: (id) => handlers.current.open(id),
+      context: (id, at) => handlers.current.context(id, at),
+      cameraMoved: () => setCard(null),
+      settled: () => saveSoon(),
     });
-    const byId = new Map(nodes.map((n) => [n.id, n]));
-    const links: SimLink[] = shown.edges.map((e) => ({ source: byId.get(e.source)!, target: byId.get(e.target)!, edge: e }));
-    nodesRef.current = nodes;
-    linksRef.current = links;
-    simRef.current?.stop();
-    const sim = forceSimulation<SimNode, SimLink>(nodes)
-      .force(
-        "link",
-        forceLink<SimNode, SimLink>(links.filter((l) => l.edge.kind !== "suggested"))
-          .id((n) => n.id)
-          .distance((l) => (l.edge.kind === "parent" ? 45 : l.edge.kind === "idea" ? 60 : 75))
-          .strength((l) => (l.edge.kind === "parent" ? 0.6 : 0.25)),
-      )
-      .force("charge", forceManyBody<SimNode>().strength((n) => (n.kind === "topic" ? -160 : n.kind === "idea" ? -90 : -50)).distanceMax(500))
-      .force("x", forceX<SimNode>(0).strength(0.05))
-      .force("y", forceY<SimNode>(0).strength(0.05))
-      .force("collide", forceCollide<SimNode>((n) => n.r + 3))
-      .alphaDecay(0.03)
-      .on("tick", () => {
-        if (!fitted.current && sim.alpha() < 0.3) {
-          fitted.current = true;
-          fit();
-        }
-        redraw();
-      });
-    simRef.current = sim;
-    if (positions.current.size) sim.alpha(0.4);
+    rendererRef.current = r;
     return () => {
-      sim.stop();
+      r.destroy();
+      rendererRef.current = null;
     };
-  }, [shown, fit, redraw]);
+  }, [saveSoon]);
 
-  // Re-fit when the local view changes.
+  useEffect(() => rendererRef.current?.setSettings(settings), [settings]);
+  useEffect(() => rendererRef.current?.setHighlight(selected, hoverEdge), [selected, hoverEdge]);
+
+  // Hand the engine new data, fitting the view when what's shown changes a lot.
+  const fitKey = `${local}|${prefs.depth}|${showIdeas && !!ideas}|${ticked.join(",")}|${prefs.notes}`;
+  const lastFit = useRef<string | null>(null);
+  const lastShape = useRef("");
   useEffect(() => {
-    fitted.current = false;
-  }, [local, prefs.depth, showIdeas, ideas]);
+    const r = rendererRef.current;
+    if (!r || !drawn || !layoutLoaded) return;
+    const fit = lastFit.current !== fitKey;
+    lastFit.current = fitKey;
+    // Regrouping or new levels: let the dots find their new places.
+    const shape = `${settings.groups.by}|${settings.orientation.levels}`;
+    const heat = lastShape.current && lastShape.current !== shape ? 0.5 : 0;
+    lastShape.current = shape;
+    r.setData(drawn.nodes, drawn.edges, drawn.groups, saved.current, { fit, heat });
+  }, [drawn, layoutLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keep the canvas the size of its box.
+  // Ctrl+F searches the graph while it's showing.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const wrap = wrapRef.current;
-    if (!canvas || !wrap) return;
-    const ro = new ResizeObserver(() => {
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.max(1, wrap.clientWidth * dpr);
-      canvas.height = Math.max(1, wrap.clientHeight * dpr);
-      redraw();
-    });
-    ro.observe(wrap);
-    return () => ro.disconnect();
-  }, [redraw]);
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "f") return;
+      if (!wrapRef.current?.offsetParent) return;
+      e.preventDefault();
+      setPrefs({ panel: true });
+      setTimeout(() => {
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // For the browser preview's tests: where each dot is on screen.
+  // For the browser preview's tests.
   useEffect(() => {
     if (inTauri) return;
     (window as unknown as Record<string, unknown>).__studyaidGraph = {
-      dots: () =>
-        nodesRef.current.map((n) => {
-          const p = toScreen(n.x ?? 0, n.y ?? 0);
-          return { id: n.id, x: p.x, y: p.y, r: n.r * view.current.k };
-        }),
-      edges: () => linksRef.current.map((l) => ({ ...l.edge })),
-      settle: () => simRef.current?.tick(300),
-      fit,
+      dots: () => rendererRef.current?.dots() ?? [],
+      edges: () => (shown?.edges ?? []).map((e) => ({ ...e })),
+      settle: () => rendererRef.current?.settle(),
+      fit: () => rendererRef.current?.fit(true),
+      settings: () => settingsRef.current,
+      zoom: () => rendererRef.current?.zoom(),
+      regions: () => rendererRef.current?.hasRegions(),
     };
   });
 
-  // ---- Pointer -------------------------------------------------------------
+  // ---- Acting on dots ----
 
-  const toWorld = (sx: number, sy: number) => {
-    const canvas = canvasRef.current!;
-    const r = canvas.getBoundingClientRect();
-    const { x, y, k } = view.current;
-    return { x: (sx - r.left - r.width / 2 - x) / k, y: (sy - r.top - r.height / 2 - y) / k };
-  };
-  const toScreen = (wx: number, wy: number) => {
-    const canvas = canvasRef.current;
-    const r = canvas?.getBoundingClientRect() ?? { left: 0, top: 0, width: 0, height: 0 };
-    const { x, y, k } = view.current;
-    return { x: r.left + r.width / 2 + x + wx * k, y: r.top + r.height / 2 + y + wy * k };
-  };
-  const nodeAt = (sx: number, sy: number): SimNode | null => {
-    const p = toWorld(sx, sy);
-    let best: SimNode | null = null;
-    let bestD = Infinity;
-    for (const n of nodesRef.current) {
-      if (n.x === undefined) continue;
-      const dd = Math.hypot(n.x - p.x, n.y! - p.y);
-      if (dd < Math.max(n.r + 4 / view.current.k, 8 / view.current.k) && dd < bestD) {
-        best = n;
-        bestD = dd;
-      }
-    }
-    return best;
-  };
-
-  const drag = useRef<{ node: SimNode | null; sx: number; sy: number; vx: number; vy: number; moved: boolean } | null>(null);
-
-  const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    (e.target as Element).setPointerCapture(e.pointerId);
-    const node = nodeAt(e.clientX, e.clientY);
-    drag.current = { node, sx: e.clientX, sy: e.clientY, vx: view.current.x, vy: view.current.y, moved: false };
-    if (node) {
-      node.fx = node.x;
-      node.fy = node.y;
-      simRef.current?.alphaTarget(0.3).restart();
-    }
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    const dr = drag.current;
-    if (dr) {
-      if (Math.hypot(e.clientX - dr.sx, e.clientY - dr.sy) > 3) dr.moved = true;
-      if (dr.node) {
-        const p = toWorld(e.clientX, e.clientY);
-        dr.node.fx = p.x;
-        dr.node.fy = p.y;
-      } else {
-        view.current = { ...view.current, x: dr.vx + e.clientX - dr.sx, y: dr.vy + e.clientY - dr.sy };
-      }
-      redraw();
-      return;
-    }
-    const n = nodeAt(e.clientX, e.clientY);
-    if (n !== hoverRef.current) {
-      hoverRef.current = n;
-      if (canvasRef.current) canvasRef.current.style.cursor = n ? "pointer" : "grab";
-      redraw();
-    }
-  };
-  const onPointerUp = () => {
-    const dr = drag.current;
-    drag.current = null;
-    if (!dr) return;
-    if (dr.node) {
-      dr.node.fx = null;
-      dr.node.fy = null;
-      simRef.current?.alphaTarget(0);
-    }
-    if (!dr.moved) {
-      if (dr.node) {
-        setSelected(dr.node.id);
-        openNode(dr.node);
-      } else setSelected(null);
-    }
-  };
-  const onWheel = (e: React.WheelEvent) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const r = canvas.getBoundingClientRect();
-    const { x, y, k } = view.current;
-    const nk = Math.max(0.1, Math.min(6, k * Math.exp(-e.deltaY * 0.0015)));
-    const mx = e.clientX - r.left - r.width / 2;
-    const my = e.clientY - r.top - r.height / 2;
-    view.current = { k: nk, x: mx - ((mx - x) / k) * nk, y: my - ((my - y) / k) * nk };
-    redraw();
-  };
-  const zoomBy = (f: number) => {
-    const { x, y, k } = view.current;
-    const nk = Math.max(0.1, Math.min(6, k * f));
-    view.current = { k: nk, x: (x / k) * nk, y: (y / k) * nk };
-    redraw();
-  };
-
-  const isTopic = (n: { kind: string }) => n.kind === "topic";
+  const nodeById = (id: string) => shown?.nodes.find((n) => n.id === id);
   const openNode = (n: GraphNode) => {
-    if (n.kind === "idea") return; // Its summary shows in the panel.
-    if (isTopic(n)) actions.open(n.id, { kind: "topic", newTab: true });
+    if (n.kind === "idea") return;
+    if (n.kind === "topic") actions.open(n.id, { kind: "topic", newTab: true });
     else actions.open(n.id, { newTab: true });
   };
+  const showCard = (id: string, at?: Pt) => {
+    const wrap = wrapRef.current?.getBoundingClientRect();
+    const p = rendererRef.current?.screenOf(id);
+    if (!wrap || !p) return;
+    void at;
+    setCard({ id, x: p.x - wrap.left, y: p.y - wrap.top + p.r + 8 });
+  };
+  const choose = (id: string) => {
+    setSelected(id);
+    setCard(null);
+    rendererRef.current?.centerOn(id);
+    window.setTimeout(() => showCard(id), 420);
+  };
   const nodeMenu = (n: GraphNode, x: number, y: number) => {
-    const items: MenuEntry[] = [{ label: "Open", onClick: () => openNode(n) }];
-    if (isTopic(n)) {
+    const items: MenuEntry[] = [];
+    if (n.kind !== "idea") items.push({ label: "Open", onClick: () => openNode(n) });
+    if (n.kind === "topic") {
       items.push(
         { label: "Show only what's connected to it", onClick: () => setLocal(n.id) },
         {
@@ -618,6 +592,44 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     }
     setMenu({ x, y, items });
   };
+  handlers.current = {
+    select: (id, at) => {
+      setMenu(null);
+      setSelected(id);
+      if (id) showCard(id, at);
+      else setCard(null);
+    },
+    open: (id) => {
+      const n = nodeById(id);
+      if (n) openNode(n);
+    },
+    context: (id, at) => {
+      const n = id ? nodeById(id) : undefined;
+      setCard(null);
+      if (n) {
+        setSelected(n.id);
+        nodeMenu(n, at.x, at.y);
+      } else
+        setMenu({
+          x: at.x,
+          y: at.y,
+          items: [
+            { label: "Fit everything in view", onClick: () => rendererRef.current?.fit() },
+            { label: "Lay the graph out again", onClick: relayout },
+          ],
+        });
+    },
+  };
+
+  const relayout = () => {
+    saved.current = new Map();
+    rendererRef.current?.relayout();
+    saveSoon();
+  };
+
+  useEffect(() => {
+    if (card && !shown?.nodes.some((n) => n.id === card.id)) setCard(null);
+  }, [shown, card]);
 
   const accept = async (e: GraphEdge) => {
     try {
@@ -641,44 +653,26 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
 
   const selectedIdea = selected?.includes("#idea:") && ideas ? ideas.ideas.find((i) => `${local}#idea:${i.name}` === selected) : undefined;
   const counts = shown ? { dots: shown.nodes.length, suggested: (graph?.edges ?? []).filter((e) => e.kind === "suggested").length } : null;
+  const cardNode = card ? nodeById(card.id) : undefined;
+  const S = settings;
+
+  const kindLabel = (n: GraphNode) =>
+    n.kind === "idea" ? `Key idea in ${baseName(n.parent ?? "")}` : n.kind === "topic" ? (n.parent ? `Topic in ${n.parent}` : "Subject") : `${n.kind === "note" ? "Note" : "File"} in ${parentOf(n.id)}`;
 
   return (
     <div className="graph-view">
-      <div
-        className="graph-canvas"
-        ref={wrapRef}
-        onContextMenu={(e) => {
-          const n = nodeAt(e.clientX, e.clientY);
-          if (!n) return;
-          e.preventDefault();
-          setSelected(n.id);
-          nodeMenu(n, e.clientX, e.clientY);
-        }}
-      >
-        <canvas
-          ref={canvasRef}
-          aria-label="Topic graph"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerLeave={() => {
-            if (hoverRef.current) {
-              hoverRef.current = null;
-              redraw();
-            }
-          }}
-          onWheel={onWheel}
-        />
+      <div className="graph-canvas" ref={wrapRef}>
+        <canvas ref={canvasRef} aria-label="Topic graph" />
         {error && <p className="graph-message ai-error">{error}</p>}
         {graph && !graph.nodes.length && <p className="graph-message muted">Add a subject and some topics, and they show up here.</p>}
         <div className="graph-zoom">
-          <button className="icon-button" title="Zoom in" onClick={() => zoomBy(1.3)}>
+          <button className="icon-button" title="Zoom in" onClick={() => rendererRef.current?.zoomBy(1.3)}>
             +
           </button>
-          <button className="icon-button" title="Zoom out" onClick={() => zoomBy(1 / 1.3)}>
+          <button className="icon-button" title="Zoom out" onClick={() => rendererRef.current?.zoomBy(1 / 1.3)}>
             −
           </button>
-          <button className="icon-button" title="Fit everything in view" onClick={fit}>
+          <button className="icon-button" title="Fit everything in view" onClick={() => rendererRef.current?.fit()}>
             ⤢
           </button>
           {!prefs.panel && (
@@ -703,6 +697,53 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
             </span>
           )}
         </div>
+        {card && cardNode && (
+          <div className="graph-card" style={{ left: card.x, top: card.y }} role="dialog" aria-label={cardNode.name}>
+            <button className="icon-button graph-card-close" title="Close" onClick={() => setCard(null)}>
+              ×
+            </button>
+            <b>{cardNode.name}</b>
+            <div className="muted small">{kindLabel(cardNode)}</div>
+            {cardNode.kind === "idea" && selectedIdea?.summary && <p className="small">{selectedIdea.summary}</p>}
+            {cardNode.kind === "topic" &&
+              (() => {
+                const k = knownness(weak, cardNode.id);
+                return (
+                  <div className="muted small">
+                    {k ? `${Math.round(k.accuracy * 100)}% right over ${k.answers} answer${k.answers === 1 ? "" : "s"}` : "No answers yet"}
+                  </div>
+                );
+              })()}
+            <div className="graph-card-buttons">
+              {cardNode.kind !== "idea" && (
+                <button className="small primary" onClick={() => openNode(cardNode)}>
+                  Open
+                </button>
+              )}
+              {cardNode.kind === "topic" && (
+                <>
+                  {local !== cardNode.id && (
+                    <button className="small" onClick={() => setLocal(cardNode.id)}>
+                      What's connected
+                    </button>
+                  )}
+                  <button
+                    className="small"
+                    onClick={() => {
+                      setLocal(cardNode.id);
+                      setShowIdeas(true);
+                    }}
+                  >
+                    Key ideas
+                  </button>
+                  <button className="small" onClick={() => actions.prereqView(cardNode.id)}>
+                    Prerequisites
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
         {/* The dots as a list, for the keyboard and screen readers. */}
         <ul className="sr-only graph-dots">
           {shown?.nodes.map((n) => (
@@ -717,7 +758,60 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       {prefs.panel && (
         <aside className="graph-panel">
           <div className="graph-panel-head">
-            <input type="search" placeholder="Search the graph" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <div className="graph-search">
+              <input
+                ref={searchRef}
+                type="search"
+                placeholder="Search the graph"
+                aria-label="Search the graph"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" && results.length) {
+                    e.preventDefault();
+                    setWalk((w) => Math.min(results.length - 1, w + 1));
+                  } else if (e.key === "ArrowUp" && results.length) {
+                    e.preventDefault();
+                    setWalk((w) => Math.max(0, w - 1));
+                  } else if (e.key === "Enter" && results.length) {
+                    e.preventDefault();
+                    choose(results[Math.max(0, walk)].id);
+                  } else if (e.key === "Escape") (e.target as HTMLInputElement).blur();
+                }}
+              />
+              {q && (
+                <div className="graph-results">
+                  {results.length ? (
+                    <ul>
+                      {results.map((n, i) => (
+                        <li key={n.id}>
+                          <button className={i === walk ? "is-active" : ""} onClick={() => choose(n.id)} onMouseEnter={() => setWalk(i)}>
+                            <span>{n.name}</span>
+                            <span className="muted small">{n.parent ? baseName(n.parent) : "Subject"}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="muted small graph-no-match">Nothing here is called “{query.trim()}”.</p>
+                  )}
+                  {hiddenMatches > 0 && (
+                    <p className="muted small">
+                      {hiddenMatches} more {hiddenMatches === 1 ? "match is" : "matches are"} hidden by the filters.{" "}
+                      <button
+                        className="link small"
+                        onClick={() => {
+                          setLocal("");
+                          setPrefs({ folders: [], orphans: true });
+                        }}
+                      >
+                        Show everything
+                      </button>
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
             <button className="icon-button" title="Hide the graph settings" onClick={() => setPrefs({ panel: false })}>
               ×
             </button>
@@ -784,8 +878,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               )}
             </section>
           )}
-          <section>
-            <h4>Show</h4>
+          <Section id="show" title="Show" prefs={prefs} toggle={toggleSection}>
             <label className="checkbox">
               <input type="checkbox" checked={prefs.inside} onChange={(e) => setPrefs({ inside: e.target.checked })} /> Lines to the topics inside
             </label>
@@ -798,9 +891,8 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
             <label className="checkbox">
               <input type="checkbox" checked={prefs.orphans} onChange={(e) => setPrefs({ orphans: e.target.checked })} /> Topics with no links
             </label>
-          </section>
-          <section>
-            <h4>Color by</h4>
+          </Section>
+          <Section id="color" title="Color by" prefs={prefs} toggle={toggleSection}>
             <div className="graph-seg">
               <button className={prefs.color === "subject" ? "is-active" : ""} onClick={() => setPrefs({ color: "subject" })}>
                 Subject
@@ -828,19 +920,155 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               <ul className="graph-subjects">
                 {subjects.map((s) => (
                   <li key={s}>
-                    <label className="checkbox">
-                      <input
-                        type="checkbox"
-                        checked={!prefs.hidden.includes(s)}
-                        onChange={(e) => setPrefs({ hidden: e.target.checked ? prefs.hidden.filter((x) => x !== s) : [...prefs.hidden, s] })}
-                      />
-                      <i style={{ background: subjectColor(s) }} /> {s}
-                    </label>
+                    <i style={{ background: subjectColor(s) }} /> {s}
                   </li>
                 ))}
               </ul>
             )}
-          </section>
+          </Section>
+          <Section id="folders" title={ticked.length ? `Folders (${ticked.length})` : "Folders"} prefs={prefs} toggle={toggleSection}>
+            <p className="muted small">Tick folders to show only what's in them. Nothing ticked shows everything.</p>
+            <FolderTree folders={folders} ticked={ticked} onTick={(id, on) => setPrefs({ folders: on ? [...ticked.filter((t) => !within(t, id)), id] : ticked.filter((t) => t !== id) })} />
+            {ticked.length > 0 && (
+              <button className="link small" onClick={() => setPrefs({ folders: [] })}>
+                Show every folder
+              </button>
+            )}
+          </Section>
+          <Section id="display" title="Display" prefs={prefs} toggle={toggleSection} onReset={() => resetSection("display")}>
+            {(
+              [
+                ["dotSize", "Dot size"],
+                ["lineWidth", "Line thickness"],
+                ["arrowSize", "Arrow size"],
+                ["labelSize", "Name size"],
+                ["labelZoom", "Names appear at zoom"],
+              ] as const
+            ).map(([key, label]) => (
+              <Slider key={key} label={label} knob={KNOBS.display[key]} value={S.display[key]} show={showValue("display", key, S.display[key])} onChange={(v) => set("display", { [key]: v })} />
+            ))}
+            <p className="muted small">Zoomed out further than names appear, the group names show instead.</p>
+          </Section>
+          <Section id="groups" title="Groups" prefs={prefs} toggle={toggleSection} onReset={() => resetSection("groups")}>
+            <label className="graph-select">
+              <span>Group by</span>
+              <select value={S.groups.by} onChange={(e) => set("groups", { by: e.target.value as GraphSettings["groups"]["by"] })}>
+                <option value="subject">Subject</option>
+                <option value="topic">The topic they're in</option>
+                <option value="none">Nothing</option>
+              </select>
+            </label>
+            <label className="checkbox">
+              <input type="checkbox" checked={S.groups.colors} disabled={S.groups.by === "none"} onChange={(e) => set("groups", { colors: e.target.checked })} /> Background colors
+            </label>
+            {(
+              [
+                ["spread", "Spread"],
+                ["softness", "Softness"],
+                ["strength", "Strength"],
+              ] as const
+            ).map(([key, label]) => (
+              <Slider
+                key={key}
+                label={label}
+                knob={KNOBS.groups[key]}
+                value={S.groups[key]}
+                disabled={!S.groups.colors || S.groups.by === "none"}
+                show={showValue("groups", key, S.groups[key])}
+                onChange={(v) => set("groups", { [key]: v })}
+              />
+            ))}
+            <label className="checkbox">
+              <input type="checkbox" checked={S.groups.labels} disabled={S.groups.by === "none"} onChange={(e) => set("groups", { labels: e.target.checked })} /> Group names
+            </label>
+            <Slider
+              label="Group name size"
+              knob={KNOBS.groups.labelSize}
+              value={S.groups.labelSize}
+              disabled={!S.groups.labels || S.groups.by === "none"}
+              show={showValue("groups", "labelSize", S.groups.labelSize)}
+              onChange={(v) => set("groups", { labelSize: v })}
+            />
+          </Section>
+          <Section id="physics" title="Physics" prefs={prefs} toggle={toggleSection} onReset={() => resetSection("physics")}>
+            {(
+              [
+                ["repulsion", "Push apart"],
+                ["linkPull", "Line pull"],
+                ["linkLength", "Line length"],
+                ["centerPull", "Pull to the middle"],
+                ["groupPull", "Pull to the group"],
+                ["friction", "Friction"],
+              ] as const
+            ).map(([key, label]) => (
+              <Slider
+                key={key}
+                label={label}
+                knob={KNOBS.physics[key]}
+                value={S.physics[key]}
+                disabled={key === "groupPull" && S.groups.by === "none"}
+                show={showValue("physics", key, S.physics[key])}
+                onChange={(v) => set("physics", { [key]: v })}
+              />
+            ))}
+            <button className="small" onClick={relayout} title="Forget where every dot is and lay the graph out from scratch">
+              Lay the graph out again
+            </button>
+          </Section>
+          <Section id="orientation" title="Orientation" prefs={prefs} toggle={toggleSection} onReset={() => resetSection("orientation")}>
+            <div className="graph-seg">
+              {(
+                [
+                  ["free", "Free"],
+                  ["vertical", "Bottom up"],
+                  ["radial", "Middle out"],
+                ] as const
+              ).map(([mode, label]) => (
+                <button key={mode} className={S.orientation.mode === mode ? "is-active" : ""} onClick={() => set("orientation", { mode })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="muted small">
+              {S.orientation.mode === "free"
+                ? "Dots go wherever the physics puts them."
+                : S.orientation.mode === "vertical"
+                  ? "Foundations along the bottom, and what builds on them rising above."
+                  : "Foundations in the middle, and what builds on them in rings going out."}
+            </p>
+            <label className="graph-select">
+              <span>Levels from</span>
+              <select disabled={S.orientation.mode === "free"} value={S.orientation.levels} onChange={(e) => set("orientation", { levels: e.target.value as GraphSettings["orientation"]["levels"] })}>
+                <option value="both">Prerequisites and topics inside</option>
+                <option value="prerequisites">Prerequisites only</option>
+                <option value="inside">Topics inside only</option>
+              </select>
+            </label>
+            <Slider
+              label="Pull to the level"
+              knob={KNOBS.orientation.strength}
+              value={S.orientation.strength}
+              disabled={S.orientation.mode === "free"}
+              show={showValue("orientation", "strength", S.orientation.strength)}
+              onChange={(v) => set("orientation", { strength: v })}
+            />
+            <Slider
+              label="Space between levels"
+              knob={KNOBS.orientation.spacing}
+              value={S.orientation.spacing}
+              disabled={S.orientation.mode === "free"}
+              show={showValue("orientation", "spacing", S.orientation.spacing)}
+              onChange={(v) => set("orientation", { spacing: v })}
+            />
+            <Slider
+              label="Inner ring size"
+              knob={KNOBS.orientation.innerRadius}
+              value={S.orientation.innerRadius}
+              disabled={S.orientation.mode !== "radial"}
+              show={showValue("orientation", "innerRadius", S.orientation.innerRadius)}
+              onChange={(v) => set("orientation", { innerRadius: v })}
+            />
+          </Section>
           {prefs.suggested && (
             <section className="graph-suggestions">
               <h4>
@@ -849,9 +1077,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               </h4>
               {!suggestions.length ? (
                 <p className="muted small">
-                  {counts?.suggested
-                    ? "None here."
-                    : "None yet. Topics that talk about the same things show up here once they have some notes, cards or questions."}
+                  {counts?.suggested ? "None here." : "None yet. Topics that talk about the same things show up here once they have some notes, cards or questions."}
                 </p>
               ) : (
                 <ul>
@@ -878,7 +1104,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
           )}
           {counts && (
             <p className="muted small graph-count">
-              {counts.dots} dot{counts.dots === 1 ? "" : "s"}. Drag to move, scroll to zoom, right-click a topic for more.
+              {counts.dots} dot{counts.dots === 1 ? "" : "s"}. Drag to move, scroll to zoom, click a dot for more, double-click to open it.
             </p>
           )}
         </aside>

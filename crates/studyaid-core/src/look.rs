@@ -1,0 +1,267 @@
+//! What the assistant sees when it looks at something in the library: a
+//! note's text and where its links go; a topic's own note (its overview),
+//! its prerequisites, related topics, what needs it and what's inside it;
+//! or a PDF's text.
+
+use std::fs;
+
+use crate::error::IoContext;
+use crate::exams::EXAMS_DIR;
+use crate::graph::wikilinks;
+use crate::links::LinkRef;
+use crate::vault::{extension, Vault, ATTACHMENTS_DIR, CARDS_DIR, QUESTIONS_DIR};
+use crate::{paths, Error, Result};
+
+/// The most text one look returns.
+pub const LOOK_CHARS: usize = 12_000;
+
+fn cut(text: String, max: usize) -> String {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n[The rest is left out.]", &text[..end])
+}
+
+fn count_files(dir: &std::path::Path) -> usize {
+    fs::read_dir(dir)
+        .map(|r| {
+            r.filter_map(|e| e.ok())
+                .filter(|e| e.path().is_file() && !e.file_name().to_string_lossy().starts_with('.'))
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+impl Vault {
+    /// The text of a note, topic or PDF, for the assistant.
+    pub fn look(&self, path: &str) -> Result<String> {
+        let path = path.trim().trim_matches('/');
+        let abs = self.abs(path)?;
+        let text = if abs.is_dir() {
+            self.look_topic(path)?
+        } else if abs.is_file() {
+            let topic = paths::parent(path);
+            // A topic's own note shows the whole topic.
+            if !topic.is_empty() && Vault::topic_note(topic) == path {
+                self.look_topic(topic)?
+            } else {
+                match extension(path).as_str() {
+                    "md" => self.look_note(path)?,
+                    "pdf" => self.look_pdf(path),
+                    _ => format!("The file {path}. Its contents can't be read as text."),
+                }
+            }
+        } else {
+            return Err(Error::NotFound(path.to_string()));
+        };
+        Ok(cut(text, LOOK_CHARS))
+    }
+
+    fn links_in(&self, text: &str, from: &str) -> String {
+        let mut found = Vec::new();
+        wikilinks(text, &mut found);
+        found.dedup();
+        found
+            .iter()
+            .take(40)
+            .map(|l| {
+                let to = self
+                    .resolve_link(l, from)
+                    .unwrap_or_else(|| "nothing (no such note or topic)".into());
+                format!("- [[{l}]] goes to {to}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn look_note(&self, path: &str) -> Result<String> {
+        let text = fs::read_to_string(self.abs(path)?).at(path)?;
+        let mut out = format!("The note {path}:\n{}", text.trim());
+        let links = self.links_in(&text, path);
+        if !links.is_empty() {
+            out.push_str(&format!("\n\nLinks in it:\n{links}"));
+        }
+        Ok(out)
+    }
+
+    fn look_pdf(&self, path: &str) -> String {
+        match self.pdf_text(path) {
+            Some(pages) if pages.iter().any(|p| !p.trim().is_empty()) => {
+                let body: Vec<String> = pages
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| !p.trim().is_empty())
+                    .map(|(i, p)| format!("--- Page {} ---\n{}", i + 1, p.trim()))
+                    .collect();
+                format!("The PDF {path}:\n{}", body.join("\n"))
+            }
+            _ => format!(
+                "The PDF {path}. StudyAid hasn't read its text yet (it does when the PDF is first opened), or it's a scan without text."
+            ),
+        }
+    }
+
+    fn look_topic(&self, topic: &str) -> Result<String> {
+        let mut out = format!("The topic {topic}");
+        let note = Vault::topic_note(topic);
+        match fs::read_to_string(self.abs(&note)?) {
+            Ok(text) if !text.trim().is_empty() => {
+                out.push_str(&format!(
+                    "\n\nIts own note ({note}), shown as the topic's overview page:\n{}",
+                    text.trim()
+                ));
+                let links = self.links_in(&text, &note);
+                if !links.is_empty() {
+                    out.push_str(&format!("\n\nLinks in that note:\n{links}"));
+                }
+            }
+            _ => out.push_str("\n\nIts own note is empty."),
+        }
+        let refs = |l: &[LinkRef]| {
+            l.iter()
+                .map(|r| {
+                    r.topic
+                        .clone()
+                        .unwrap_or_else(|| format!("{} (no such topic)", r.text))
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        if let Ok(links) = self.topic_links(topic) {
+            let mut lines = Vec::new();
+            if !links.prerequisites.is_empty() {
+                lines.push(format!("Needs first: {}", refs(&links.prerequisites)));
+            }
+            for i in &links.inherited {
+                lines.push(format!(
+                    "Needs first (because {} does): {}",
+                    i.from, i.topic
+                ));
+            }
+            if !links.related.is_empty() {
+                lines.push(format!("Related: {}", refs(&links.related)));
+            }
+            if !links.needed_by.is_empty() {
+                lines.push(format!("Needed first by: {}", links.needed_by.join("; ")));
+            }
+            if !lines.is_empty() {
+                out.push_str(&format!("\n\n{}", lines.join("\n")));
+            }
+        }
+        let dir = self.abs(topic)?;
+        let mut inside = Vec::new();
+        let mut entries: Vec<_> = fs::read_dir(&dir)
+            .at(&dir)?
+            .filter_map(|e| e.ok())
+            .collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let rel = paths::join(topic, &name);
+            if e.path().is_dir() {
+                match name.as_str() {
+                    CARDS_DIR => inside.push(format!("- {} flashcards", count_files(&e.path()))),
+                    QUESTIONS_DIR => {
+                        inside.push(format!("- {} practice questions", count_files(&e.path())))
+                    }
+                    EXAMS_DIR => {
+                        let sets = fs::read_dir(e.path())
+                            .map(|r| {
+                                r.filter_map(|x| x.ok())
+                                    .filter(|x| x.path().is_dir())
+                                    .count()
+                            })
+                            .unwrap_or(0);
+                        inside.push(format!("- {sets} exam sets (in {rel})"));
+                    }
+                    ATTACHMENTS_DIR => {}
+                    _ => inside.push(format!("- the topic {rel}")),
+                }
+            } else if rel != note {
+                let kind = match extension(&name).as_str() {
+                    "md" => "the note",
+                    "pdf" => "the PDF",
+                    _ => "the file",
+                };
+                inside.push(format!("- {kind} {rel}"));
+            }
+        }
+        if inside.is_empty() {
+            out.push_str("\n\nNothing else is inside it yet.");
+        } else {
+            out.push_str(&format!("\n\nInside it:\n{}", inside.join("\n")));
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn looks_at_topics_notes_and_pdfs() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::create(dir.path()).unwrap();
+        v.create_topic("", "Math").unwrap();
+        v.create_topic("Math", "Calculus 1").unwrap();
+        v.create_topic("Math", "Precalculus").unwrap();
+        v.create_topic("Math/Calculus 1", "Exam 1").unwrap();
+        v.write_note(
+            "Math/Calculus 1/Calculus 1.md",
+            "---\nprerequisites:\n- '[[Precalculus]]'\n---\nMAC2281, following Stewart.\n\nExam 1 covers [[Limits]].\n",
+        )
+        .unwrap();
+        v.write_note(
+            "Math/Calculus 1/Exam 1/Limits.md",
+            "# Limits\n\nSee [[Calculus 1]].\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("Math/Calculus 1/Worksheet.pdf"), b"%PDF").unwrap();
+
+        let t = v.look("Math/Calculus 1").unwrap();
+        assert!(t.contains("MAC2281, following Stewart."), "{t}");
+        assert!(t.contains("Needs first: Math/Precalculus"), "{t}");
+        assert!(t.contains("- the topic Math/Calculus 1/Exam 1"), "{t}");
+        assert!(t.contains("- the PDF Math/Calculus 1/Worksheet.pdf"), "{t}");
+        assert!(
+            t.contains("[[Limits]] goes to Math/Calculus 1/Exam 1/Limits.md"),
+            "{t}"
+        );
+        // The topic's own note shows the whole topic too.
+        assert_eq!(v.look("Math/Calculus 1/Calculus 1.md").unwrap(), t);
+        assert!(v
+            .look("Math/Precalculus")
+            .unwrap()
+            .contains("Needed first by: Math/Calculus 1"));
+
+        let n = v.look("Math/Calculus 1/Exam 1/Limits.md").unwrap();
+        assert!(
+            n.starts_with("The note Math/Calculus 1/Exam 1/Limits.md:\n# Limits"),
+            "{n}"
+        );
+        assert!(n.contains("goes to Math/Calculus 1"), "{n}");
+
+        assert!(v
+            .look("Math/Calculus 1/Worksheet.pdf")
+            .unwrap()
+            .contains("hasn't read its text"));
+        v.save_pdf_text(
+            "Math/Calculus 1/Worksheet.pdf",
+            vec!["Find the limit.".into()],
+        )
+        .unwrap();
+        assert!(v
+            .look("Math/Calculus 1/Worksheet.pdf")
+            .unwrap()
+            .contains("--- Page 1 ---\nFind the limit."));
+        assert!(v.look("Math/Nope").is_err());
+    }
+}

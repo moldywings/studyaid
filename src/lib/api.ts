@@ -171,6 +171,9 @@ export const api = {
   examRuns: () => call<ExamRun[]>("exam_runs"),
 
   graph: (withNotes: boolean) => call<Graph>("graph", { withNotes }),
+  /** The graph view's saved settings and dot positions for this library (null if none). */
+  graphLayout: () => call<unknown>("graph_layout"),
+  saveGraphLayout: (layout: unknown) => call<void>("save_graph_layout", { layout }),
   topicLinks: (topic: string) => call<TopicLinks>("topic_links", { topic }),
   /** Each entry is a topic's path, or a link kept as written. */
   setPrerequisites: (topic: string, prerequisites: string[]) => call<TopicLinks>("set_prerequisites", { topic, prerequisites }),

@@ -223,6 +223,12 @@ export function removeRelated(fs: GraphFs, topic: string, other: string) {
 
 const pair = (a: string, b: string) => (a <= b ? `${a}\n${b}` : `${b}\n${a}`);
 
+let savedLayout: unknown = null;
+export const layout = () => (savedLayout === null ? null : JSON.parse(JSON.stringify(savedLayout)));
+export function saveLayout(l: unknown) {
+  savedLayout = JSON.parse(JSON.stringify(l));
+}
+
 export function dismiss(a: string, b: string) {
   dismissed.push(a <= b ? [a, b] : [b, a]);
 }

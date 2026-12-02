@@ -423,6 +423,66 @@ found by sign changes and bisection. A ` ```chart ` block (`type: bar|line|scatt
 nearest table above it as SVG. Since both are text, templated questions fill in `{{…}}` inside them like anywhere
 else.
 
+### Tutor
+
+A lesson is a conversation with tool calls (`crates/studyaid-core/src/ai/convo.rs`), built natively for each
+provider: Claude's Messages API, OpenAI-style chat completions (OpenAI, OpenRouter, Ollama) and Gemini. Requests
+stream over server-sent events; the Rust side reads the body chunk by chunk, sends the visible text to the window as
+`lesson-delta` events and the whole lesson as `lesson-updated` after every step. Usage is read per provider,
+including cache reads and writes, and priced with each provider's cache rates (Claude: reads 0.1x, writes 1.25x;
+Gemini: reads 0.25x; others: reads 0.5x). Caching: Claude gets `cache_control` on the system prompt, the last tool and
+the last message (an hour with "Long"); OpenAI and OpenRouter get a `prompt_cache_key` per lesson (and 24-hour
+retention on OpenAI with "Long"). The system prompt and the tool list never change during a lesson, so the start of
+the prompt stays cached: probing and teaching are two parts of one prompt, and `hand_off` switches between them.
+
+The engine (`crates/studyaid-core/src/tutor/`) decides what happens: `Lesson::request` builds the next request,
+`Lesson::apply` adds the model's answer and runs its tools, and `answer`, `reply` and `already_know` take the
+learner's turn. Tools: `look`, `search_library` and `learner_record` (accuracy, most-missed items with why marks
+were lost, graded papers, flashcards, earlier lessons and the profile) only read; `update_profile` writes
+`Topic/Lessons/Learner profile.md`; `ask_question` (multiple choice, free recall, or choose with Other; the tutor
+commits to the answer and a "why" first, which the window never sees until the learner answers); `hand_off`,
+`set_plan` (steps with `needs`, loops refused), `mark_step` and `finish_lesson`. When a question is asked, the other
+tool results of that turn are held and go back with the answer. Multiple choice is graded on the computer; free
+recall is graded by the model against its committed answer. Messages typed while the tutor works are queued and sent
+with its next step; side questions go to the cheaper model with no tools, and the tutor hears about them next turn.
+A cut-off answer is continued twice at most.
+
+A lesson is two files: `Topic/Lessons/<date> <goal>.md`, a readable record rewritten after every step (frontmatter
+`lesson: <id>`), and `.studyaid/lessons/<id>.json`, its state. The `Lessons` folder is hidden from the tree, can't be
+used as a topic name and is left out of shared topics. When a request reaches the "condense after" size (60k tokens
+by default), the earlier part is summarised by the cheaper model, cutting at one of the tutor's messages so that
+about 20k tokens are kept word for word and no tool call is separated from its result; what was taken out is kept in
+`<id>.archive.jsonl`. A lesson that was working when the app closed opens as interrupted, with a Continue button.
+Every request goes through the spending guard like any other; a lesson waits and retries when requests come too
+fast. At most three lessons work at once.
+
+Lessons start from the learner's material. The Learn dialog lists the topic's notes and PDFs (`Vault::material`:
+the topic and its subtopics, without cards, questions, exams, lessons or attachments), all ticked; the chosen ones
+are named in the lesson's first message with their page counts, and the prompt tells the tutor to find where the
+goal is covered there, follow the material's terms and order, cite pages, and say when it goes beyond it. `look`
+takes `pages` for PDFs ("40-48", at most 60 pages, up to 30,000 characters for the tutor); a PDF too long to show
+whole starts with an outline of each page's first line, so a textbook can be navigated.
+
+Page ranges: a link like `[[Textbook.pdf#page=40-48]]` (or `#page=40-48, 60`) in a topic's own note marks the pages
+the topic is on. `Vault::material` reads them (`linked_ranges`), adds a PDF kept elsewhere in the library, and puts
+linked PDFs first with their `range`; the Learn dialog fills a Pages box per PDF from it, and sources reach
+`create_lesson_from` as `path#page=range`. The first message then says to read those pages first and teach mainly
+from them. The same link opens the reader at the range's first page and renders as "Textbook, pages 40–48". The
+reader's "Link pages" and the topic page's "Link textbook pages" write such links under "## Textbook pages".
+Page numbers are the PDF's own (what the reader's page box shows); a book's printed number is shown beside it.
+
+The PDF reader draws PDF.js link annotations as its own link layer (internal destinations scroll to the page and
+position; only http(s) and mailto links open outside) and shows the PDF's outline as a contents panel.
+
+Voice input records a clip (MediaRecorder), turns it into 16 kHz mono WAV in the window, and sends it to the
+provider: OpenAI's transcription endpoint (`gpt-4o-mini-transcribe`, priced at most $0.006 a minute for the guard)
+or Gemini (audio in an ordinary request, 32 tokens a second). With other providers the web view's own speech
+recognition is used where it exists, and otherwise the app points to the system's dictation (Win+H, Fn twice on a
+Mac). macOS asks for the microphone with the text in `src-tauri/Info.plist`.
+
+The tutor's instructions (tutor, side questions, condensing) are StudyAid's own words. Each can be replaced per
+library in Settings, which saves `.studyaid/tutor/prompts/<name>.md`; Reset deletes it.
+
 ### Version history
 
 Before a note is overwritten, its old text is copied to `.studyaid/history/<note path>/<time>.md`, at most once
@@ -463,8 +523,7 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    before every request so the cap is never overshot, an optional daily limit, request size limits, rate limiting
    with at most 2 retries and a loop pause, confirm for big jobs, spending tracked from provider-reported usage,
    setup guidance for a provider-side limit, AI card generation and "Explain this". Still to come in this area:
-   "Sign in with OpenRouter" (no key to copy), topic summaries, a model check that verifies a new model, prompt
-   caching for the tutor, and stopping multi-request jobs part way.
+   "Sign in with OpenRouter" (no key to copy), topic summaries, a model check that verifies a new model, and stopping multi-request jobs part way.
 3. **Questions and exams** (done): question files (multiple choice, true/false, short answer, fill in the blank),
    templated problems with locally generated values, AI-written questions, quiz mode, exam mode (pick topics and
    count, graded at the end), AI grading of written answers and photos, uploaded exams with answer keys (yours and
@@ -479,9 +538,10 @@ Each milestone is a pull request (or a few) that leaves the app usable.
 6. **Graphing and the rest of the first version** (done): function plots with sliders, tracing, intercepts and
    intersections, charts from note tables, automatic backups with one-click restore, version history for notes,
    study stats and streaks, the welcome tour with a sample subject, and shared topics (`.studypack` files).
-7. **Tutor:** a tutor that teaches from your own topics and material the way LearnHarness does (probing what you
-   know, a profile per topic, predict, teach and check, diagrams), built natively. It replaces the hints-first tutor
-   planned earlier and comes after milestone 6.
+7. **Tutor**, in three phases. Phase 1 (done): tool calling, streaming and caching for every provider, probing,
+   the learner profile, the plan map, predict, teach and check, side questions, steering, condensing long lessons,
+   and editable instructions. Phase 2: diagrams and pictures in lessons, and lessons tied into the knowledge graph.
+   Phase 3: practice from lessons and the rest.
 8. **Later:** sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.
 9. **Maybe:** FSRS as an optional scheduler next to SM-2 (a setting, per vault). Each card would gain FSRS
    properties (`stability`, `difficulty`); the review log already holds what's needed to fit FSRS parameters to

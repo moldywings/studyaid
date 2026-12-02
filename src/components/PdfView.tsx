@@ -5,6 +5,10 @@
 // Highlights are saved inside the PDF as ordinary highlight annotations. The
 // reader draws them itself (PDF.js is told to leave them off the page), so a
 // new or changed highlight shows at once without re-rendering the page.
+//
+// Links inside the PDF work as they do in other readers: a contents entry or
+// a cross-reference jumps to its page, a web link opens in the browser. The
+// PDF's own contents (its outline) show in a side panel.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
@@ -40,6 +44,29 @@ import {
 import { baseName, parentOf } from "../lib/paths";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
+import { openExternal } from "../lib/external";
+import { LinkPagesModal } from "./LinkPages";
+
+/** An entry in the PDF's own contents. */
+interface OutlineItem {
+  title: string;
+  dest: unknown;
+  url?: string | null;
+  items: OutlineItem[];
+}
+
+/** What a link on a page points to, as PDF.js reports it. */
+interface PdfLink {
+  url?: string;
+  unsafeUrl?: string;
+  dest?: unknown;
+  action?: string;
+}
+
+/** Web and mail links only: a PDF can hold other kinds that aren't safe to follow. */
+function safeUrl(url: string | undefined) {
+  return url && /^(https?:|mailto:)/i.test(url.trim()) ? url.trim() : null;
+}
 
 const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
@@ -96,6 +123,14 @@ export default function PdfView({
   const tempIds = useRef(0);
   const [annotating, setAnnotating] = useState(false);
   const [freshHidden, setFreshHidden] = useState(!fresh);
+  const [outline, setOutline] = useState<OutlineItem[]>([]);
+  const [contentsOpen, setContentsOpen] = useState(false);
+  /** The page numbers printed in the book, when the PDF has them. */
+  const [labels, setLabels] = useState<string[] | null>(null);
+  /** What's typed in the page box, while it's being typed. */
+  const [pageDraft, setPageDraft] = useState<string | null>(null);
+  const pageBox = useRef<HTMLInputElement>(null);
+  const [linking, setLinking] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,6 +147,14 @@ export default function PdfView({
         loadedPages.current = new Set();
         setHighlights([]);
         setDoc(loaded);
+        loaded.getOutline().then(
+          (o) => !cancelled && setOutline((o ?? []) as unknown as OutlineItem[]),
+          () => {},
+        );
+        loaded.getPageLabels().then(
+          (l) => !cancelled && setLabels(l && l.some((x, i) => x !== String(i + 1)) ? l : null),
+          () => {},
+        );
         // Count the scanned pages, to offer reading them, and gather the
         // highlights (pages on screen report theirs sooner).
         let n = 0;
@@ -152,6 +195,84 @@ export default function PdfView({
       scroller.current?.querySelector(`[data-page="${initialPage}"]`)?.scrollIntoView();
     });
   }, [doc, initialPage]);
+
+  /** Scrolls to a page (from 1), and to `top` on it (in PDF units) if given. */
+  const goTo = useCallback(
+    async (n: number, top?: number | null) => {
+      const el = scroller.current;
+      if (!el || !doc) return;
+      const p = Math.max(1, Math.min(doc.numPages, Math.round(n)));
+      const pageEl = el.querySelector<HTMLElement>(`[data-page="${p}"]`);
+      if (!pageEl) return;
+      let offset = 0;
+      if (top != null) {
+        const pg = await doc.getPage(p);
+        offset = Math.max(0, pg.getViewport({ scale }).convertToViewportPoint(0, top)[1] - 16);
+      }
+      pageEl.scrollIntoView({ block: "start" });
+      if (offset) el.scrollTop += offset;
+      setPage(p);
+    },
+    [doc, scale],
+  );
+
+  /** Follows a destination inside the PDF (a named one or an explicit one). */
+  const goToDest = useCallback(
+    async (dest: unknown) => {
+      if (!doc) return;
+      try {
+        const explicit = typeof dest === "string" ? await doc.getDestination(dest) : dest;
+        if (!Array.isArray(explicit)) return;
+        const ref = explicit[0];
+        const index =
+          typeof ref === "number" ? ref : ref && typeof ref === "object" ? await doc.getPageIndex(ref as Parameters<PDFDocumentProxy["getPageIndex"]>[0]) : null;
+        if (index == null) return;
+        const kind = (explicit[1] as { name?: string } | undefined)?.name;
+        const top = kind === "XYZ" ? explicit[3] : kind === "FitH" || kind === "FitBH" ? explicit[2] : kind === "FitR" ? explicit[5] : null;
+        await goTo(index + 1, typeof top === "number" ? top : null);
+      } catch {
+        // A broken link in the PDF goes nowhere, as in other readers.
+      }
+    },
+    [doc, goTo],
+  );
+
+  const followLink = useCallback(
+    (a: PdfLink) => {
+      const url = safeUrl(a.url) ?? safeUrl(a.unsafeUrl);
+      if (url) void openExternal(url);
+      else if (a.dest) void goToDest(a.dest);
+      else if (a.action === "NextPage") void goTo(page + 1);
+      else if (a.action === "PrevPage") void goTo(page - 1);
+      else if (a.action === "FirstPage") void goTo(1);
+      else if (a.action === "LastPage" && doc) void goTo(doc.numPages);
+    },
+    [goToDest, goTo, page, doc],
+  );
+
+  const jumpToDraft = () => {
+    const typed = pageDraft?.trim();
+    setPageDraft(null);
+    if (!typed || !doc) return;
+    const n = Number(typed);
+    if (Number.isFinite(n) && n >= 1) void goTo(n);
+  };
+
+  const onKeys = (e: React.KeyboardEvent) => {
+    const target = e.target as HTMLElement;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "g") {
+      e.preventDefault();
+      pageBox.current?.focus();
+      pageBox.current?.select();
+      return;
+    }
+    if (target.closest("input, textarea, select, [contenteditable=true]") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      if (window.getSelection()?.toString()) return;
+      e.preventDefault();
+      void goTo(page + (e.key === "ArrowRight" ? 1 : -1));
+    }
+  };
 
   const gotHighlights = useCallback((page: number, found: Highlight[]) => {
     if (loadedPages.current.has(page)) return;
@@ -484,12 +605,64 @@ export default function PdfView({
   }
 
   return (
-    <div className="pdf-view">
+    <div className="pdf-view" onKeyDown={onKeys}>
       <div className="pdf-toolbar">
+        {outline.length > 0 && (
+          <button
+            className={`small${contentsOpen ? " is-on" : ""}`}
+            title="The PDF's contents. Pick an entry to go to it."
+            onClick={() => setContentsOpen((o) => !o)}
+          >
+            ☰ Contents
+          </button>
+        )}
         <span className="pdf-title" title={path}>
           {baseName(path)}
         </span>
-        <span className="muted small">{doc ? `Page ${page} of ${doc.numPages}` : "Loading…"}</span>
+        {doc ? (
+          <span className="pdf-nav">
+            <button className="icon-button" title="Previous page (←)" aria-label="Previous page" disabled={page <= 1} onClick={() => void goTo(page - 1)}>
+              ‹
+            </button>
+            <input
+              ref={pageBox}
+              className="pdf-page-input"
+              aria-label="Page"
+              title="Type a page and press Enter (Ctrl+G)"
+              inputMode="numeric"
+              value={pageDraft ?? String(page)}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setPageDraft(e.target.value.replace(/[^0-9]/g, ""))}
+              onBlur={jumpToDraft}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  jumpToDraft();
+                  scroller.current?.focus();
+                } else if (e.key === "Escape") {
+                  setPageDraft(null);
+                  scroller.current?.focus();
+                }
+              }}
+            />
+            <span className="muted small">of {doc.numPages}</span>
+            <button
+              className="icon-button"
+              title="Next page (→)"
+              aria-label="Next page"
+              disabled={page >= doc.numPages}
+              onClick={() => void goTo(page + 1)}
+            >
+              ›
+            </button>
+            {labels?.[page - 1] && (
+              <span className="muted small" title="The page number printed in the book">
+                (printed p. {labels[page - 1]})
+              </span>
+            )}
+          </span>
+        ) : (
+          <span className="muted small">Loading…</span>
+        )}
         <span className="pdf-ai">
           <span className="muted small">This page:</span>
           <button
@@ -516,6 +689,14 @@ export default function PdfView({
           onClick={() => setAnnotating(true)}
         >
           ✦ Annotate
+        </button>
+        <button
+          className="small"
+          title="Say which pages of this book a topic is on, so the tutor reads them first"
+          disabled={!doc}
+          onClick={() => setLinking(true)}
+        >
+          📖 Link pages
         </button>
         <button
           className={`small${panelOpen ? " is-on" : ""}`}
@@ -588,8 +769,29 @@ export default function PdfView({
           </button>
         </div>
       )}
+      {linking && (
+        <LinkPagesModal pdf={path} from={page} to={page} actions={actions} onClose={() => setLinking(false)} />
+      )}
       <div className="pdf-body">
-      <div className="pdf-scroller" ref={scroller} onScroll={onScroll} onMouseUp={onMouseUp}>
+      {contentsOpen && outline.length > 0 && (
+        <aside className="pdf-outline" aria-label="Contents">
+          <div className="pdf-outline-head">
+            <span>Contents</span>
+            <button className="icon-button" aria-label="Close the contents" onClick={() => setContentsOpen(false)}>
+              ×
+            </button>
+          </div>
+          <OutlineList
+            items={outline}
+            onPick={(it) => {
+              const url = safeUrl(it.url ?? undefined);
+              if (url) void openExternal(url);
+              else if (it.dest) void goToDest(it.dest);
+            }}
+          />
+        </aside>
+      )}
+      <div className="pdf-scroller" ref={scroller} tabIndex={-1} onScroll={onScroll} onMouseUp={onMouseUp}>
         {doc &&
           Array.from({ length: doc.numPages }, (_, i) => (
             <PdfPage
@@ -601,6 +803,7 @@ export default function PdfView({
               highlights={highlights}
               activeId={active?.id ?? null}
               onHighlights={gotHighlights}
+              onLink={followLink}
             />
           ))}
         {selection && (
@@ -864,6 +1067,38 @@ function HighlightsPanel({
   );
 }
 
+function OutlineList({ items, onPick, depth = 0 }: { items: OutlineItem[]; onPick: (it: OutlineItem) => void; depth?: number }) {
+  return (
+    <ul className="pdf-outline-list">
+      {items.map((it, i) => (
+        <OutlineEntry key={i} item={it} onPick={onPick} depth={depth} />
+      ))}
+    </ul>
+  );
+}
+
+function OutlineEntry({ item, onPick, depth }: { item: OutlineItem; onPick: (it: OutlineItem) => void; depth: number }) {
+  const [open, setOpen] = useState(depth === 0 && item.items.length <= 30);
+  const kids = item.items?.length > 0;
+  return (
+    <li>
+      <div className="pdf-outline-row">
+        {kids ? (
+          <button className="pdf-outline-toggle" aria-label={open ? "Collapse" : "Expand"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            {open ? "▾" : "▸"}
+          </button>
+        ) : (
+          <span className="pdf-outline-toggle" />
+        )}
+        <button className="pdf-outline-item" title={item.title} onClick={() => onPick(item)}>
+          {item.title}
+        </button>
+      </div>
+      {kids && open && <OutlineList items={item.items} onPick={onPick} depth={depth + 1} />}
+    </li>
+  );
+}
+
 function PdfPage({
   doc,
   number,
@@ -872,6 +1107,7 @@ function PdfPage({
   highlights,
   activeId,
   onHighlights,
+  onLink,
 }: {
   doc: PDFDocumentProxy;
   number: number;
@@ -880,7 +1116,10 @@ function PdfPage({
   highlights: Highlight[];
   activeId: string | null;
   onHighlights: (page: number, found: Highlight[]) => void;
+  onLink: (a: PdfLink) => void;
 }) {
+  const linkRef = useRef(onLink);
+  linkRef.current = onLink;
   const outer = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -951,6 +1190,35 @@ function PdfPage({
       await textLayer.render().catch(() => {});
       if (cancelled) return;
       unmanage = manageSelection(textDiv);
+      // Links: contents entries, cross-references and web links.
+      const annots = await page.getAnnotations({ intent: "display" }).catch(() => []);
+      if (cancelled) return;
+      const links = annots.filter((a) => a.subtype === "Link" && (a.url || a.unsafeUrl || a.dest || a.action));
+      if (links.length) {
+        const layer = document.createElement("div");
+        layer.className = "pdf-link-layer";
+        for (const a of links) {
+          const [x1, y1] = viewport.convertToViewportPoint(a.rect[0], a.rect[1]);
+          const [x2, y2] = viewport.convertToViewportPoint(a.rect[2], a.rect[3]);
+          const el = document.createElement("a");
+          el.className = "pdf-link";
+          el.href = "#";
+          const url = safeUrl(a.url) ?? safeUrl(a.unsafeUrl);
+          el.title = url ?? "Go to the linked page";
+          Object.assign(el.style, {
+            left: `${Math.min(x1, x2)}px`,
+            top: `${Math.min(y1, y2)}px`,
+            width: `${Math.abs(x2 - x1)}px`,
+            height: `${Math.abs(y2 - y1)}px`,
+          });
+          el.addEventListener("click", (e) => {
+            e.preventDefault();
+            linkRef.current({ url: a.url, unsafeUrl: a.unsafeUrl, dest: a.dest, action: a.action });
+          });
+          layer.append(el);
+        }
+        container.append(layer);
+      }
       onHighlights(number, await pageHighlights(page).catch(() => []));
     })();
     return () => {

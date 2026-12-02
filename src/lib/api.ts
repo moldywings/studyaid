@@ -51,6 +51,11 @@ import type {
   ConceptMap,
   Graph,
   TopicLinks,
+  Lesson,
+  LessonAnswer,
+  LessonInfo,
+  Material,
+  TutorPrompt,
 } from "./types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -272,9 +277,51 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_review_chat", { chat, library, topic, part, of }),
   reviewChat: (chat: string, library: string, topics: string[], topic: string, part: number, of: number) =>
     call<ChatReview & { costUsd: number }>("ai_review_chat", { chat, library, topics, topic, part, of }),
+  /** Speech to text with the provider (base64 WAV). */
+  transcribe: (wav: string, seconds: number) => call<{ text: string; costUsd: number }>("ai_transcribe", { wav, seconds }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };
+
+/** The tutor. Lessons run on their own once started; `lesson-updated` and
+ *  `lesson-delta` events say what happens. */
+export const tutor = {
+  start: (topic: string, goal: string, sources: string[] | null = null) => call<Lesson>("tutor_start", { topic, goal, sources }),
+  /** What a topic has to teach from. */
+  material: (topic: string) => call<Material[]>("tutor_material", { topic }),
+  get: (note: string) => call<Lesson>("tutor_get", { note }),
+  list: (topic: string) => call<LessonInfo[]>("tutor_list", { topic }),
+  answer: (note: string, answer: LessonAnswer) => call<Lesson>("tutor_answer", { note, answer }),
+  reply: (note: string, text: string) => call<Lesson>("tutor_reply", { note, text }),
+  alreadyKnow: (note: string, step: string) => call<Lesson>("tutor_already_know", { note, step }),
+  resume: (note: string) => call<Lesson>("tutor_resume", { note }),
+  stop: (note: string) => call<Lesson>("tutor_stop", { note }),
+  sideQuestion: (note: string, quote: string, question: string) =>
+    call<Lesson>("tutor_side_question", { note, quote, question }),
+  remove: (note: string) => call<void>("tutor_delete", { note }),
+  prompts: () => call<TutorPrompt[]>("tutor_prompts"),
+  savePrompt: (name: string, text: string) => call<void>("tutor_save_prompt", { name, text }),
+};
+
+/** Listens for an event from the Rust side (or the browser preview's
+ *  stand-in). Returns a function that stops listening. */
+export function onEvent<T>(name: string, handler: (payload: T) => void): () => void {
+  let stop: (() => void) | null = null;
+  let cancelled = false;
+  if (inTauri) {
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<T>(name, (e) => handler(e.payload)).then((u) => (cancelled ? u() : (stop = u))),
+    );
+  } else {
+    const fn = (e: Event) => handler(structuredClone((e as CustomEvent<T>).detail));
+    window.addEventListener(`studyaid:${name}`, fn);
+    stop = () => window.removeEventListener(`studyaid:${name}`, fn);
+  }
+  return () => {
+    cancelled = true;
+    stop?.();
+  };
+}
 
 /** Native folder and file pickers (desktop only). */
 export const dialogs = {

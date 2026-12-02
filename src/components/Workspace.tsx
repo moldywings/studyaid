@@ -30,6 +30,7 @@ import { indexPdfs } from "../lib/searchable";
 import { importOffice, OFFICE_TYPES } from "../lib/office";
 import CardEditor, { type CardDraft } from "./CardEditor";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
+import LessonView, { StartLessonModal } from "./LessonView";
 
 export type TabKind =
   | "note"
@@ -47,10 +48,11 @@ export type TabKind =
   | "stats"
   | "graph"
   | "prereqs"
+  | "lesson"
   | "settings";
 
 /** Tabs that stay open when you click something else, instead of being replaced. */
-const STICKY: TabKind[] = ["study", "practice", "quiz", "exam", "settings", "graph", "prereqs"];
+const STICKY: TabKind[] = ["study", "practice", "quiz", "exam", "settings", "graph", "prereqs", "lesson"];
 
 export interface Tab {
   id: number;
@@ -110,6 +112,8 @@ export interface WorkspaceActions {
   tour(addSample?: boolean): void;
   /** The graph of topics, or only what's connected to one topic. */
   graph(topic?: string): void;
+  /** Starts a lesson with the tutor in a topic (asks for the goal). */
+  learn(topic: string): void;
   /** A topic's prerequisites laid out from foundations to advanced. */
   prereqView(topic: string): void;
   /** An exam on a topic's prerequisites. */
@@ -157,8 +161,14 @@ export interface WorkspaceActions {
 
 const IMPORT_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "md", ...OFFICE_TYPES];
 
+/** A lesson's note: in a topic's Lessons folder, but not the learner profile. */
+export function isLessonNote(path: string) {
+  return baseName(parentOf(path)) === "Lessons" && baseName(path) !== "Learner profile.md";
+}
+
 function kindForPath(path: string, tree: TreeNode[]): TabKind {
   const e = extOf(path);
+  if (e === "md" && isLessonNote(path)) return "lesson";
   if (e === "md") return "note";
   if (e === "pdf") return "pdf";
   if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"].includes(e)) return "image";
@@ -191,6 +201,8 @@ function tabTitle(tab: Tab): string {
       return `Before ${baseName(tab.path)}`;
     case "settings":
       return "Settings";
+    case "lesson":
+      return `🎓 ${stripExt(baseName(tab.path)).replace(/^\d{4}-\d{2}-\d{2} /, "")}`;
     case "note":
       return stripExt(baseName(tab.path));
     default:
@@ -283,6 +295,7 @@ export default function Workspace({
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [generateReq, setGenerateReq] = useState<GenerateRequest | null>(null);
   const [explainReq, setExplainReq] = useState<ExplainRequest | null>(null);
+  const [learnTopic, setLearnTopic] = useState<string | null>(null);
   const [uploadReq, setUploadReq] = useState<{ topic: string; graded?: boolean } | null>(null);
   const [readReq, setReadReq] = useState<string | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -533,6 +546,10 @@ export default function Workspace({
     explain(req) {
       refreshAi();
       setExplainReq(req);
+    },
+    learn(topic) {
+      refreshAi();
+      setLearnTopic(topic);
     },
     async importInto(topic) {
       if (!inTauri) {
@@ -801,6 +818,7 @@ export default function Workspace({
     setGenerateReq(null);
     setQuestionsReq(null);
     setExplainReq(null);
+    setLearnTopic(null);
     setReadReq(null);
     open("", { kind: "settings", newTab: true });
     requestAnimationFrame(() => document.getElementById("settings-ai")?.scrollIntoView());
@@ -912,6 +930,9 @@ export default function Workspace({
           {body?.kind === "weak" && <WeakAreasView key={body.id} actions={actions} />}
           {body?.kind === "stats" && <StatsView key={body.id} actions={actions} />}
           {body?.kind === "graph" && <GraphView key={body.id} focus={body.path} actions={actions} />}
+          {body?.kind === "lesson" && (
+            <LessonView key={`${body.id}:${body.path}`} note={body.path} actions={actions} status={aiStatus} onSetup={openAiSettings} onSpent={refreshAi} />
+          )}
           {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
           {body?.kind === "settings" && (
             <SettingsView
@@ -976,6 +997,19 @@ export default function Workspace({
           onClose={() => setQuestionsReq(null)}
           onSetup={openAiSettings}
           onSpent={refreshAi}
+        />
+      )}
+      {learnTopic !== null && (
+        <StartLessonModal
+          topic={learnTopic}
+          status={aiStatus}
+          onSetup={openAiSettings}
+          onClose={() => setLearnTopic(null)}
+          onStarted={(note) => {
+            setLearnTopic(null);
+            refreshAi();
+            open(note, { kind: "lesson", newTab: true });
+          }}
         />
       )}
       {explainReq && (

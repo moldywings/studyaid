@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use studyaid_core::ai::convo::{CacheRetention, Effort};
 use studyaid_core::ai::pricing::Price;
 use studyaid_core::ai::provider::ProviderKind;
 use studyaid_core::known_vaults::RecentVault;
@@ -55,6 +56,43 @@ pub struct AiSettings {
     /// Prices per model in dollars per million tokens, for models the app
     /// doesn't know (entered by the user or read from OpenRouter).
     pub prices: HashMap<String, Price>,
+    pub tutor: TutorSettings,
+}
+
+/// How the tutor runs lessons.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TutorSettings {
+    /// The model that probes and teaches: "smart" (or empty), "fast" or a
+    /// model's id.
+    pub model: String,
+    /// The model for side questions and condensing: "fast" (or empty),
+    /// "smart" or a model's id.
+    pub side_model: String,
+    /// How long providers keep the start of the lesson cached.
+    pub cache: CacheRetention,
+    /// How hard the model thinks, where the provider supports it.
+    pub effort: Effort,
+    /// "mixed", "multiple_choice" or "free_recall".
+    pub quiz_style: String,
+    /// Condense the lesson once a request reaches this many tokens.
+    pub condense_after: u64,
+    /// The most the tutor writes in one turn.
+    pub max_tokens: u32,
+}
+
+impl Default for TutorSettings {
+    fn default() -> Self {
+        TutorSettings {
+            model: String::new(),
+            side_model: String::new(),
+            cache: CacheRetention::Short,
+            effort: Effort::Medium,
+            quiz_style: "mixed".into(),
+            condense_after: 60_000,
+            max_tokens: 4096,
+        }
+    }
 }
 
 impl Default for AiSettings {
@@ -67,6 +105,7 @@ impl Default for AiSettings {
             monthly_cap: 5.0,
             daily_limit: None,
             prices: HashMap::new(),
+            tutor: TutorSettings::default(),
         }
     }
 }

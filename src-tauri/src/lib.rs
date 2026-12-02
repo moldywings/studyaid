@@ -5,6 +5,7 @@ mod backups;
 mod office;
 mod secrets;
 mod settings;
+mod tutor;
 mod web;
 
 use std::path::PathBuf;
@@ -29,7 +30,7 @@ use settings::Settings;
 
 #[derive(Default)]
 pub(crate) struct AppState {
-    vault: Mutex<Option<Vault>>,
+    pub(crate) vault: Mutex<Option<Vault>>,
     /// A shared topic the app was opened with, waiting for the window to ask.
     pending_pack: Mutex<Option<String>>,
 }
@@ -243,6 +244,7 @@ fn open_vault(
         Vault::open(&path)
     }
     .map_err(err)?;
+    tutor::forget_all(&app);
     let info = VaultInfo::from(&v);
     let mut settings = Settings::load(&app);
     settings.last_vault = Some(v.root().to_path_buf());
@@ -259,6 +261,7 @@ fn open_vault(
 
 #[tauri::command]
 fn close_vault(app: AppHandle, state: State<AppState>) -> CmdResult<()> {
+    tutor::forget_all(&app);
     *state.vault.lock().map_err(err)? = None;
     let mut settings = Settings::load(&app);
     settings.last_vault = None;
@@ -772,6 +775,7 @@ pub fn run() {
                 }
             }
             app.manage(ai::AiState::new());
+            app.manage(tutor::TutorState::default());
             backups::start_schedule(app.handle().clone());
             Ok(())
         })
@@ -828,6 +832,20 @@ pub fn run() {
             ai::ai_estimate_exam,
             ai::ai_read_exam,
             ai::ai_explain,
+            ai::ai_transcribe,
+            tutor::tutor_start,
+            tutor::tutor_get,
+            tutor::tutor_material,
+            tutor::tutor_list,
+            tutor::tutor_answer,
+            tutor::tutor_reply,
+            tutor::tutor_already_know,
+            tutor::tutor_resume,
+            tutor::tutor_stop,
+            tutor::tutor_side_question,
+            tutor::tutor_delete,
+            tutor::tutor_prompts,
+            tutor::tutor_save_prompt,
             open_vault,
             close_vault,
             known_vaults,

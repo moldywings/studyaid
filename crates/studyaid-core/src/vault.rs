@@ -27,7 +27,9 @@ pub const CARDS_DIR: &str = "Cards";
 pub const QUESTIONS_DIR: &str = "Questions";
 /// Pictures taken out of imported slides and documents.
 pub const ATTACHMENTS_DIR: &str = "Attachments";
-const RESERVED_DIRS: &[&str] = &[CARDS_DIR, QUESTIONS_DIR, ATTACHMENTS_DIR];
+/// The tutor's lessons and learner profile (personal, never shared).
+pub const LESSONS_DIR: &str = "Lessons";
+const RESERVED_DIRS: &[&str] = &[CARDS_DIR, QUESTIONS_DIR, ATTACHMENTS_DIR, LESSONS_DIR];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]

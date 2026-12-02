@@ -21,7 +21,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::IoContext;
 use crate::exams::EXAMS_DIR;
 use crate::frontmatter::Document;
-use crate::vault::{extension, write_atomic, Vault, ATTACHMENTS_DIR, CARDS_DIR, QUESTIONS_DIR};
+use crate::vault::{
+    extension, write_atomic, Vault, ATTACHMENTS_DIR, CARDS_DIR, LESSONS_DIR, QUESTIONS_DIR,
+};
 use crate::{paths, Error, Result};
 
 /// The file extension of a shared topic.
@@ -183,6 +185,10 @@ impl Vault {
                 let rel = paths::join(&dir, &fname);
                 let path = e.path();
                 if path.is_dir() {
+                    if fname == LESSONS_DIR {
+                        // Lessons and the learner profile are personal.
+                        continue;
+                    }
                     let special = [CARDS_DIR, QUESTIONS_DIR, ATTACHMENTS_DIR, EXAMS_DIR]
                         .contains(&fname.as_str());
                     if !special && !dir.split('/').any(|s| s == EXAMS_DIR) {

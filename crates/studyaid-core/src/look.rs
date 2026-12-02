@@ -26,6 +26,82 @@ fn cut(text: String, max: usize) -> String {
     format!("{}\n[The rest is left out.]", &text[..end])
 }
 
+/// Something to teach from.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Material {
+    pub path: String,
+    /// "note", "pdf" or "text".
+    pub kind: String,
+    /// A PDF's page count, once its text has been read.
+    pub pages: Option<usize>,
+    /// The topic's own note.
+    pub overview: bool,
+    /// The pages the topic covers, from a `[[Book.pdf#page=40-48]]` link in
+    /// the topic's own note ("40-48", or "40-48, 60").
+    pub range: Option<String>,
+}
+
+/// A link target's file and page range: `Book.pdf#page=40-48|label` gives
+/// ("Book.pdf", Some("40-48")).
+pub fn split_pages(target: &str) -> (&str, Option<String>) {
+    let target = target.split('|').next().unwrap_or("").trim();
+    match target.split_once('#') {
+        Some((file, frag)) => {
+            let frag = frag.trim();
+            let spec = frag
+                .strip_prefix("pages=")
+                .or_else(|| frag.strip_prefix("page="))
+                .map(clean_range)
+                .filter(|s| !s.is_empty());
+            (file.trim(), spec)
+        }
+        None => (target, None),
+    }
+}
+
+/// A page range with only digits, dashes, commas and single spaces.
+pub fn clean_range(spec: &str) -> String {
+    let kept: String = spec
+        .chars()
+        .map(|c| if c == '–' || c == '—' { '-' } else { c })
+        .filter(|c| c.is_ascii_digit() || matches!(c, '-' | ',' | ' '))
+        .collect();
+    kept.split(',')
+        .map(|part| part.split_whitespace().collect::<String>())
+        .filter(|part| !part.is_empty() && part.chars().any(|c| c.is_ascii_digit()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Page numbers (from 1) to indexes, from "3", "40-48" or "3, 7-9".
+pub fn page_list(spec: &str, count: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    for part in spec.split(',') {
+        let part = part
+            .trim()
+            .trim_start_matches(['p', 'P'])
+            .trim_start_matches('.')
+            .trim();
+        let (a, b) = match part.split_once(['-', '–']) {
+            Some((a, b)) => (
+                a.trim().parse::<usize>(),
+                b.trim().trim_start_matches(['p', 'P']).parse::<usize>(),
+            ),
+            None => (part.parse::<usize>(), part.parse::<usize>()),
+        };
+        if let (Ok(a), Ok(b)) = (a, b) {
+            for p in a.min(b).max(1)..=a.max(b).min(count) {
+                if !out.contains(&(p - 1)) {
+                    out.push(p - 1);
+                }
+            }
+        }
+    }
+    out.truncate(60);
+    out
+}
+
 fn count_files(dir: &std::path::Path) -> usize {
     fs::read_dir(dir)
         .map(|r| {
@@ -39,6 +115,13 @@ fn count_files(dir: &std::path::Path) -> usize {
 impl Vault {
     /// The text of a note, topic or PDF, for the assistant.
     pub fn look(&self, path: &str) -> Result<String> {
+        self.look_with(path, None, LOOK_CHARS)
+    }
+
+    /// Like [`Vault::look`], returning up to `max` characters, and for a
+    /// PDF only `pages` ("12", "40-48" or "3, 7-9") when given. A PDF too
+    /// long to show whole starts with an outline: each page's first line.
+    pub fn look_with(&self, path: &str, pages: Option<&str>, max: usize) -> Result<String> {
         let path = path.trim().trim_matches('/');
         let abs = self.abs(path)?;
         let text = if abs.is_dir() {
@@ -51,7 +134,7 @@ impl Vault {
             } else {
                 match extension(path).as_str() {
                     "md" => self.look_note(path)?,
-                    "pdf" => self.look_pdf(path),
+                    "pdf" => self.look_pdf(path, pages, max),
                     _ => match fs::read(&abs).ok().and_then(|b| String::from_utf8(b).ok()) {
                         Some(text) if !text.contains('\0') => {
                             format!("The file {path}:\n{}", text.trim())
@@ -63,7 +146,7 @@ impl Vault {
         } else {
             return Err(Error::NotFound(path.to_string()));
         };
-        Ok(cut(text, LOOK_CHARS))
+        Ok(cut(text, max))
     }
 
     fn links_in(&self, text: &str, from: &str) -> String {
@@ -93,21 +176,156 @@ impl Vault {
         Ok(out)
     }
 
-    fn look_pdf(&self, path: &str) -> String {
+    fn look_pdf(&self, path: &str, wanted: Option<&str>, max: usize) -> String {
         match self.pdf_text(path) {
             Some(pages) if pages.iter().any(|p| !p.trim().is_empty()) => {
-                let body: Vec<String> = pages
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| !p.trim().is_empty())
-                    .map(|(i, p)| format!("--- Page {} ---\n{}", i + 1, p.trim()))
-                    .collect();
-                format!("The PDF {path}:\n{}", body.join("\n"))
+                let n = pages.len();
+                let page = |i: usize| format!("--- Page {} ---\n{}", i + 1, pages[i].trim());
+                if let Some(w) = wanted.map(str::trim).filter(|w| !w.is_empty()) {
+                    let picked = page_list(w, n);
+                    if picked.is_empty() {
+                        return format!("The PDF {path} has {n} pages; \"{w}\" names none of them.");
+                    }
+                    let body: Vec<String> = picked.into_iter().map(page).collect();
+                    return format!("The PDF {path} ({n} pages), pages {w}:\n{}", body.join("\n"));
+                }
+                let all: Vec<String> = (0..n).filter(|&i| !pages[i].trim().is_empty()).map(page).collect();
+                let whole = format!("The PDF {path} ({n} pages):\n{}", all.join("\n"));
+                if whole.len() <= max {
+                    return whole;
+                }
+                // Too long to show whole: an outline, then the start.
+                let mut out = format!(
+                    "The PDF {path} has {n} pages, too many to show at once. Ask for pages to read them (like \"40-48\"). Each page's first line:\n"
+                );
+                for (i, p) in pages.iter().enumerate() {
+                    let first: String = p.lines().map(str::trim).find(|l| l.len() > 2).unwrap_or("").chars().take(70).collect();
+                    if !first.is_empty() {
+                        out.push_str(&format!("p{}: {first}\n", i + 1));
+                    }
+                }
+                if out.len() < max / 2 {
+                    out.push_str("\nThe first pages:\n");
+                    for i in 0..n {
+                        if out.len() > max {
+                            break;
+                        }
+                        out.push_str(&page(i));
+                        out.push('\n');
+                    }
+                }
+                out
             }
             _ => format!(
                 "The PDF {path}. StudyAid hasn't read its text yet (it does when the PDF is first opened), or it's a scan without text."
             ),
         }
+    }
+
+    /// The topic's material for teaching from: notes, PDFs and other
+    /// files in it and its subtopics, without cards, questions, exams,
+    /// lessons or attachments.
+    pub fn material(&self, topic: &str) -> Vec<Material> {
+        let mut out = Vec::new();
+        let mut stack = vec![topic.trim_matches('/').to_string()];
+        while let Some(dir) = stack.pop() {
+            let Ok(abs) = self.abs(&dir) else { continue };
+            let Ok(entries) = fs::read_dir(&abs) else {
+                continue;
+            };
+            let mut entries: Vec<_> = entries.flatten().collect();
+            entries.sort_by_key(|e| e.file_name());
+            for e in entries {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let rel = paths::join(&dir, &name);
+                if e.path().is_dir() {
+                    if ![
+                        CARDS_DIR,
+                        QUESTIONS_DIR,
+                        ATTACHMENTS_DIR,
+                        EXAMS_DIR,
+                        crate::vault::LESSONS_DIR,
+                    ]
+                    .contains(&name.as_str())
+                    {
+                        stack.push(rel);
+                    }
+                    continue;
+                }
+                let ext = extension(&name);
+                let kind = match ext.as_str() {
+                    "md" => "note",
+                    "pdf" => "pdf",
+                    "txt" => "text",
+                    _ => continue,
+                };
+                // A topic's own note is its overview, which the tutor reads anyway.
+                let pages = if kind == "pdf" {
+                    self.pdf_text(&rel).map(|p| p.len())
+                } else {
+                    None
+                };
+                out.push(Material {
+                    overview: Vault::topic_note(&dir) == rel,
+                    path: rel,
+                    kind: kind.into(),
+                    pages,
+                    range: None,
+                });
+            }
+        }
+        self.linked_ranges(topic, &mut out);
+        out
+    }
+
+    /// Page ranges of PDFs that the topic's own note links to, such as
+    /// `[[Textbook.pdf#page=40-48]]`. A PDF kept elsewhere in the library is
+    /// added; one already in the topic gets the range.
+    fn linked_ranges(&self, topic: &str, out: &mut Vec<Material>) {
+        let note = Vault::topic_note(topic.trim_matches('/'));
+        let Ok(text) = self.abs(&note).and_then(|a| fs::read_to_string(&a).at(&a)) else {
+            return;
+        };
+        let mut found = Vec::new();
+        wikilinks(&text, &mut found);
+        for link in found {
+            let (file, Some(range)) = split_pages(&link) else {
+                continue;
+            };
+            if extension(file) != "pdf" {
+                continue;
+            }
+            let Some(path) = self.resolve_link(file, &note) else {
+                continue;
+            };
+            match out.iter_mut().find(|m| m.path == path) {
+                Some(m) => {
+                    m.range = Some(match m.range.take() {
+                        Some(r) if !r.split(", ").any(|x| x == range) => format!("{r}, {range}"),
+                        Some(r) => r,
+                        None => range,
+                    })
+                }
+                None => {
+                    let pages = self.pdf_text(&path).map(|p| p.len());
+                    out.insert(
+                        0,
+                        Material {
+                            path,
+                            kind: "pdf".into(),
+                            pages,
+                            overview: false,
+                            range: Some(range),
+                        },
+                    );
+                }
+            }
+        }
+        // Linked pages first: they're where the topic is.
+        out.sort_by_key(|m| m.range.is_none());
     }
 
     fn look_topic(&self, topic: &str) -> Result<String> {
@@ -329,5 +547,68 @@ mod tests {
             .unwrap()
             .contains("--- Page 1 ---\nFind the limit."));
         assert!(v.look("Math/Nope").is_err());
+
+        // A textbook: an outline first, then any pages asked for.
+        fs::write(dir.path().join("Math/Calculus 1/Stewart.pdf"), b"%PDF-book").unwrap();
+        let book: Vec<String> = (1..=300)
+            .map(|i| {
+                format!(
+                    "Chapter page {i}\n{}",
+                    "Words about derivatives. ".repeat(40)
+                )
+            })
+            .collect();
+        v.save_pdf_text("Math/Calculus 1/Stewart.pdf", book)
+            .unwrap();
+        let outline = v.look("Math/Calculus 1/Stewart.pdf").unwrap();
+        assert!(outline.contains("has 300 pages"), "{outline}");
+        assert!(outline.contains("p120: Chapter page 120"));
+        let some = v
+            .look_with("Math/Calculus 1/Stewart.pdf", Some("120-122"), 30_000)
+            .unwrap();
+        assert!(some.contains("--- Page 121 ---"));
+        assert!(!some.contains("--- Page 123 ---"));
+        assert!(v
+            .look_with("Math/Calculus 1/Stewart.pdf", Some("900"), 30_000)
+            .unwrap()
+            .contains("names none"));
+
+        let m = v.material("Math/Calculus 1");
+        let names: Vec<&str> = m.iter().map(|x| x.path.as_str()).collect();
+        assert!(names.contains(&"Math/Calculus 1/Stewart.pdf"));
+        assert!(names.contains(&"Math/Calculus 1/Exam 1/Limits.md"));
+        assert!(m
+            .iter()
+            .any(|x| x.overview && x.path.ends_with("Calculus 1.md")));
+        assert_eq!(
+            m.iter()
+                .find(|x| x.path.ends_with("Stewart.pdf"))
+                .unwrap()
+                .pages,
+            Some(300)
+        );
+        assert!(!names.iter().any(|n| n.contains("/Cards/")));
+    }
+
+    #[test]
+    fn page_lists() {
+        assert_eq!(page_list("3", 10), vec![2]);
+        assert_eq!(page_list("p4-6, 2", 10), vec![3, 4, 5, 1]);
+        assert_eq!(page_list("8-20", 10), vec![7, 8, 9]);
+        assert!(page_list("x", 10).is_empty());
+    }
+
+    #[test]
+    fn page_links_split() {
+        assert_eq!(
+            split_pages("Book.pdf#page=40-48|Book"),
+            ("Book.pdf", Some("40-48".into()))
+        );
+        assert_eq!(
+            split_pages("Book.pdf#pages=40 – 48, 60"),
+            ("Book.pdf", Some("40-48, 60".into()))
+        );
+        assert_eq!(split_pages("Book.pdf#Intro"), ("Book.pdf", None));
+        assert_eq!(split_pages("Book.pdf"), ("Book.pdf", None));
     }
 }

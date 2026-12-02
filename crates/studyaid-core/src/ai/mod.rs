@@ -8,6 +8,8 @@ pub mod annotate;
 pub mod assistant;
 pub mod chat_review;
 pub mod concepts;
+pub mod convo;
+pub mod speech;
 pub mod guard;
 pub mod ledger;
 pub mod pricing;

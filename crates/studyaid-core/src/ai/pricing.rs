@@ -50,7 +50,7 @@ impl Price {
         }
     }
 
-    fn rates(&self, input_tokens: u64) -> (f64, f64) {
+    pub fn rates(&self, input_tokens: u64) -> (f64, f64) {
         match self.long_prompt {
             Some((above, i, o)) if input_tokens > above => (i, o),
             _ => (self.input, self.output),

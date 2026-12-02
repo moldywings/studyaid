@@ -124,7 +124,30 @@ export interface AiSettings {
   monthlyCap: number;
   dailyLimit: number | null;
   prices: Record<string, Price>;
+  tutor: TutorSettings;
 }
+
+export interface TutorSettings {
+  /** The model that probes and teaches: "smart" (or ""), "fast" or a model id. */
+  model: string;
+  /** The model for side questions and condensing: "fast" (or ""), "smart" or a model id. */
+  sideModel: string;
+  cache: "none" | "short" | "long";
+  effort: "low" | "medium" | "high";
+  quizStyle: "mixed" | "multiple_choice" | "free_recall";
+  condenseAfter: number;
+  maxTokens: number;
+}
+
+export const DEFAULT_TUTOR: TutorSettings = {
+  model: "",
+  sideModel: "",
+  cache: "short",
+  effort: "medium",
+  quizStyle: "mixed",
+  condenseAfter: 60000,
+  maxTokens: 4096,
+};
 
 export interface ProviderInfo {
   id: ProviderKind;
@@ -149,6 +172,8 @@ export interface AiStatus {
   fastPrice: Price | null;
   smartPrice: Price | null;
   providers: ProviderInfo[];
+  /** Whether the provider can turn speech into text. */
+  speech: boolean;
 }
 
 export interface ModelInfo {
@@ -573,4 +598,129 @@ export interface StudyStats {
   bestStreak: number;
   studiedToday: boolean;
   subjects: { subject: string; answers: number; right: number }[];
+}
+
+// ---- Tutor -------------------------------------------------------------
+
+export type LessonPhase = "probe" | "teach" | "done";
+
+export type LessonStatus =
+  | { kind: "working" }
+  | { kind: "question" }
+  | { kind: "reply" }
+  | { kind: "stopped" }
+  | { kind: "interrupted" }
+  | { kind: "failed"; error: string }
+  | { kind: "done" };
+
+export interface LessonAnswer {
+  choice?: number | null;
+  text?: string | null;
+  dontKnow?: boolean;
+  confidence?: number | null;
+  thinking?: string | null;
+}
+
+export interface LessonQuestion {
+  id: string;
+  kind: "multiple_choice" | "free_recall" | "choose";
+  purpose: string;
+  prompt: string;
+  options: string[];
+  /** Shown once answered. */
+  correct: number | null;
+  modelAnswer: string;
+  why: string;
+  step: string | null;
+  answer: LessonAnswer | null;
+  right: boolean | null;
+}
+
+export type LessonEntry =
+  | { type: "tutor"; text: string }
+  | ({ type: "question" } & LessonQuestion)
+  | { type: "learner"; text: string }
+  | { type: "activity"; text: string }
+  | { type: "divider"; text: string }
+  | { type: "error"; text: string };
+
+export type StepState = "todo" | "current" | "done" | "shaky" | "known";
+
+export interface PlanStep {
+  id: string;
+  label: string;
+  needs: string[];
+  foundation: boolean;
+  state: StepState;
+}
+
+export interface SideQuestion {
+  quote: string;
+  question: string;
+  answer: string;
+}
+
+export interface LessonUsage {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+}
+
+export interface LessonStats {
+  usage: LessonUsage;
+  costMicros: number;
+  calls: number;
+  context: number;
+  contextLimit: number;
+  condensed: number;
+}
+
+export interface Lesson {
+  id: string;
+  note: string;
+  topic: string;
+  goal: string;
+  phase: LessonPhase;
+  status: LessonStatus;
+  running: boolean;
+  transcript: LessonEntry[];
+  plan: PlanStep[];
+  sideQuestions: SideQuestion[];
+  steers: string[];
+  summary: string;
+  stats: LessonStats;
+  /** What the learner chose to be taught from. */
+  sources: string[];
+  draft: string;
+}
+
+export interface Material {
+  path: string;
+  kind: "note" | "pdf" | "text";
+  pages: number | null;
+  overview: boolean;
+  /** Pages the topic's overview links to, like "40-48". */
+  range: string | null;
+}
+
+export interface LessonInfo {
+  id: string;
+  note: string;
+  goal: string;
+  created: string;
+  updated: string;
+  phase: LessonPhase;
+  status: LessonStatus;
+  summary: string;
+  steps: number;
+  stepsDone: number;
+}
+
+export interface TutorPrompt {
+  name: string;
+  label: string;
+  text: string;
+  defaultText: string;
+  changed: boolean;
 }

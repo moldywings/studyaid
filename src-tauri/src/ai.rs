@@ -38,9 +38,9 @@ const TIMEOUT: Duration = Duration::from_secs(300);
 const UNKNOWN_TEST_PRICE: Price = Price::flat(30.0, 150.0);
 
 pub struct AiState {
-    guard: Mutex<Guard>,
+    pub(crate) guard: Mutex<Guard>,
     started: Instant,
-    http: reqwest::Client,
+    pub(crate) http: reqwest::Client,
 }
 
 impl AiState {
@@ -56,23 +56,23 @@ impl AiState {
         }
     }
 
-    fn now_ms(&self) -> u64 {
+    pub(crate) fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
     }
 }
 
 type CmdResult<T> = Result<T, String>;
 
-fn ledger(app: &AppHandle) -> CmdResult<Ledger> {
+pub(crate) fn ledger(app: &AppHandle) -> CmdResult<Ledger> {
     let dir: PathBuf = app.path().app_data_dir().map_err(|e| e.to_string())?;
     Ok(Ledger::new(dir.join("ai-usage.jsonl")))
 }
 
-fn today() -> chrono::NaiveDate {
+pub(crate) fn today() -> chrono::NaiveDate {
     chrono::Local::now().date_naive()
 }
 
-fn price_for(ai: &AiSettings, kind: ProviderKind, model: &str) -> Option<Price> {
+pub(crate) fn price_for(ai: &AiSettings, kind: ProviderKind, model: &str) -> Option<Price> {
     if kind.is_free() {
         return Some(Price::FREE);
     }
@@ -83,7 +83,7 @@ fn price_for(ai: &AiSettings, kind: ProviderKind, model: &str) -> Option<Price> 
         .or_else(|| builtin_price(model))
 }
 
-fn limits(ai: &AiSettings) -> Limits {
+pub(crate) fn limits(ai: &AiSettings) -> Limits {
     Limits {
         monthly_cap: dollars_to_micros(ai.monthly_cap),
         daily_limit: ai.daily_limit.filter(|d| *d > 0.0).map(dollars_to_micros),
@@ -91,15 +91,15 @@ fn limits(ai: &AiSettings) -> Limits {
 }
 
 /// The provider, model and key a job would use, or why AI isn't ready.
-struct Route {
-    kind: ProviderKind,
-    base_url: String,
-    model: String,
-    key: String,
-    price: Option<Price>,
+pub(crate) struct Route {
+    pub(crate) kind: ProviderKind,
+    pub(crate) base_url: String,
+    pub(crate) model: String,
+    pub(crate) key: String,
+    pub(crate) price: Option<Price>,
 }
 
-fn route(ai: &AiSettings, tier: Tier) -> CmdResult<Route> {
+pub(crate) fn route(ai: &AiSettings, tier: Tier) -> CmdResult<Route> {
     let kind = ai
         .provider
         .ok_or("AI isn't set up yet. Connect a provider in Settings.")?;
@@ -262,7 +262,7 @@ async fn run<T>(
     Err(last_error)
 }
 
-async fn tokio_sleep(d: Duration) {
+pub(crate) async fn tokio_sleep(d: Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }
 
@@ -296,6 +296,8 @@ pub struct AiStatus {
     fast_price: Option<Price>,
     smart_price: Option<Price>,
     providers: Vec<ProviderInfo>,
+    /// Whether the provider can turn speech into text.
+    speech: bool,
 }
 
 #[tauri::command]
@@ -333,7 +335,9 @@ pub async fn ai_status(app: AppHandle, state: State<'_, AiState>) -> CmdResult<A
         }
         _ => paused.as_ref().map(|p| format!("AI is paused: {p}")),
     };
+    let speech = kind.is_some_and(studyaid_core::ai::speech::supported);
     Ok(AiStatus {
+        speech,
         key_storage,
         spent_month: micros_to_dollars(spent.month),
         spent_today: micros_to_dollars(spent.today),
@@ -550,6 +554,103 @@ pub async fn ai_generate_cards(
 pub struct ExplainResult {
     text: String,
     cost_usd: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transcript {
+    text: String,
+    cost_usd: f64,
+}
+
+/// Speech to text with the provider, for providers that take audio. `wav`
+/// is a base64 WAV clip `seconds` long.
+#[tauri::command]
+pub async fn ai_transcribe(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    wav: String,
+    seconds: f64,
+) -> CmdResult<Transcript> {
+    use studyaid_core::ai::speech;
+    if !(seconds > 0.0 && seconds <= speech::MAX_SECONDS) {
+        return Err("Recordings can be up to five minutes long.".into());
+    }
+    let settings = Settings::load(&app);
+    let r = route(&settings.ai, Tier::Fast)?;
+    if !speech::supported(r.kind) {
+        return Err(format!("{} can't turn speech into text.", r.kind.label()));
+    }
+    let max_cost = speech::max_cost(r.kind, r.price.as_ref(), seconds).ok_or(format!(
+        "StudyAid doesn't know what {} costs yet. Enter its price in Settings.",
+        r.model
+    ))?;
+    let ledger = ledger(&app)?;
+    let fp = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        wav.hash(&mut h);
+        h.finish()
+    };
+    let ticket = {
+        let mut guard = state.guard.lock().map_err(|e| e.to_string())?;
+        guard
+            .admit(max_cost, fp, ledger.spent(today()), limits(&settings.ai), state.now_ms())
+            .map_err(|b| b.to_string())?
+    };
+    let req = speech::build(r.kind, &r.base_url, &r.key, &r.model, &wav)
+        .ok_or("The recording couldn't be read.".to_string());
+    let sent = match &req {
+        Ok(req) => {
+            let mut b = state.http.post(&req.url);
+            for (k, v) in &req.headers {
+                b = b.header(k, v);
+            }
+            match b.body(req.body.clone()).send().await {
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    resp.text().await.map(|t| (status, t)).map_err(|e| e.to_string())
+                }
+                Err(e) => Err(format!("The request failed: {e}")),
+            }
+        }
+        Err(e) => Err(e.clone()),
+    };
+    let parsed: Option<serde_json::Value> = match &sent {
+        Ok((200, body)) => serde_json::from_str(body).ok(),
+        _ => None,
+    };
+    let mut cost = 0;
+    if let Some(v) = &parsed {
+        cost = speech::cost(r.kind, r.price.as_ref(), seconds, v);
+        let model = if r.kind == ProviderKind::OpenAi { speech::OPENAI_MODEL.to_string() } else { r.model.clone() };
+        let record = UsageRecord {
+            at: chrono::Local::now().fixed_offset(),
+            provider: r.kind.id().into(),
+            model,
+            task: "speech to text".into(),
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_micros: cost,
+        };
+        if let Err(e) = ledger.append(&record) {
+            if let Ok(mut g) = state.guard.lock() {
+                g.pause(format!("the spending record couldn't be saved ({e})."));
+            }
+        }
+    }
+    if let Ok(mut g) = state.guard.lock() {
+        g.finish(ticket);
+    }
+    let (status, body) = sent?;
+    if status != 200 {
+        return Err(describe_error(r.kind, status, &body));
+    }
+    let v = parsed.ok_or("The provider's answer couldn't be read.")?;
+    Ok(Transcript {
+        text: speech::parse(r.kind, &v)?,
+        cost_usd: micros_to_dollars(cost),
+    })
 }
 
 #[tauri::command]

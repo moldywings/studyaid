@@ -144,6 +144,9 @@ pub struct ExamSet {
     /// Whether the paper is your own graded work (your answers and the
     /// marks are on it), so reading it also records how you did.
     pub graded: bool,
+    /// For graded work: an exam uploaded earlier whose questions are this
+    /// paper's answer key, so its problems aren't copied again.
+    pub key_exam: Option<String>,
     /// Times you took it, newest first.
     pub runs: Vec<ExamRun>,
 }
@@ -293,6 +296,10 @@ impl Vault {
             key,
             questions,
             graded: doc.get_str("graded").is_some_and(|g| g.trim() == "true"),
+            key_exam: doc
+                .get_str("key-exam")
+                .map(|k| k.trim().trim_matches('/').to_string())
+                .filter(|k| !k.is_empty()),
             runs: runs
                 .iter()
                 .filter(|r| r.exam.as_deref() == Some(rel))
@@ -367,6 +374,31 @@ impl Vault {
 
     /// Marks an exam as your own graded work, or not.
     pub fn set_exam_graded(&self, path: &str, graded: bool) -> Result<ExamSet> {
+        self.edit_exam_note(path, |doc| {
+            if graded {
+                doc.set("graded", true);
+            } else {
+                doc.remove("graded");
+            }
+        })
+    }
+
+    /// Sets (or clears) the earlier exam a graded paper is marked against.
+    pub fn set_exam_key_exam(&self, path: &str, key_exam: Option<&str>) -> Result<ExamSet> {
+        let key_exam = key_exam.map(|k| k.trim().trim_matches('/')).filter(|k| !k.is_empty());
+        if let Some(k) = key_exam {
+            self.read_exam(k)?;
+            if k == path.trim_matches('/') {
+                return Err(Error::Refused("An exam can't be its own answer key.".into()));
+            }
+        }
+        self.edit_exam_note(path, |doc| match key_exam {
+            Some(k) => doc.set("key-exam", k.to_string()),
+            None => doc.remove("key-exam"),
+        })
+    }
+
+    fn edit_exam_note(&self, path: &str, edit: impl FnOnce(&mut Document)) -> Result<ExamSet> {
         let set = self.read_exam(path)?;
         let note = set
             .note
@@ -381,11 +413,7 @@ impl Vault {
                 d
             }
         };
-        if graded {
-            doc.set("graded", true);
-        } else {
-            doc.remove("graded");
-        }
+        edit(&mut doc);
         write_atomic(&self.abs(&note)?, doc.to_markdown().as_bytes())?;
         self.read_exam(&set.path)
     }
@@ -680,6 +708,8 @@ mod tests {
                 score: None,
                 mode: "exam".into(),
                 exam: Some(run.clone()),
+                why: None,
+                my_answer: None,
             };
             v.log_attempt(&at, today).unwrap();
         }
@@ -690,6 +720,8 @@ mod tests {
             score: Some(0.5),
             mode: "exam".into(),
             exam: Some("2026-12-01T11:00:00Z".into()),
+            why: None,
+            my_answer: None,
         };
         v.log_attempt(&at, today).unwrap();
 

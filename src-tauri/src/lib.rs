@@ -585,6 +585,11 @@ fn save_concept_map(
 }
 
 #[tauri::command]
+fn set_exam_key_exam(state: State<AppState>, path: String, key_exam: Option<String>) -> CmdResult<ExamSet> {
+    with_vault(&state, |v| v.set_exam_key_exam(&path, key_exam.as_deref()))
+}
+
+#[tauri::command]
 fn set_exam_graded(state: State<AppState>, path: String, graded: bool) -> CmdResult<ExamSet> {
     with_vault(&state, |v| v.set_exam_graded(&path, graded))
 }
@@ -726,6 +731,7 @@ pub fn run() {
             set_exam_group,
             set_exam_files,
             set_exam_graded,
+            set_exam_key_exam,
             exam_runs,
             review_card,
             review_preview,

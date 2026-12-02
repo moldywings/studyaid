@@ -771,10 +771,11 @@ pub fn ai_estimate_assistant(
     turns: Vec<Turn>,
     library: String,
     open: String,
+    looked: Option<String>,
 ) -> CmdResult<Estimate> {
     estimate(
         &app,
-        &assistant::request(&turns, &library, &open),
+        &assistant::request(&turns, &library, &open, looked.as_deref().unwrap_or("")),
         Tier::Smart,
     )
 }
@@ -796,8 +797,9 @@ pub async fn ai_assistant(
     turns: Vec<Turn>,
     library: String,
     open: String,
+    looked: Option<String>,
 ) -> CmdResult<AssistantResult> {
-    let req = assistant::request(&turns, &library, &open);
+    let req = assistant::request(&turns, &library, &open, looked.as_deref().unwrap_or(""));
     let (answer, cost) = run(&app, &state, "assistant", Tier::Smart, req, None, |r| {
         assistant::parse(&r.text)
     })

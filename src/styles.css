@@ -335,6 +335,30 @@ kbd {
   display: grid;
   grid-template-columns: var(--sidebar-width) 1fr;
   height: 100%;
+  position: relative;
+}
+.resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 15;
+  touch-action: none;
+}
+.resize-handle:hover,
+.resize-handle:focus-visible,
+body.is-resizing .resize-handle {
+  background: var(--accent);
+  opacity: 0.5;
+  outline: none;
+}
+body.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+.workspace.sidebar-hidden > .resize-handle.is-left {
+  display: none;
 }
 .workspace.sidebar-hidden {
   grid-template-columns: 1fr;
@@ -2685,6 +2709,9 @@ button.file-chip:hover {
   font-size: 14px;
 }
 @media (max-width: 900px) {
+  .resize-handle.is-right {
+    display: none;
+  }
   .workspace.assistant-open,
   .workspace.sidebar-hidden.assistant-open {
     grid-template-columns: 1fr;
@@ -3539,4 +3566,13 @@ h1 .graded-pill {
 .graph-idea {
   margin: 6px 0;
   line-height: 1.5;
+}
+
+.assistant-msg.is-quiet {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-style: italic;
+}
+.assistant-msg.is-quiet p {
+  margin: 0;
 }

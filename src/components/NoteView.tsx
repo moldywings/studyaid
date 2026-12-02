@@ -8,6 +8,14 @@ import type { WorkspaceActions } from "./Workspace";
 
 const SAVE_DELAY = 600;
 
+/** The note without its first line when that line is a heading repeating the page title. */
+export function withoutTitle(text: string, title: string): string {
+  const t = text.replace(/^\uFEFF/, "").replace(/^\s*\n/, "");
+  const m = /^[ \t]*#[ \t]+(.*?)[ \t#]*(?:\r?\n|$)/.exec(t);
+  const same = (a: string) => a.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+  return m && same(m[1]) === same(title) ? t.slice(m[0].length) : text;
+}
+
 export default function NoteView({
   path,
   actions,
@@ -51,8 +59,9 @@ export default function NoteView({
       .then((t) => {
         if (cancelled) return;
         setText(t);
-        // A brand-new note opens ready to type.
-        if (t.trim() === `# ${stripExt(baseName(path))}` || !t.trim()) setEditing(true);
+        // A brand-new note opens ready to type. A topic's page doesn't:
+        // it shows the page, with a hint, until you choose to edit it.
+        if (!embedded && !withoutTitle(t, stripExt(baseName(path))).trim()) setEditing(true);
       })
       .catch((e) => d.toast(String(e.message ?? e), true));
     return () => {
@@ -120,8 +129,8 @@ export default function NoteView({
 
   const { props, body: fullBody } = splitFrontmatter(text);
   // On a topic page the topic's name is already the page title.
-  const title = `# ${stripExt(baseName(path))}`;
-  const body = embedded && fullBody.trimStart().startsWith(`${title}\n`) ? fullBody.trimStart().slice(title.length) : fullBody;
+  const body = embedded ? withoutTitle(fullBody, stripExt(baseName(path))) : fullBody;
+  const onlyTitle = embedded && !body.trim() && !!fullBody.trim();
 
   return (
     <div ref={root} className={`note-view${embedded ? " is-embedded" : ""}`} onKeyDown={onKey} tabIndex={-1}>
@@ -225,6 +234,10 @@ export default function NoteView({
           )}
           {body.trim() ? (
             <Markdown text={body} sourcePath={path} actions={actions} />
+          ) : onlyTitle ? (
+            <p className="muted placeholder" onClick={() => setEditing(true)}>
+              So far this note only has its title, which is shown at the top of the page. Click Edit or press Ctrl+E to add to it.
+            </p>
           ) : (
             <p className="muted placeholder" onClick={() => setEditing(true)}>
               Empty note. Click Edit or press Ctrl+E to start writing.

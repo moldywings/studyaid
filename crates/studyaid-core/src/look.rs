@@ -13,7 +13,7 @@ use crate::vault::{extension, Vault, ATTACHMENTS_DIR, CARDS_DIR, QUESTIONS_DIR};
 use crate::{paths, Error, Result};
 
 /// The most text one look returns.
-pub const LOOK_CHARS: usize = 12_000;
+pub const LOOK_CHARS: usize = 8_000;
 
 fn cut(text: String, max: usize) -> String {
     if text.len() <= max {

@@ -34,6 +34,8 @@ interface Message {
   undo?: UndoEntry[];
   /** What happened, shown under the steps. */
   outcome?: string;
+  /** A small status line ("Looking at …"), not a full message. */
+  quiet?: boolean;
 }
 
 const SUGGESTIONS = [
@@ -140,7 +142,7 @@ export default function Assistant({
     if (!text || working) return;
     const thisChat = chat.current;
     const student: Message = { id: nextId.current++, speaker: "student", text };
-    const turns: AssistantTurn[] = [...messages.filter((m) => !m.error), student].map((m) => ({
+    const turns: AssistantTurn[] = [...messages.filter((m) => !m.error && !m.quiet), student].map((m) => ({
       speaker: m.speaker,
       text: turnText(m),
     }));
@@ -153,38 +155,58 @@ export default function Assistant({
     try {
       const library = outline(treeRef.current);
       const open = await describeOpen(openKind, openPath);
-      const est = await ai.estimateAssistant(turns, library, open);
-      if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd) {
-        say({
-          text: `This message could take you past your spending limit (${money(Math.max(0, est.remainingUsd))} left), so it wasn't sent. You can raise the limit in Settings.`,
-          error: true,
-        });
-        return;
-      }
-      if (est.remainingUsd !== null && est.maxCostUsd > CONFIRM_ABOVE_USD && !confirmedBig.current) {
-        const ok = await d.confirm(
-          "Messages here are bigger jobs",
-          `Your whole library outline goes with each message, so one could cost up to ${money(est.maxCostUsd)} (usually much less). You have ${money(est.remainingUsd)} left this month. You won't be asked again in this chat.`,
-          { confirm: "Send" },
-        );
-        if (!ok) {
-          setMessages((ms) => ms.filter((m) => m.id !== student.id));
-          setDraft(text);
+      // The assistant can ask to look at notes, topics and PDFs; the app
+      // sends their contents back and asks again (a few rounds at most).
+      let looked = "";
+      const seen = new Set<string>();
+      for (let round = 0; ; round++) {
+        const est = await ai.estimateAssistant(turns, library, open, looked);
+        if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd) {
+          say({
+            text: `This message could take you past your spending limit (${money(Math.max(0, est.remainingUsd))} left), so it wasn't sent. You can raise the limit in Settings.`,
+            error: true,
+          });
           return;
         }
-        confirmedBig.current = true;
+        if (round === 0 && est.remainingUsd !== null && est.maxCostUsd > CONFIRM_ABOVE_USD && !confirmedBig.current) {
+          const ok = await d.confirm(
+            "Messages here are bigger jobs",
+            `Your whole library outline goes with each message, so one could cost up to ${money(est.maxCostUsd)} (usually much less). You have ${money(est.remainingUsd)} left this month. You won't be asked again in this chat.`,
+            { confirm: "Send" },
+          );
+          if (!ok) {
+            setMessages((ms) => ms.filter((m) => m.id !== student.id));
+            setDraft(text);
+            return;
+          }
+          confirmedBig.current = true;
+        }
+        const r = await ai.assistant(turns, library, open, looked);
+        if (chat.current !== thisChat) return;
+        const looks = r.steps.filter((s) => s.op === "look" && !seen.has(s.path)).slice(0, 8);
+        if (looks.length && round < 3) {
+          say({ text: `Looking at ${looks.map((s) => s.path.split("/").pop()).join(", ")}…`, quiet: true });
+          for (const s of looks) {
+            seen.add(s.path);
+            const body = await api.look(s.path).catch((e) => `Couldn't open ${s.path}: ${message(e)}`);
+            looked += `${body}\n\n`;
+          }
+          continue;
+        }
+        const steps = plan(
+          r.steps.filter((s) => s.op !== "look"),
+          treeRef.current,
+        );
+        const changes = steps.some((s) => changesLibrary(s.step));
+        say({
+          text: r.reply,
+          steps,
+          ticked: steps.map(() => true),
+          state: changes ? "proposed" : "applied",
+        });
+        if (!changes) await runNavigation(steps);
+        break;
       }
-      const r = await ai.assistant(turns, library, open);
-      if (chat.current !== thisChat) return;
-      const steps = plan(r.steps, treeRef.current);
-      const changes = steps.some((s) => changesLibrary(s.step));
-      say({
-        text: r.reply,
-        steps,
-        ticked: steps.map(() => true),
-        state: changes ? "proposed" : "applied",
-      });
-      if (!changes) await runNavigation(steps);
     } catch (e) {
       say({ text: message(e), error: true });
     } finally {
@@ -293,7 +315,7 @@ export default function Assistant({
                 {m.text}
               </div>
             ) : (
-              <div key={m.id} className={`assistant-msg is-assistant${m.error ? " is-error" : ""}`}>
+              <div key={m.id} className={`assistant-msg is-assistant${m.error ? " is-error" : ""}${m.quiet ? " is-quiet" : ""}`}>
                 {m.error ? <p className="ai-error">{m.text}</p> : m.text && <Markdown text={m.text} sourcePath="" />}
                 {!!m.steps?.length && <Plan m={m} onToggle={(i) => toggle(m, i)} onApply={() => void apply(m)} onCancel={() => update(m.id, { state: "cancelled" })} onUndo={() => void undo(m)} />}
               </div>

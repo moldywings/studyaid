@@ -42,13 +42,11 @@ export function outline(tree: TreeNode[]): string {
 export async function describeOpen(kind: string | null, path: string | null): Promise<string> {
   if (!kind || path === null) return "";
   switch (kind) {
-    case "note": {
-      const text = await api.readText(path).catch(() => "");
-      return `The note ${path}:\n${text}`;
-    }
+    case "note":
     case "topic":
-      return `The topic page for ${path}/`;
     case "pdf":
+      // The same view the assistant gets when it looks at something.
+      return api.look(path).catch(() => (kind === "topic" ? `The topic page for ${path}/` : `The file ${path}`));
     case "image":
     case "file":
       return `The file ${path}`;

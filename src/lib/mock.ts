@@ -643,6 +643,20 @@ const commands: Record<string, (a: any) => unknown> = {
   add_related: ({ topic, other }: { topic: string; other: string }) => G.addRelated(gfs, topic, other),
   remove_related: ({ topic, other }: { topic: string; other: string }) => G.removeRelated(gfs, topic, other),
   dismiss_link: ({ a, b }: { a: string; b: string }) => G.dismiss(a, b),
+  look: ({ path }: { path: string }) => {
+    path = path.replace(/^\/+|\/+$/g, "");
+    const text = (p: string) => {
+      const f = files.get(p);
+      return typeof f === "string" ? f : "";
+    };
+    if (dirs.has(path)) {
+      const name = path.split("/").pop()!;
+      const inside = [...dirs].filter((d) => d.startsWith(`${path}/`) && !d.slice(path.length + 1).includes("/")).map((d) => `- the topic ${d}`);
+      return `The topic ${path}\n\nIts own note (${path}/${name}.md), shown as the topic's overview page:\n${text(`${path}/${name}.md`) || "(empty)"}\n\nInside it:\n${inside.join("\n") || "nothing"}`;
+    }
+    if (!files.has(path)) throw new Error(`${path} was not found`);
+    return path.endsWith(".md") ? `The note ${path}:\n${text(path)}` : `The PDF ${path}.`;
+  },
   graph_layout: () => G.layout(),
   save_graph_layout: ({ layout }: { layout: unknown }) => G.saveLayout(layout),
   topic_material: ({ topic }: { topic: string }) =>
@@ -1080,16 +1094,23 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     return { title: `Preview: ${lines[0]?.slice(0, 40) ?? "study chat"}`, topic: guess, summary: "A preview summary of the chat.", points, costUsd: aiCharge(0.004) };
   },
   // The browser preview knows a few requests, so the panel can be tried out.
-  ai_assistant: async ({ turns, open }: { turns: { speaker: string; text: string }[]; open: string }) => {
+  ai_assistant: async ({ turns, open, looked }: { turns: { speaker: string; text: string }[]; open: string; looked?: string }) => {
     aiReady();
     await wait(500);
     const cost = aiCharge(0.004);
     const ask = turns[turns.length - 1].text.toLowerCase();
-    const openPath = /^(?:The note|The topic page for|The file) (.+?)\/?(?::\n|$)/m.exec(open)?.[1] ?? "";
+    const openPath = /^(?:The note|The topic page for|The topic|The PDF|The file) (.+?)[/.]?(?::\n|$)/m.exec(open)?.[1] ?? "";
     const step = (op: string, f: Record<string, unknown> = {}) => ({ op, path: "", parent: "", name: "", before: "", names: [], text: "", ...f });
     let reply = "In the browser preview the assistant only knows a few requests: re-organize, quiz me, make flashcards, summarize this note, and delete Calculus. Your connected model handles anything in the desktop app.";
     let steps: ReturnType<typeof step>[] = [];
-    if (/organi[sz]e/.test(ask)) {
+    if (/look at|read|description/.test(ask)) {
+      // Asks to look first, then answers from what it saw.
+      const seen = /^The (?:topic|note) (.+?):?$/m.exec(looked ?? "")?.[1];
+      if (!seen) {
+        reply = "Looking at Biology first.";
+        steps = [step("look", { path: "Biology" })];
+      } else reply = `I looked at ${seen}. (In the desktop app your model answers from its contents.)`;
+    } else if (/organi[sz]e/.test(ask)) {
       reply = "I'll put Mitosis in a new **Cell Division** topic and list Math before Biology.";
       steps = [
         step("create_topic", { parent: "Biology/Cell Biology", name: "Cell Division" }),

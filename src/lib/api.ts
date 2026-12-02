@@ -172,6 +172,8 @@ export const api = {
 
   graph: (withNotes: boolean) => call<Graph>("graph", { withNotes }),
   /** The graph view's saved settings and dot positions for this library (null if none). */
+  /** What the assistant sees of a note, topic or PDF. */
+  look: (path: string) => call<string>("look", { path }),
   graphLayout: () => call<unknown>("graph_layout"),
   saveGraphLayout: (layout: unknown) => call<void>("save_graph_layout", { layout }),
   topicLinks: (topic: string) => call<TopicLinks>("topic_links", { topic }),
@@ -224,10 +226,10 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_modeled", { examples, topics, count }),
   modeledQuestions: (examples: ExampleQuestion[], topics: string[], count: number) =>
     call<{ questions: ExamQuestion[]; costUsd: number }>("ai_modeled_questions", { examples, topics, count }),
-  estimateAssistant: (turns: AssistantTurn[], library: string, open: string) =>
-    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_assistant", { turns, library, open }),
-  assistant: (turns: AssistantTurn[], library: string, open: string) =>
-    call<{ reply: string; steps: AssistantStep[]; costUsd: number }>("ai_assistant", { turns, library, open }),
+  estimateAssistant: (turns: AssistantTurn[], library: string, open: string, looked = "") =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_assistant", { turns, library, open, looked }),
+  assistant: (turns: AssistantTurn[], library: string, open: string, looked = "") =>
+    call<{ reply: string; steps: AssistantStep[]; costUsd: number }>("ai_assistant", { turns, library, open, looked }),
   estimateAnnotate: (title: string, pages: PageText[], highlights: boolean, summaries: boolean) =>
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_annotate", { title, pages, highlights, summaries }),
   annotate: (title: string, pages: PageText[], highlights: boolean, summaries: boolean) =>

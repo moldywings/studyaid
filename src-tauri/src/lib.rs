@@ -513,6 +513,11 @@ fn graph(state: State<AppState>, with_notes: bool) -> CmdResult<studyaid_core::g
 }
 
 #[tauri::command]
+fn look(state: State<AppState>, path: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.look(&path))
+}
+
+#[tauri::command]
 fn graph_layout(state: State<AppState>) -> CmdResult<serde_json::Value> {
     with_vault(&state, |v| Ok(v.graph_layout()))
 }
@@ -643,6 +648,7 @@ pub fn run() {
             remove_related,
             dismiss_link,
             graph_layout,
+            look,
             save_graph_layout,
             topic_material,
             concept_map,

@@ -407,7 +407,8 @@ export type AssistantOp =
   | "quiz"
   | "exam"
   | "make_cards"
-  | "make_questions";
+  | "make_questions"
+  | "look";
 
 /** A step the assistant proposes. Unused fields are empty. */
 export interface AssistantStep {

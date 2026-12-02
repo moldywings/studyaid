@@ -12,6 +12,15 @@ const files = new Map<string, string | Uint8Array>();
 const packs = new Map<string, { info: { format: number; name: string; exported: string; counts: Record<string, number>; order: Record<string, string[]> }; files: [string, string | Uint8Array][] }>();
 let lastPack: string | null = null;
 const history = new Map<string, { id: string; at: string; text: string }[]>();
+const backups: { info: import("./types").BackupInfo; files: [string, string | Uint8Array][]; dirs: string[] }[] = [];
+function mockBackup(reason: import("./types").BackupInfo["reason"]) {
+  const all = [...files.entries()];
+  const size = all.reduce((n, [, v]) => n + (typeof v === "string" ? v.length : v.byteLength), 0);
+  const at = new Date(Math.max(Date.now(), backups.length ? Date.parse(backups[backups.length - 1].info.at) + 1000 : 0));
+  const info = { format: 1, vault: "Sample vault", at: at.toISOString(), reason, files: all.length, size, file: `backup-${at.getTime()}.zip`, bytes: Math.round(size * 0.4) };
+  backups.push({ info, files: all, dirs: [...dirs] });
+  return info;
+}
 function snapshot(path: string, text: string) {
   const list = history.get(path) ?? [];
   const at = new Date(Math.max(Date.now(), list.length ? Date.parse(list[list.length - 1].at) + 1 : 0));
@@ -441,6 +450,22 @@ const commands: Record<string, (a: any) => unknown> = {
     const v = history.get(path)?.find((x) => x.id === id);
     if (!v) fail(`${path} version ${id} was not found`);
     return v.text;
+  },
+  list_backups: () => ({ folder: "(in memory)/backups", backups: [...backups].reverse().map((b) => b.info) }),
+  backup_now: () => mockBackup("manual"),
+  restore_backup: ({ file }: { file: string }) => {
+    const b = backups.find((x) => x.info.file === file);
+    if (!b) fail("That backup was not found");
+    const safety = mockBackup("before-restore");
+    files.clear();
+    dirs.clear();
+    b.files.forEach(([k, v]) => files.set(k, v));
+    b.dirs.forEach((x) => dirs.add(x));
+    return safety;
+  },
+  delete_backup: ({ file }: { file: string }) => {
+    const i = backups.findIndex((x) => x.info.file === file);
+    if (i >= 0) backups.splice(i, 1);
   },
   restore_note_version: ({ path, id }: { path: string; id: string }) => {
     const v = history.get(path)?.find((x) => x.id === id);

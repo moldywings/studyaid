@@ -848,7 +848,17 @@ export default function Workspace({
           {body?.kind === "graph" && <GraphView key={body.id} focus={body.path} actions={actions} />}
           {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
           {body?.kind === "settings" && (
-            <SettingsView settings={settings} onChange={onSettings} vault={vault} onAiChange={refreshAi} />
+            <SettingsView
+              settings={settings}
+              onChange={onSettings}
+              vault={vault}
+              onAiChange={refreshAi}
+              onRestored={() => {
+                // Open notes may show text from before the restore.
+                setTabs((all) => all.filter((t) => t.kind === "settings"));
+                refresh();
+              }}
+            />
           )}
         </div>
       </main>

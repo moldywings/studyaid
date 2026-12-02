@@ -65,6 +65,10 @@ export interface Settings {
   /** Default number of questions in a new exam. */
   examQuestions: number;
   checkForUpdates: boolean;
+  /** Back the vault up automatically. */
+  backups: boolean;
+  backupEveryHours: number;
+  backupsKept: number;
 }
 
 export interface VaultInfo {
@@ -96,6 +100,9 @@ export const DEFAULT_SETTINGS: Settings = {
   newCardsPerSession: 20,
   examQuestions: 20,
   checkForUpdates: true,
+  backups: true,
+  backupEveryHours: 24,
+  backupsKept: 14,
 };
 
 // ---- AI ---------------------------------------------------------------------
@@ -537,4 +544,16 @@ export interface NoteVersion {
   at: string;
   chars: number;
   preview: string;
+}
+
+/** A backup of the whole library. */
+export interface BackupInfo {
+  format: number;
+  vault: string;
+  at: string;
+  reason: "auto" | "manual" | "before-restore";
+  files: number;
+  size: number;
+  file: string;
+  bytes: number;
 }

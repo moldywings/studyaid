@@ -3,6 +3,7 @@ import { inTauri } from "../lib/api";
 import type { Settings, VaultInfo } from "../lib/types";
 import { appVersion, checkForUpdate } from "../lib/updates";
 import AiSettings from "./AiSettings";
+import BackupSettings from "./BackupSettings";
 
 const ACCENTS = ["#8b6cef", "#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#ec4899"];
 
@@ -11,11 +12,14 @@ export default function SettingsView({
   onChange,
   vault,
   onAiChange,
+  onRestored,
 }: {
   settings: Settings;
   onChange: (s: Settings) => void;
   vault: VaultInfo;
   onAiChange: () => void;
+  /** After a backup was restored: everything open may be out of date. */
+  onRestored: () => void;
 }) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
 
@@ -121,7 +125,7 @@ export default function SettingsView({
         </div>
         <p className="muted small">
           Everything is stored as plain files in this folder. You can open the same folder in Obsidian. StudyAid's own
-          data (the trash and the review log) is in the hidden <code>.studyaid</code> folder.
+          data (the trash, the review log and earlier versions of notes) is in the hidden <code>.studyaid</code> folder.
         </p>
       </section>
 
@@ -140,6 +144,8 @@ export default function SettingsView({
           </tbody>
         </table>
       </section>
+
+      <BackupSettings settings={settings} set={set} onRestored={onRestored} />
 
       <section>
         <h2>Updates</h2>

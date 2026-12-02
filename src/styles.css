@@ -3904,3 +3904,31 @@ h1 .graded-pill {
 .history-note {
   margin-right: auto;
 }
+
+/* Backups */
+.backup-schedule,
+.backup-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.backup-list {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.backup-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+}
+.backup-row + .backup-row {
+  border-top: 1px solid var(--border);
+}
+.link.danger-link {
+  color: var(--danger);
+}

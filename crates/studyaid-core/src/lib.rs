@@ -6,6 +6,7 @@
 //! and reused by the mobile app later.
 
 pub mod ai;
+pub mod backup;
 pub mod cards;
 pub mod chats;
 pub mod error;

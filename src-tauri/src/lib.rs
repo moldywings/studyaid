@@ -1,6 +1,7 @@
 //! The desktop shell: exposes the core library to the UI as Tauri commands.
 
 mod ai;
+mod backups;
 mod office;
 mod secrets;
 mod settings;
@@ -88,9 +89,9 @@ fn install_pack(state: State<AppState>, file: String, parent: String) -> CmdResu
     with_vault(&state, |v| v.install_pack(&PathBuf::from(&file), &parent))
 }
 
-type CmdResult<T> = Result<T, String>;
+pub(crate) type CmdResult<T> = Result<T, String>;
 
-fn err(e: impl std::fmt::Display) -> String {
+pub(crate) fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
@@ -756,6 +757,7 @@ pub fn run() {
                 }
             }
             app.manage(ai::AiState::new());
+            backups::start_schedule(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -777,6 +779,10 @@ pub fn run() {
             topic_material,
             concept_map,
             save_concept_map,
+            backups::list_backups,
+            backups::backup_now,
+            backups::restore_backup,
+            backups::delete_backup,
             ai::ai_estimate_concepts,
             ai::ai_concepts,
             save_settings,

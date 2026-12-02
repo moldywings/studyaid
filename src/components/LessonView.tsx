@@ -10,6 +10,7 @@ import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import { NotReady, money } from "./Ai";
 import Dictate from "./Dictate";
+import ResizeHandle from "./ResizeHandle";
 import { pageLabel } from "../lib/markdown";
 import { DemoView, FigureView, ImageView } from "./LessonVisuals";
 import { ProblemCard, type ProblemProps } from "./Practice";
@@ -38,6 +39,10 @@ function sureColor(v: number) {
 
 /** Whether the provider can transcribe, and what to call after it spends. */
 const SpeechContext = createContext<{ speech: boolean; deepgram: boolean; onSpent: () => void }>({ speech: false, deepgram: false, onSpent: () => {} });
+
+const SIDE_WIDTH = 340;
+/** The plan panel's width, shared by every lesson until the app restarts (like the other panels). */
+let sideWidthNow = SIDE_WIDTH;
 
 const STATE_LABEL: Record<PlanStep["state"], string> = {
   todo: "To do",
@@ -74,6 +79,13 @@ export default function LessonView({
   const [showWhy, setShowWhy] = useState(false);
   const [showThinking, setShowThinking] = useState(true);
   const [panel, setPanel] = useState<"map" | "side">("map");
+  const [mapOpen, setMapOpen] = useState(false);
+  const closeMap = useCallback(() => setMapOpen(false), []);
+  const [sideWidth, setSideWidthState] = useState(sideWidthNow);
+  const setSideWidth = (w: number) => {
+    sideWidthNow = w;
+    setSideWidthState(w);
+  };
   const [find, setFind] = useState<string | null>(null);
   const [findIndex, setFindIndex] = useState(0);
   const [selection, setSelection] = useState<{ text: string; x: number; y: number } | null>(null);
@@ -448,7 +460,8 @@ export default function LessonView({
           {lesson.steers.length > 0 && <p className="muted small lesson-steer-note">Your message goes to the tutor with its next step.</p>}
         </div>
 
-        <aside className="lesson-side">
+        <ResizeHandle side="right" width={sideWidth} min={240} max={1100} normal={SIDE_WIDTH} onChange={setSideWidth} label="Drag to resize the plan panel" />
+        <aside className="lesson-side" style={{ width: sideWidth }}>
           <div className="segmented" role="tablist">
             <button role="tab" aria-selected={panel === "map"} className={panel === "map" ? "is-active" : ""} onClick={() => setPanel("map")}>
               {lesson.practice ? "Problems" : "Plan"}
@@ -461,10 +474,12 @@ export default function LessonView({
             <ProblemList problems={problems} onPick={(id) => scroller.current?.querySelector(`[data-problem="${id}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" })} />
           ) : panel === "map" ? (
             <PlanMap
+              key={lesson.note}
               plan={lesson.plan}
               phase={lesson.phase}
               canSkip={!busy && st !== "done"}
               onKnow={(id) => void act(() => tutor.alreadyKnow(lesson.note, id))}
+              onExpand={() => setMapOpen(true)}
             />
           ) : lesson.sideQuestions.length === 0 ? (
             <p className="muted small">Select part of the lesson and choose Ask about this, for a quick answer that doesn't interrupt the lesson.</p>
@@ -484,6 +499,15 @@ export default function LessonView({
             <kbd>Ctrl</kbd>+<kbd>F</kbd> find
           </p>
         </aside>
+        {mapOpen && (
+          <PlanMapWindow
+            plan={lesson.plan}
+            phase={lesson.phase}
+            canSkip={!busy && st !== "done"}
+            onKnow={(id) => void act(() => tutor.alreadyKnow(lesson.note, id))}
+            onClose={closeMap}
+          />
+        )}
       </div>
     </div>
     </SpeechContext.Provider>
@@ -1005,10 +1029,13 @@ function StatsButton({ lesson }: { lesson: Lesson }) {
   );
 }
 
-const NODE_W = 128;
-const NODE_H = 46;
-const GAP_X = 14;
-const GAP_Y = 34;
+const NODE_W = 150;
+const NODE_H = 60;
+const GAP_X = 18;
+const GAP_Y = 40;
+const MIN_ZOOM = 0.3;
+const MAX_ZOOM = 2.5;
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 100) / 100));
 
 /** The plan as a map: foundations at the bottom, the goal at the top. */
 function PlanMap({
@@ -1016,14 +1043,82 @@ function PlanMap({
   phase,
   canSkip,
   onKnow,
+  big = false,
+  onExpand,
 }: {
   plan: PlanStep[];
   phase: Lesson["phase"];
   canSkip: boolean;
   onKnow: (id: string) => void;
+  /** Shown in the large window: fits the whole map, not just its width. */
+  big?: boolean;
+  onExpand?: () => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const layout = useMemo(() => layoutPlan(plan), [plan]);
+  // Zoom: "fit" follows the space the map has (so widening the panel makes
+  // the map bigger); a number is a zoom the learner chose.
+  const [zoom, setZoom] = useState<number | "fit">("fit");
+  const [room, setRoom] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const scroll = useRef<HTMLDivElement>(null);
+  const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    if (!el) return;
+    const measure = () => setRoom({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [plan.length > 0]);
+
+  const fit = useMemo(() => {
+    if (!room.w) return 1;
+    const byWidth = (room.w - 8) / layout.width;
+    // The big window fits the whole map; the side panel fits its width, as
+    // long as the map still fits on screen.
+    const tall = big ? room.h - 8 : window.innerHeight * 0.6;
+    const z = tall > 0 ? Math.min(byWidth, tall / layout.height) : byWidth;
+    // In the side panel, keep the words readable (scroll for the rest) and
+    // don't let a small map blow up past a comfortable size.
+    return big ? clampZoom(z) : clampZoom(Math.min(Math.max(z, 0.65), 1.6));
+  }, [room, layout, big]);
+  const scale = zoom === "fit" ? fit : zoom;
+
+  // Zoom around a point (in the scroller's own coordinates), keeping it still.
+  const zoomTo = useCallback(
+    (next: number, at?: { x: number; y: number }) => {
+      const el = scroll.current;
+      const z = clampZoom(next);
+      if (!el) return setZoom(z);
+      const px = at?.x ?? el.clientWidth / 2;
+      const py = at?.y ?? el.clientHeight / 2;
+      const fx = (el.scrollLeft + px) / scale;
+      const fy = (el.scrollTop + py) / scale;
+      setZoom(z);
+      requestAnimationFrame(() => {
+        el.scrollLeft = fx * z - px;
+        el.scrollTop = fy * z - py;
+      });
+    },
+    [scale],
+  );
+
+  // Ctrl/Cmd + wheel (and trackpad pinch) zooms the map instead of the page.
+  useEffect(() => {
+    const el = scroll.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      zoomTo(scale * Math.exp(-e.deltaY * 0.0025), { x: e.clientX - r.left, y: e.clientY - r.top });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoomTo, scale, plan.length > 0]);
+
   if (!plan.length) {
     return (
       <p className="muted small">
@@ -1036,51 +1131,96 @@ function PlanMap({
   const done = plan.filter((p) => p.state === "done" || p.state === "known").length;
   const step = plan.find((p) => p.id === picked);
   return (
-    <div className="plan-map">
-      <div className="muted small">
-        {done} of {plan.length} steps done
+    <div className={`plan-map${big ? " is-big" : ""}`}>
+      <div className="plan-map-bar">
+        <span className="muted small">
+          {done} of {plan.length} steps done
+        </span>
+        <span className="plan-zoom" role="group" aria-label="Map size">
+          <button className="icon-button" title="Smaller (Ctrl + scroll)" aria-label="Zoom out" onClick={() => zoomTo(scale / 1.2)} disabled={scale <= MIN_ZOOM}>
+            −
+          </button>
+          <button
+            className={`plan-zoom-level${zoom === "fit" ? " is-active" : ""}`}
+            title={zoom === "fit" ? "Fitting the map to the panel. Click for actual size." : "Fit the map to the panel"}
+            onClick={() => (zoom === "fit" ? zoomTo(1) : setZoom("fit"))}
+          >
+            {zoom === "fit" ? "Fit" : `${Math.round(scale * 100)}%`}
+          </button>
+          <button className="icon-button" title="Larger (Ctrl + scroll)" aria-label="Zoom in" onClick={() => zoomTo(scale * 1.2)} disabled={scale >= MAX_ZOOM}>
+            +
+          </button>
+          {onExpand && (
+            <button className="icon-button" title="Open the map in a big window" aria-label="Open the map in a big window" onClick={onExpand}>
+              ⤢
+            </button>
+          )}
+        </span>
       </div>
-      <div className="plan-map-scroll">
-        <div className="plan-map-canvas" style={{ width: layout.width, height: layout.height }}>
-          <svg width={layout.width} height={layout.height} aria-hidden="true">
-            <defs>
-              <marker id="plan-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M0,0 L8,4 L0,8 z" className="plan-arrow" />
-              </marker>
-            </defs>
-            {plan.flatMap((p) =>
-              p.needs.map((n) => {
-                const a = layout.pos.get(n);
-                const b = layout.pos.get(p.id);
-                if (!a || !b) return null;
-                return (
-                  <line
-                    key={`${n}-${p.id}`}
-                    x1={a.x + NODE_W / 2}
-                    y1={a.y}
-                    x2={b.x + NODE_W / 2}
-                    y2={b.y + NODE_H}
-                    className="plan-edge"
-                    markerEnd="url(#plan-arrow)"
-                  />
-                );
-              }),
-            )}
-          </svg>
-          {plan.map((p) => {
-            const at = layout.pos.get(p.id)!;
-            return (
-              <button
-                key={p.id}
-                className={`plan-node state-${p.state}${p.foundation ? " is-foundation" : ""}${picked === p.id ? " is-picked" : ""}`}
-                style={{ left: at.x, top: at.y, width: NODE_W, height: NODE_H }}
-                title={`${p.label} (${STATE_LABEL[p.state]})`}
-                onClick={() => setPicked(picked === p.id ? null : p.id)}
-              >
-                {p.label}
-              </button>
-            );
-          })}
+      <div
+        className="plan-map-scroll"
+        ref={scroll}
+        onPointerDown={(e) => {
+          // Drag the background to move around a zoomed-in map.
+          if ((e.target as Element).closest(".plan-node") || e.button !== 0) return;
+          const el = scroll.current!;
+          pan.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+          (e.currentTarget as Element).setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!pan.current) return;
+          const el = scroll.current!;
+          el.scrollLeft = pan.current.left - (e.clientX - pan.current.x);
+          el.scrollTop = pan.current.top - (e.clientY - pan.current.y);
+        }}
+        onPointerUp={() => (pan.current = null)}
+        onPointerCancel={() => (pan.current = null)}
+      >
+        <div className="plan-map-sizer" style={{ width: layout.width * scale, height: layout.height * scale }}>
+          <div className="plan-map-canvas" style={{ width: layout.width, height: layout.height, transform: `scale(${scale})` }}>
+            <svg width={layout.width} height={layout.height} aria-hidden="true">
+              <defs>
+                <marker id={big ? "plan-arrow-big" : "plan-arrow"} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 z" className="plan-arrow" />
+                </marker>
+              </defs>
+              {plan.flatMap((p) =>
+                p.needs.map((n) => {
+                  const a = layout.pos.get(n);
+                  const b = layout.pos.get(p.id);
+                  if (!a || !b) return null;
+                  // From the top of the step it builds on to the bottom of this one, curving.
+                  const x1 = a.x + NODE_W / 2;
+                  const y1 = a.y;
+                  const x2 = b.x + NODE_W / 2;
+                  const y2 = b.y + NODE_H;
+                  const bend = Math.max(18, (y1 - y2) / 2);
+                  return (
+                    <path
+                      key={`${n}-${p.id}`}
+                      d={`M${x1},${y1} C${x1},${y1 - bend} ${x2},${y2 + bend} ${x2},${y2}`}
+                      className={`plan-edge${picked && (picked === n || picked === p.id) ? " is-lit" : ""}`}
+                      markerEnd={`url(#${big ? "plan-arrow-big" : "plan-arrow"})`}
+                    />
+                  );
+                }),
+              )}
+            </svg>
+            {plan.map((p) => {
+              const at = layout.pos.get(p.id)!;
+              return (
+                <button
+                  key={p.id}
+                  className={`plan-node state-${p.state}${p.foundation ? " is-foundation" : ""}${picked === p.id ? " is-picked" : ""}`}
+                  style={{ left: at.x, top: at.y, width: NODE_W, height: NODE_H }}
+                  title={`${p.label} (${STATE_LABEL[p.state]})`}
+                  onClick={() => setPicked(picked === p.id ? null : p.id)}
+                >
+                  <span>{p.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
       {step && (
@@ -1110,6 +1250,28 @@ function PlanMap({
             <i className={`plan-dot state-${s}`} /> {STATE_LABEL[s]}
           </span>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** The plan map in a big window, for when the side panel is too small. */
+function PlanMapWindow(props: { plan: PlanStep[]; phase: Lesson["phase"]; canSkip: boolean; onKnow: (id: string) => void; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [props.onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
+      <div className="modal plan-map-window" role="dialog" aria-label="Lesson plan">
+        <div className="modal-header">
+          <h2>Lesson plan</h2>
+          <button className="icon-button" aria-label="Close" onClick={props.onClose}>
+            ×
+          </button>
+        </div>
+        <PlanMap plan={props.plan} phase={props.phase} canSkip={props.canSkip} onKnow={props.onKnow} big />
       </div>
     </div>
   );

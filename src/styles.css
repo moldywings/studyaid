@@ -28,6 +28,12 @@
   --success: #4cc38a;
   --warning: #e0a84f;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --plot-1: #9d86ff;
+  --plot-2: #f07ba8;
+  --plot-3: #4cc38a;
+  --plot-4: #e9a650;
+  --plot-5: #5aa9f0;
+  --plot-6: #c9c95a;
 }
 
 :root[data-theme="light"] {
@@ -47,6 +53,12 @@
   --success: #208a55;
   --warning: #b77a14;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+  --plot-1: #6a4fe0;
+  --plot-2: #c93c74;
+  --plot-3: #1f8a5a;
+  --plot-4: #b96f12;
+  --plot-5: #2577c4;
+  --plot-6: #8a8a1c;
 }
 
 * {
@@ -3692,4 +3704,112 @@ h1 .graded-pill {
 }
 .assistant-card li.is-correct {
   color: var(--success);
+}
+
+/* ---- Graphs: ```plot and ```chart blocks ---- */
+.plot,
+.chart {
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg);
+}
+.plot-block .graph-source,
+.chart-block .graph-source {
+  margin: 0;
+}
+.plot-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.plot-canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+  border-radius: 4px;
+}
+.plot-sliders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-bottom: 6px;
+}
+.plot-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.plot-slider input {
+  width: 160px;
+}
+.plot-slider-name {
+  font-family: var(--font-mono);
+}
+.plot-slider-value {
+  font-family: var(--font-mono);
+  min-width: 48px;
+  color: var(--text-muted);
+}
+.plot-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  min-height: 20px;
+}
+.plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12.5px;
+  font-family: var(--font-mono);
+  flex: 1;
+}
+.plot-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.plot-legend-item i {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.plot-readout {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.plot-errors {
+  color: var(--danger);
+  margin-top: 4px;
+}
+.chart-svg {
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+.chart-svg .chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.chart-svg .chart-axis {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+.chart-svg .chart-tick {
+  fill: var(--text-muted);
+  font-size: 11px;
+}
+.chart-svg .chart-title {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 600;
 }

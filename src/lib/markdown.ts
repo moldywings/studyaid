@@ -218,6 +218,9 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
 const defaultFence = md.renderer.rules.fence!;
 md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   const lang = tokens[idx].info.trim().split(/\s+/)[0];
+  // Graphs: Markdown.tsx draws these. The text stays in the note.
+  if (lang === "plot" || lang === "chart")
+    return `<div class="${lang}-block" data-src="${escapeHtml(tokens[idx].content)}"><pre class="graph-source">${escapeHtml(tokens[idx].content)}</pre></div>`;
   const html = defaultFence(tokens, idx, options, env, self);
   return lang ? `<div class="code-block" data-lang="${escapeHtml(lang)}">${html}</div>` : html;
 };

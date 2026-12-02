@@ -4400,6 +4400,7 @@ h1 .graded-pill {
   flex: 1;
   min-height: 0;
   display: flex;
+  position: relative;
 }
 .lesson-main {
   flex: 1;
@@ -4808,21 +4809,82 @@ h1 .graded-pill {
   flex-direction: column;
   gap: 8px;
 }
-.plan-map-scroll {
-  overflow-x: auto;
-  padding: 4px 0;
+.plan-map-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-.plan-map-canvas {
+.plan-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.plan-zoom .icon-button {
+  width: 26px;
+  height: 26px;
+  font-size: 15px;
+  line-height: 1;
+}
+.plan-zoom-level {
+  min-width: 48px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-zoom-level.is-active {
+  color: var(--accent);
+}
+.plan-map-scroll {
+  overflow: auto;
+  max-height: 70vh;
+  padding: 4px 0;
+  cursor: grab;
+  border-radius: var(--radius);
+}
+.plan-map-scroll:active {
+  cursor: grabbing;
+}
+.plan-map-sizer {
   position: relative;
   margin: 0 auto;
+}
+.plan-map-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.plan-map.is-big {
+  flex: 1;
+  min-height: 0;
+}
+.plan-map.is-big .plan-map-scroll {
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+  background: var(--bg-alt);
+}
+.modal.plan-map-window {
+  width: min(1400px, 94vw);
+  max-width: none;
+  height: 88vh;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
 }
 .plan-map-canvas svg {
   position: absolute;
   inset: 0;
 }
 .plan-edge {
+  fill: none;
   stroke: var(--text-faint);
   stroke-width: 1.5;
+}
+.plan-edge.is-lit {
+  stroke: var(--text);
+  stroke-width: 2;
 }
 .plan-arrow {
   fill: var(--text-faint);
@@ -4840,9 +4902,14 @@ h1 .graded-pill {
   border: 1.5px solid var(--border);
   background: var(--bg-alt);
   overflow: hidden;
+  cursor: pointer;
+}
+.plan-node > span {
+  overflow: hidden;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
 }
 .plan-node.is-picked {
   outline: 2px solid var(--text);
@@ -4926,8 +4993,11 @@ h1 .graded-pill {
   .lesson-body {
     flex-direction: column;
   }
+  .lesson-body > .resize-handle {
+    display: none;
+  }
   .lesson-side {
-    width: auto;
+    width: auto !important;
     max-height: 40%;
     border-left: none;
     border-top: 1px solid var(--border);

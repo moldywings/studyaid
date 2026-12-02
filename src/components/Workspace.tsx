@@ -5,6 +5,8 @@ import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
 import { QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
 import { ExamView, WeakAreasView } from "./Exam";
+import StatsView from "./StatsView";
+import Tour, { TourOffer, tourSteps } from "./Tour";
 import { ExamSetView, ExamsHome, ReadExamModal, UploadExamModal } from "./ExamSets";
 import { useDialogs } from "./Dialogs";
 import Sidebar from "./Sidebar";
@@ -19,6 +21,7 @@ import Assistant from "./Assistant";
 import { ScanModal, type ScanRequest } from "./Scan";
 import AddLinkModal from "./AddLink";
 import ImportChatModal from "./ImportChat";
+import { InstallPackModal, sharePack } from "./SharePack";
 import GraphView from "./GraphView";
 import PrereqView from "./PrereqView";
 import { openExternal } from "../lib/external";
@@ -41,6 +44,7 @@ export type TabKind =
   | "exams"
   | "examset"
   | "weak"
+  | "stats"
   | "graph"
   | "prereqs"
   | "settings";
@@ -101,6 +105,9 @@ export interface WorkspaceActions {
   /** Have the AI read an uploaded exam's paper and key into questions. */
   readExam(set: string): void;
   weakAreas(): void;
+  stats(): void;
+  /** Shows the welcome tour, adding the sample subject first when asked. */
+  tour(addSample?: boolean): void;
   /** The graph of topics, or only what's connected to one topic. */
   graph(topic?: string): void;
   /** A topic's prerequisites laid out from foundations to advanced. */
@@ -135,6 +142,10 @@ export interface WorkspaceActions {
   addLink(topic: string): void;
   /** A study chat with another AI, read for weak points (no topic: the AI picks). */
   importChat(topic: string | null): void;
+  /** Saves a topic, with everything in it, as one file to share. */
+  sharePack(topic: string): Promise<void>;
+  /** Adds a shared topic from a file (asks for one when none is given). */
+  addSharedTopic(file?: string | null, parent?: string): Promise<void>;
   /** Opens a video's note at a moment (or YouTube, if it isn't in the library). */
   openVideo(id: string, seconds: number): Promise<void>;
   /** Opens or closes the assistant panel. */
@@ -172,6 +183,8 @@ function tabTitle(tab: Tab): string {
       return `📝 ${baseName(tab.path)}`;
     case "weak":
       return "Weak areas";
+    case "stats":
+      return "Stats";
     case "graph":
       return tab.path ? `Graph: ${baseName(tab.path)}` : "Graph";
     case "prereqs":
@@ -256,6 +269,8 @@ export default function Workspace({
 }) {
   const d = useDialogs();
   const [tree, setTree] = useState<TreeNode[]>([]);
+  const [tourFor, setTourFor] = useState<{ sample: string | null } | null>(null);
+  const [tourOffer, setTourOffer] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
@@ -278,7 +293,9 @@ export default function Workspace({
   const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
   const [linkTopic, setLinkTopic] = useState<string | null>(null);
   const [chatTopic, setChatTopic] = useState<string | null | undefined>(undefined);
+  const [packReq, setPackReq] = useState<{ file: string; parent?: string } | null>(null);
   const nextId = useRef(1);
+  const offerChecked = useRef(false);
   const treeRef = useRef(tree);
   treeRef.current = tree;
 
@@ -287,12 +304,23 @@ export default function Workspace({
       .tree()
       .then((t) => {
         setTree(t);
+        // A brand-new, empty library: offer the sample subject and the tour, once.
+        if (!offerChecked.current) {
+          offerChecked.current = true;
+          let offered = false;
+          try {
+            offered = localStorage.getItem(`studyaid.tourOffered:${vault.path}`) === "1";
+          } catch {
+            /* storage may be unavailable */
+          }
+          if (!t.length && !offered) setTourOffer(true);
+        }
         // Keep search's copy of PDF text up to date, in the background.
         void indexPdfs();
       })
       .catch((e) => d.toast(String(e.message ?? e), true));
     setVersion((v) => v + 1);
-  }, [d]);
+  }, [d, vault.path]);
 
   useEffect(refresh, [refresh]);
 
@@ -307,6 +335,28 @@ export default function Workspace({
   tabsRef.current = tabs;
   const activeRef = useRef(active);
   activeRef.current = active;
+
+  // Time studied: each minute the window is in front and you've done
+  // something in the last two, a minute goes to notes or practice.
+  useEffect(() => {
+    let lastActive = Date.now();
+    const mark = () => {
+      lastActive = Date.now();
+    };
+    const events = ["keydown", "pointerdown", "pointermove", "wheel"] as const;
+    events.forEach((e) => window.addEventListener(e, mark, { passive: true }));
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || !document.hasFocus() || Date.now() - lastActive > 120_000) return;
+      const tab = tabsRef.current.find((t) => t.id === activeRef.current);
+      if (!tab || tab.kind === "settings" || tab.kind === "stats") return;
+      const practice = ["study", "practice", "quiz", "exam"].includes(tab.kind);
+      void api.addStudyMinutes(practice ? "practice" : "notes", 1).catch(() => {});
+    }, 60_000);
+    return () => {
+      window.clearInterval(timer);
+      events.forEach((e) => window.removeEventListener(e, mark));
+    };
+  }, []);
 
   const open = useCallback((target: string, opts: OpenOptions = {}) => {
     let path = target;
@@ -434,6 +484,27 @@ export default function Workspace({
     weakAreas() {
       open("", { kind: "weak", newTab: true });
     },
+    tour(addSample) {
+      void (async () => {
+        let sample: string | null = null;
+        if (addSample) {
+          try {
+            sample = await api.addSampleSubject();
+            refresh();
+          } catch (e) {
+            d.toast(`Couldn't add the sample subject: ${e instanceof Error ? e.message : e}`, true);
+          }
+        } else {
+          sample = treeRef.current.find((n) => n.kind === "topic" && /^Sample Physics( \d+)?$/.test(n.name))?.path ?? null;
+        }
+        setTourFor({ sample });
+      })();
+    },
+    stats() {
+      const existing = tabsRef.current.find((t) => t.kind === "stats");
+      if (existing) setActive(existing.id);
+      else open("", { kind: "stats", newTab: true });
+    },
     graph(topic) {
       refreshAi();
       const existing = tabsRef.current.find((t) => t.kind === "graph");
@@ -552,6 +623,18 @@ export default function Workspace({
     importChat(topic) {
       setChatTopic(topic);
     },
+    async sharePack(topic) {
+      try {
+        const msg = await sharePack(topic);
+        if (msg) d.toast(msg);
+      } catch (e) {
+        d.toast(`Couldn't share ${baseName(topic)}: ${e instanceof Error ? e.message : e}`, true);
+      }
+    },
+    async addSharedTopic(file, parent) {
+      const f = file ?? (await dialogs.pickPack());
+      if (f) setPackReq({ file: f, parent });
+    },
     async openVideo(id, seconds) {
       const hits = await api.search(`v=${id}`).catch(() => []);
       for (const h of hits.filter((h) => h.kind === "note")) {
@@ -607,6 +690,26 @@ export default function Workspace({
   };
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+
+  // A shared topic double-clicked in the file manager, before or while the app runs.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void api
+      .pendingPack()
+      .then((f) => f && setPackReq({ file: f }))
+      .catch(() => {});
+    if (inTauri)
+      void import("@tauri-apps/api/event").then(({ listen }) =>
+        listen<string>("pack-opened", () => {
+          void api.pendingPack().then((f) => f && setPackReq({ file: f }));
+        }).then((un) => (gone ? un() : (stop = un))),
+      );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, []);
 
   // The web view's own right-click menu (Back, Refresh, Print...) would
   // reload or leave the app, so it only shows where it helps: on text
@@ -807,10 +910,22 @@ export default function Workspace({
           {body?.kind === "exams" && <ExamsHome key={body.id} tree={tree} actions={actions} />}
           {body?.kind === "examset" && <ExamSetView key={`${body.id}:${body.path}`} path={body.path} tree={tree} actions={actions} />}
           {body?.kind === "weak" && <WeakAreasView key={body.id} actions={actions} />}
+          {body?.kind === "stats" && <StatsView key={body.id} actions={actions} />}
           {body?.kind === "graph" && <GraphView key={body.id} focus={body.path} actions={actions} />}
           {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
           {body?.kind === "settings" && (
-            <SettingsView settings={settings} onChange={onSettings} vault={vault} onAiChange={refreshAi} />
+            <SettingsView
+              settings={settings}
+              onChange={onSettings}
+              vault={vault}
+              onAiChange={refreshAi}
+              onTour={(addSample) => actions.tour(addSample)}
+              onRestored={() => {
+                // Open notes may show text from before the restore.
+                setTabs((all) => all.filter((t) => t.kind === "settings"));
+                refresh();
+              }}
+            />
           )}
         </div>
       </main>
@@ -826,6 +941,21 @@ export default function Workspace({
       />
       {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
       {linkTopic !== null && <AddLinkModal topic={linkTopic} actions={actions} onClose={() => setLinkTopic(null)} />}
+      {tourOffer && (
+        <TourOffer
+          onAnswer={(yes) => {
+            setTourOffer(false);
+            try {
+              localStorage.setItem(`studyaid.tourOffered:${vault.path}`, "1");
+            } catch {
+              /* storage may be unavailable */
+            }
+            if (yes) actions.tour(true);
+          }}
+        />
+      )}
+      {tourFor && <Tour steps={tourSteps(actions, tourFor.sample)} onDone={() => setTourFor(null)} />}
+      {packReq && <InstallPackModal file={packReq.file} initialParent={packReq.parent} tree={tree} actions={actions} onClose={() => setPackReq(null)} />}
       {chatTopic !== undefined && <ImportChatModal topic={chatTopic} tree={tree} actions={actions} onClose={() => setChatTopic(undefined)} />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
       {generateReq && (

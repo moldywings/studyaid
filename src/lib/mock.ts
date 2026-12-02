@@ -9,6 +9,68 @@ import * as Q from "./mockQuestions";
 import * as G from "./mockGraph";
 
 const files = new Map<string, string | Uint8Array>();
+const packs = new Map<string, { info: { format: number; name: string; exported: string; counts: Record<string, number>; order: Record<string, string[]> }; files: [string, string | Uint8Array][] }>();
+let lastPack: string | null = null;
+const history = new Map<string, { id: string; at: string; text: string }[]>();
+const backups: { info: import("./types").BackupInfo; files: [string, string | Uint8Array][]; dirs: string[] }[] = [];
+function mockBackup(reason: import("./types").BackupInfo["reason"]) {
+  const all = [...files.entries()];
+  const size = all.reduce((n, [, v]) => n + (typeof v === "string" ? v.length : v.byteLength), 0);
+  const at = new Date(Math.max(Date.now(), backups.length ? Date.parse(backups[backups.length - 1].info.at) + 1000 : 0));
+  const info = { format: 1, vault: "Sample vault", at: at.toISOString(), reason, files: all.length, size, file: `backup-${at.getTime()}.zip`, bytes: Math.round(size * 0.4) };
+  backups.push({ info, files: all, dirs: [...dirs] });
+  return info;
+}
+const studyTime = new Map<string, { notes: number; practice: number }>();
+/** A made-up year of studying for the preview, steady from run to run. */
+function mockStats(days: number) {
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const out: import("./types").DayStats[] = [];
+  const now = new Date(`${today()}T12:00:00`);
+  for (let i = 364; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const date = d.toISOString().slice(0, 10);
+    const busy = i < 120 && i > 0 && rand() < (i < 10 ? 1 : 0.6);
+    const cards = busy ? Math.round(rand() * 40) : 0;
+    const questions = busy ? Math.round(rand() * 12) : 0;
+    const added = studyTime.get(date) ?? { notes: 0, practice: 0 };
+    out.push({
+      date,
+      minutes: { notes: (busy ? Math.round(rand() * 40) : 0) + added.notes, practice: (busy ? Math.round(rand() * 30) : 0) + added.practice },
+      cards,
+      cardsMissed: Math.round(cards * (0.35 - Math.min(0.25, (120 - i) / 500)) * rand() * 1.5),
+      questions,
+      questionsRight: Math.round(questions * (0.55 + rand() * 0.35)),
+    });
+  }
+  const studied = (x: (typeof out)[number]) => x.cards + x.questions > 0 || x.minutes.notes + x.minutes.practice >= 5;
+  let streak = 0;
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (studied(out[i])) streak++;
+    else if (i !== out.length - 1) break;
+  }
+  let best = 0;
+  let run = 0;
+  for (const x of out) best = Math.max(best, (run = studied(x) ? run + 1 : 0));
+  return {
+    days: out.slice(-days),
+    streak,
+    bestStreak: best,
+    studiedToday: studied(out[out.length - 1]),
+    subjects: [
+      { subject: "Biology", answers: 1840, right: 1490 },
+      { subject: "Math", answers: 960, right: 700 },
+    ],
+  };
+}
+function snapshot(path: string, text: string) {
+  const list = history.get(path) ?? [];
+  const at = new Date(Math.max(Date.now(), list.length ? Date.parse(list[list.length - 1].at) + 1 : 0));
+  list.push({ id: String(at.getTime()), at: at.toISOString(), text });
+  history.set(path, list.slice(-100));
+}
 const dirs = new Set<string>([""]);
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let vaultOpen = true;
@@ -418,7 +480,81 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   write_note: ({ path, content }: { path: string; content: string }) => {
     if (!path.endsWith(".md")) fail(`${path} is not a note`);
+    const old = files.get(path);
+    if (typeof old === "string" && old !== content && old.trim() && !/\/(Cards|Questions)\//.test(path)) {
+      const list = history.get(path) ?? [];
+      const last = list[list.length - 1];
+      if (!last || Date.now() - Date.parse(last.at) > 10 * 60_000) snapshot(path, old);
+    }
     files.set(path, content);
+  },
+  note_versions: ({ path }: { path: string }) =>
+    [...(history.get(path) ?? [])].reverse().map((v) => ({ id: v.id, at: v.at, chars: v.text.length, preview: (v.text.split("\n").map((l) => l.replace(/^#+/, "").trim()).find((l) => l && l !== "---") ?? "").slice(0, 120) })),
+  read_note_version: ({ path, id }: { path: string; id: string }) => {
+    const v = history.get(path)?.find((x) => x.id === id);
+    if (!v) fail(`${path} version ${id} was not found`);
+    return v.text;
+  },
+  add_study_minutes: ({ kind, minutes }: { kind: "notes" | "practice"; minutes: number }) => {
+    const m = studyTime.get(today()) ?? { notes: 0, practice: 0 };
+    m[kind] += minutes;
+    studyTime.set(today(), m);
+  },
+  study_stats: ({ days }: { days: number }) => mockStats(days),
+  add_sample_subject: () => {
+    // A shorter copy of the desktop app's sample subject.
+    let name = "Sample Physics";
+    for (let n = 2; dirs.has(name); n++) name = `Sample Physics ${n}`;
+    commands.create_topic({ parent: "", name });
+    files.set(`${name}/${name}.md`, `# ${name}\n\nThis subject is here to show you around.\n\n- [[Motion]] covers speed and falling objects.\n- [[Forces]] builds on it with Newton's laws.\n`);
+    const motion = commands.create_topic({ parent: name, name: "Motion" }) as string;
+    files.set(
+      `${motion}/Motion.md`,
+      "# Motion\n\n**Speed** is distance over time.\n\n```plot\ntitle: Height of a ball thrown upward\ny = v*x - 4.9x^2\nv = 15 from 5 to 30\nx: 0 to 6\ny: -5 to 50\n```\n\n| Time (s) | Distance (m) |\n| --- | --- |\n| 0 | 0 |\n| 1 | 4 |\n| 2 | 15 |\n| 3 | 33 |\n\n```chart\ntype: line\n```\n",
+    );
+    const forces = commands.create_topic({ parent: name, name: "Forces" }) as string;
+    files.set(`${forces}/Forces.md`, "# Forces\n\nNet force equals mass times acceleration: $F = ma$. See [[Motion]].\n");
+    commands.set_prerequisites({ topic: forces, prerequisites: [motion] });
+    const card = (topic: string, front: string, back: string) => commands.save_card({ input: { topic, front, back } });
+    card(motion, "What is speed?", "Distance travelled divided by the time taken.");
+    card(motion, "How is velocity different from speed?", "Velocity has a direction as well as a size.");
+    card(forces, "State Newton's second law.", "F = ma.");
+    const q = (topic: string, fields: Partial<QuestionInput>) =>
+      commands.save_question({ input: { path: null, topic, source: null, choices: [], answer: "", explanation: "", variables: [], conditions: [], decimals: null, unit: null, ...fields } });
+    q(motion, { kind: "true-false", prompt: "A ball thrown straight up has zero velocity at the top.", answer: "True" });
+    q(motion, {
+      kind: "multiple-choice",
+      prompt: "A car drives round a roundabout at a steady 30 km/h. What changes?",
+      choices: [
+        { text: "Its speed", correct: false },
+        { text: "Its velocity", correct: true },
+      ],
+    });
+    return name;
+  },
+  list_backups: () => ({ folder: "(in memory)/backups", backups: [...backups].reverse().map((b) => b.info) }),
+  backup_now: () => mockBackup("manual"),
+  restore_backup: ({ file }: { file: string }) => {
+    const b = backups.find((x) => x.info.file === file);
+    if (!b) fail("That backup was not found");
+    const safety = mockBackup("before-restore");
+    files.clear();
+    dirs.clear();
+    b.files.forEach(([k, v]) => files.set(k, v));
+    b.dirs.forEach((x) => dirs.add(x));
+    return safety;
+  },
+  delete_backup: ({ file }: { file: string }) => {
+    const i = backups.findIndex((x) => x.info.file === file);
+    if (i >= 0) backups.splice(i, 1);
+  },
+  restore_note_version: ({ path, id }: { path: string; id: string }) => {
+    const v = history.get(path)?.find((x) => x.id === id);
+    if (!v) fail(`${path} version ${id} was not found`);
+    const cur = files.get(path);
+    if (typeof cur === "string" && cur !== v.text) snapshot(path, cur);
+    files.set(path, v.text);
+    return v.text;
   },
   create_topic: ({ parent: p, name }: { parent: string; name: string }) => {
     const path = join(p, name.trim());
@@ -728,6 +864,67 @@ const commands: Record<string, (a: any) => unknown> = {
     return readExam(path);
   },
   exam_runs: () => examRuns(),
+  // Shared topics: kept in memory, keyed by the made-up file path.
+  export_pack: ({ topic, dest }: { topic: string; dest: string }) => {
+    const name = base(topic);
+    const counts = { topics: 0, notes: 0, files: 0, cards: 0, questions: 0, exams: 0 };
+    let graded = 0;
+    let chats = 0;
+    const isGraded = (d: string) => d.split("/").includes("Exams") && /^graded: true$/m.test((files.get(`${d}/${base(d)}.md`) as string | undefined) ?? "");
+    const gradedDirs = [...dirs].filter((d) => d.startsWith(`${topic}/`) && isGraded(d));
+    graded = gradedDirs.length;
+    for (const d of dirs) {
+      if (!d.startsWith(`${topic}/`) || gradedDirs.some((g) => d === g || d.startsWith(`${g}/`))) continue;
+      const segs = d.slice(topic.length + 1).split("/");
+      if (base(parent(parent(d))) === "Exams") counts.exams++;
+      else if (!segs.some((x) => ["Cards", "Questions", "Attachments", "Exams", "My exams", "Past exams"].includes(x))) counts.topics++;
+    }
+    const out: [string, string | Uint8Array][] = [];
+    for (const [f, data] of files) {
+      if (!f.startsWith(`${topic}/`) || gradedDirs.some((g) => f.startsWith(`${g}/`))) continue;
+      const rel = f.slice(topic.length + 1);
+      let body = data;
+      if (typeof data === "string" && f.endsWith(".md")) {
+        const dir = base(parent(f));
+        if (dir === "Cards" || dir === "Questions") {
+          if (dir === "Cards") counts.cards++;
+          else counts.questions++;
+          body = data.replace(/^(id|due|interval|ease|reps|lapses|last_reviewed):.*\n/gm, "");
+        } else if (/^chat: /m.test(data) && /^imported: /m.test(data)) {
+          chats++;
+          continue;
+        } else counts.notes++;
+      } else counts.files++;
+      out.push([rel, body]);
+    }
+    const info = { format: 1, name, exported: today(), counts, order: {} };
+    packs.set(dest, { info, files: out });
+    lastPack = dest;
+    return { info, gradedLeftOut: graded, chatsLeftOut: chats, embedsAdded: 0, bytes: out.reduce((n, [, b]) => n + (typeof b === "string" ? b.length : b.length), 0) };
+  },
+  read_pack: ({ file }: { file: string }) => {
+    const pk = packs.get(file);
+    if (!pk) fail(`${base(file)} isn't a StudyAid shared topic, or it's damaged.`);
+    return pk!.info;
+  },
+  install_pack: ({ file, parent: where }: { file: string; parent: string }) => {
+    const pk = packs.get(file);
+    if (!pk) fail(`${base(file)} isn't a StudyAid shared topic, or it's damaged.`);
+    const name = pk!.info.name;
+    let target = where ? `${where}/${name}` : name;
+    for (let n = 2; dirs.has(target); n++) target = where ? `${where}/${name} ${n}` : `${name} ${n}`;
+    const newName = base(target);
+    for (const [rel, body] of pk!.files) {
+      const r = rel === `${name}.md` ? `${newName}.md` : rel;
+      const path = `${target}/${r}`;
+      for (let d = parent(path); d && !dirs.has(d); d = parent(d)) dirs.add(d);
+      files.set(path, typeof body === "string" && /\/(Cards|Questions)\/[^/]+\.md$/.test(path) ? body.replace(/^---\n/, `---\nid: ${Math.random().toString(36).slice(2)}\n`) : body);
+    }
+    dirs.add(target);
+    return target;
+  },
+  pending_pack: () => null,
+  mock_last_pack: () => lastPack,
   review_preview: ({ path }: { path: string }) => {
     const s = parseCard(path).schedule;
     return {

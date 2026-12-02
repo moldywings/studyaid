@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { splitFrontmatter } from "../lib/markdown";
 import { baseName, parentOf, stripExt } from "../lib/paths";
 import Markdown from "./Markdown";
+import NoteHistory from "./NoteHistory";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
@@ -35,6 +36,7 @@ export default function NoteView({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [history, setHistory] = useState(false);
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
@@ -178,6 +180,16 @@ export default function NoteView({
             </button>
           )}
           <button
+            className="history-button"
+            title="Earlier versions of this note"
+            onClick={async () => {
+              await flush();
+              setHistory(true);
+            }}
+          >
+            History
+          </button>
+          <button
             className="toggle"
             title="Switch between reading and editing (Ctrl+E)"
             onClick={() => {
@@ -244,6 +256,19 @@ export default function NoteView({
             </p>
           )}
         </div>
+      )}
+      {history && (
+        <NoteHistory
+          path={path}
+          current={text}
+          onClose={() => setHistory(false)}
+          onRestore={(t, at) => {
+            setText(t);
+            setHistory(false);
+            actions.refresh();
+            d.toast(`Restored the version from ${at}. The text it replaced is in the history too.`);
+          }}
+        />
       )}
       {selection && !editing && (
         <div className="selection-action" style={{ left: selection.x, top: selection.y }} onMouseDown={(e) => e.preventDefault()}>

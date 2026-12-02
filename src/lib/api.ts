@@ -25,6 +25,11 @@ import type {
   ExamGroup,
   ExamPart,
   ExamQuestion,
+  ExportResult,
+  NoteVersion,
+  BackupInfo,
+  StudyStats,
+  PackInfo,
   KeyQuestion,
   ExamRun,
   ExamSet,
@@ -110,6 +115,16 @@ export const api = {
     return data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
   },
   writeNote: (path: string, content: string) => call<void>("write_note", { path, content }),
+  noteVersions: (path: string) => call<NoteVersion[]>("note_versions", { path }),
+  readNoteVersion: (path: string, id: string) => call<string>("read_note_version", { path, id }),
+  restoreNoteVersion: (path: string, id: string) => call<string>("restore_note_version", { path, id }),
+  addSampleSubject: () => call<string>("add_sample_subject"),
+  studyStats: (days: number) => call<StudyStats>("study_stats", { days }),
+  addStudyMinutes: (kind: "notes" | "practice", minutes: number) => call<void>("add_study_minutes", { kind, minutes }),
+  listBackups: () => call<{ folder: string; backups: BackupInfo[] }>("list_backups"),
+  backupNow: () => call<BackupInfo>("backup_now"),
+  restoreBackup: (file: string) => call<BackupInfo>("restore_backup", { file }),
+  deleteBackup: (file: string) => call<void>("delete_backup", { file }),
   createTopic: (parent: string, name: string) => call<string>("create_topic", { parent, name }),
   createNote: (topic: string, name: string) => call<string>("create_note", { topic, name }),
   rename: (path: string, newName: string) => call<string>("rename_entry", { path, newName }),
@@ -180,6 +195,14 @@ export const api = {
   /** For a graded paper: the exam uploaded earlier that holds its answer key (null for none). */
   setExamKeyExam: (path: string, keyExam: string | null) => call<ExamSet>("set_exam_key_exam", { path, keyExam }),
   examRuns: () => call<ExamRun[]>("exam_runs"),
+
+  /** Writes a topic, with everything in it, to a shared-topic file at `dest`. */
+  exportPack: (topic: string, dest: string) => call<ExportResult>("export_pack", { topic, dest }),
+  readPack: (file: string) => call<PackInfo>("read_pack", { file }),
+  /** Adds a shared topic inside `parent` ("" for its own subject); returns its path. */
+  installPack: (file: string, parent: string) => call<string>("install_pack", { file, parent }),
+  /** A shared topic the app was opened with (double-clicked), once. */
+  pendingPack: () => call<string | null>("pending_pack"),
 
   graph: (withNotes: boolean) => call<Graph>("graph", { withNotes }),
   /** The graph view's saved settings and dot positions for this library (null if none). */
@@ -259,6 +282,24 @@ export const dialogs = {
     if (!inTauri) return null;
     const { open } = await import("@tauri-apps/plugin-dialog");
     const r = await open({ directory: true, multiple: false, title });
+    return typeof r === "string" ? r : null;
+  },
+  /** Where to save a shared topic. In the browser preview, a made-up path. */
+  async savePack(name: string): Promise<string | null> {
+    if (!inTauri) return `Downloads/${name}.studypack`;
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const r = await save({ title: "Share this topic as a file", defaultPath: `${name}.studypack`, filters: [{ name: "StudyAid shared topic", extensions: ["studypack"] }] });
+    if (!r) return null;
+    return r.toLowerCase().endsWith(".studypack") ? r : `${r}.studypack`;
+  },
+  /** Picks a shared-topic file. In the browser preview, the last one made. */
+  async pickPack(): Promise<string | null> {
+    if (!inTauri) {
+      const mock = (globalThis as { __studyaidMock?: (cmd: string, args: unknown) => Promise<unknown> }).__studyaidMock;
+      return ((await mock?.("mock_last_pack", {})) as string | null) ?? null;
+    }
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const r = await open({ multiple: false, title: "Add a shared topic", filters: [{ name: "StudyAid shared topic", extensions: ["studypack"] }] });
     return typeof r === "string" ? r : null;
   },
   async pickFiles(title: string, extensions: string[]): Promise<string[]> {

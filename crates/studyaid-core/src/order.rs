@@ -55,7 +55,7 @@ impl Move {
 type Order = BTreeMap<String, Vec<String>>;
 
 impl Vault {
-    fn load_order(&self) -> Order {
+    pub(crate) fn load_order(&self) -> Order {
         fs::read_to_string(self.app_dir().join(ORDER_FILE))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
@@ -208,6 +208,7 @@ impl Vault {
                 return Err(Error::AlreadyExists(new_rel));
             }
             fs::rename(&from, &to).at(&from)?;
+            self.history_moved(rel, &new_rel)?;
             if is_dir {
                 self.topic_moved(rel, &new_rel)?;
             }

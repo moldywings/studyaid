@@ -65,6 +65,10 @@ export interface Settings {
   /** Default number of questions in a new exam. */
   examQuestions: number;
   checkForUpdates: boolean;
+  /** Back the vault up automatically. */
+  backups: boolean;
+  backupEveryHours: number;
+  backupsKept: number;
 }
 
 export interface VaultInfo {
@@ -96,6 +100,9 @@ export const DEFAULT_SETTINGS: Settings = {
   newCardsPerSession: 20,
   examQuestions: 20,
   checkForUpdates: true,
+  backups: true,
+  backupEveryHours: 24,
+  backupsKept: 14,
 };
 
 // ---- AI ---------------------------------------------------------------------
@@ -341,6 +348,34 @@ export interface WeakAreas {
   papers: PaperStat[];
 }
 
+// ---- Shared topics -------------------------------------------------------
+
+export interface PackCounts {
+  topics: number;
+  notes: number;
+  files: number;
+  cards: number;
+  questions: number;
+  exams: number;
+}
+
+/** What a shared-topic file holds. */
+export interface PackInfo {
+  format: number;
+  name: string;
+  exported: string;
+  counts: PackCounts;
+  order: Record<string, string[]>;
+}
+
+export interface ExportResult {
+  info: PackInfo;
+  gradedLeftOut: number;
+  chatsLeftOut: number;
+  embedsAdded: number;
+  bytes: number;
+}
+
 // ---- Graph and prerequisites ----------------------------------------------
 
 /** "idea" dots are a topic's key ideas, added in the graph view. */
@@ -501,4 +536,41 @@ export interface ExampleQuestion {
   kind: QuestionKind;
   prompt: string;
   answer: string;
+}
+
+/** A saved earlier version of a note. */
+export interface NoteVersion {
+  id: string;
+  at: string;
+  chars: number;
+  preview: string;
+}
+
+/** A backup of the whole library. */
+export interface BackupInfo {
+  format: number;
+  vault: string;
+  at: string;
+  reason: "auto" | "manual" | "before-restore";
+  files: number;
+  size: number;
+  file: string;
+  bytes: number;
+}
+
+export interface DayStats {
+  date: string;
+  minutes: { notes: number; practice: number };
+  cards: number;
+  cardsMissed: number;
+  questions: number;
+  questionsRight: number;
+}
+
+export interface StudyStats {
+  days: DayStats[];
+  streak: number;
+  bestStreak: number;
+  studiedToday: boolean;
+  subjects: { subject: string; answers: number; right: number }[];
 }

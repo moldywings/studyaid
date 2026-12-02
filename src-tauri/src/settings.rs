@@ -26,6 +26,12 @@ pub struct Settings {
     pub exam_questions: usize,
     /// Look for a new version of StudyAid when the app starts.
     pub check_for_updates: bool,
+    /// Back the vault up automatically.
+    pub backups: bool,
+    /// Hours between automatic backups.
+    pub backup_every_hours: u32,
+    /// Automatic backups kept per vault.
+    pub backups_kept: usize,
     pub ai: AiSettings,
 }
 
@@ -77,6 +83,9 @@ impl Default for Settings {
             new_cards_per_session: 20,
             exam_questions: 20,
             check_for_updates: true,
+            backups: true,
+            backup_every_hours: 24,
+            backups_kept: 14,
             ai: AiSettings::default(),
         }
     }

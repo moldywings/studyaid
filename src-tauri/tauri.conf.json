@@ -34,6 +34,15 @@
       "icons/icon.ico"
     ],
     "category": "Education",
+    "fileAssociations": [
+      {
+        "ext": ["studypack"],
+        "name": "StudyAid shared topic",
+        "description": "A topic shared from StudyAid",
+        "role": "Editor",
+        "mimeType": "application/x-studyaid-pack"
+      }
+    ],
     "shortDescription": "Organize your study material and learn it with flashcards.",
     "longDescription": "StudyAid keeps your notes, PDFs and flashcards in a plain-file vault that also opens in Obsidian."
   },

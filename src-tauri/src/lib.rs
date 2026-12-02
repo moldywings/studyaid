@@ -1,10 +1,11 @@
 //! The desktop shell: exposes the core library to the UI as Tauri commands.
 
 mod ai;
+mod backups;
 mod office;
-mod web;
 mod secrets;
 mod settings;
+mod web;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -29,11 +30,68 @@ use settings::Settings;
 #[derive(Default)]
 pub(crate) struct AppState {
     vault: Mutex<Option<Vault>>,
+    /// A shared topic the app was opened with, waiting for the window to ask.
+    pending_pack: Mutex<Option<String>>,
 }
 
-type CmdResult<T> = Result<T, String>;
+/// The first `.studypack` file among command-line arguments.
+fn pack_in_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
+    args.into_iter().skip(1).find(|a| {
+        a.to_lowercase()
+            .ends_with(&format!(".{}", studyaid_core::pack::PACK_EXT))
+    })
+}
 
-fn err(e: impl std::fmt::Display) -> String {
+/// Hands a shared topic to the window: kept until asked for, and announced
+/// in case the window is already listening.
+#[cfg(desktop)]
+fn offer_pack(app: &tauri::AppHandle, path: String) {
+    use tauri::Emitter;
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut p) = state.pending_pack.lock() {
+            *p = Some(path.clone());
+        }
+    }
+    let _ = app.emit("pack-opened", path);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// A shared topic the app was opened with, once.
+#[tauri::command]
+fn pending_pack(state: State<AppState>) -> CmdResult<Option<String>> {
+    Ok(state.pending_pack.lock().map_err(err)?.take())
+}
+
+/// Writes a topic, with everything in it, to a shared-topic file.
+#[tauri::command]
+fn export_pack(
+    state: State<AppState>,
+    topic: String,
+    dest: String,
+) -> CmdResult<studyaid_core::pack::ExportResult> {
+    with_vault(&state, |v| {
+        v.export_pack(&topic, &PathBuf::from(&dest), today())
+    })
+}
+
+/// What a shared-topic file holds.
+#[tauri::command]
+fn read_pack(file: String) -> CmdResult<studyaid_core::pack::PackInfo> {
+    Vault::read_pack(&PathBuf::from(file)).map_err(err)
+}
+
+/// Adds a shared topic to the library inside `parent`.
+#[tauri::command]
+fn install_pack(state: State<AppState>, file: String, parent: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.install_pack(&PathBuf::from(&file), &parent))
+}
+
+pub(crate) type CmdResult<T> = Result<T, String>;
+
+pub(crate) fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
@@ -231,6 +289,24 @@ fn write_note(state: State<AppState>, path: String, content: String) -> CmdResul
 }
 
 #[tauri::command]
+fn note_versions(
+    state: State<AppState>,
+    path: String,
+) -> CmdResult<Vec<studyaid_core::history::NoteVersion>> {
+    with_vault(&state, |v| v.note_versions(&path))
+}
+
+#[tauri::command]
+fn read_note_version(state: State<AppState>, path: String, id: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.read_note_version(&path, &id))
+}
+
+#[tauri::command]
+fn restore_note_version(state: State<AppState>, path: String, id: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.restore_note_version(&path, &id))
+}
+
+#[tauri::command]
 fn create_topic(state: State<AppState>, parent: String, name: String) -> CmdResult<String> {
     with_vault(&state, |v| v.create_topic(&parent, &name))
 }
@@ -310,7 +386,10 @@ fn replace_file(state: State<AppState>, request: tauri::ipc::Request<'_>) -> Cmd
 }
 
 #[tauri::command]
-fn write_file(state: State<AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<Option<String>> {
+fn write_file(
+    state: State<AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<Option<String>> {
     let path = header(&request, "path")?;
     let keep_copy = header(&request, "keep-copy").is_ok_and(|v| v == "1");
     let data = body(&request)?;
@@ -481,6 +560,21 @@ fn weak_areas(state: State<AppState>, days: u32, topic: Option<String>) -> CmdRe
 }
 
 #[tauri::command]
+fn study_stats(state: State<AppState>, days: u32) -> CmdResult<studyaid_core::stats::StudyStats> {
+    with_vault(&state, |v| Ok(v.study_stats(today(), days)))
+}
+
+#[tauri::command]
+fn add_sample_subject(state: State<AppState>) -> CmdResult<String> {
+    with_vault(&state, |v| v.add_sample_subject(today()))
+}
+
+#[tauri::command]
+fn add_study_minutes(state: State<AppState>, kind: String, minutes: u32) -> CmdResult<()> {
+    with_vault(&state, |v| v.add_study_minutes(today(), &kind, minutes))
+}
+
+#[tauri::command]
 fn list_exams(state: State<AppState>) -> CmdResult<Vec<ExamSet>> {
     with_vault(&state, |v| v.list_exams())
 }
@@ -528,7 +622,10 @@ fn save_graph_layout(state: State<AppState>, layout: serde_json::Value) -> CmdRe
 }
 
 #[tauri::command]
-fn topic_links(state: State<AppState>, topic: String) -> CmdResult<studyaid_core::links::TopicLinks> {
+fn topic_links(
+    state: State<AppState>,
+    topic: String,
+) -> CmdResult<studyaid_core::links::TopicLinks> {
     with_vault(&state, |v| v.topic_links(&topic))
 }
 
@@ -551,7 +648,11 @@ fn prerequisite_chain(
 }
 
 #[tauri::command]
-fn add_related(state: State<AppState>, topic: String, other: String) -> CmdResult<studyaid_core::links::TopicLinks> {
+fn add_related(
+    state: State<AppState>,
+    topic: String,
+    other: String,
+) -> CmdResult<studyaid_core::links::TopicLinks> {
     with_vault(&state, |v| v.add_related(&topic, &other))
 }
 
@@ -567,11 +668,16 @@ fn dismiss_link(state: State<AppState>, a: String, b: String) -> CmdResult<()> {
 
 #[tauri::command]
 fn topic_material(state: State<AppState>, topic: String) -> CmdResult<String> {
-    with_vault(&state, |v| v.topic_material(&topic, studyaid_core::ai::concepts::MAX_MATERIAL))
+    with_vault(&state, |v| {
+        v.topic_material(&topic, studyaid_core::ai::concepts::MAX_MATERIAL)
+    })
 }
 
 #[tauri::command]
-fn concept_map(state: State<AppState>, topic: String) -> CmdResult<Option<studyaid_core::ai::concepts::ConceptMap>> {
+fn concept_map(
+    state: State<AppState>,
+    topic: String,
+) -> CmdResult<Option<studyaid_core::ai::concepts::ConceptMap>> {
     with_vault(&state, |v| Ok(v.concept_map(&topic)))
 }
 
@@ -585,7 +691,11 @@ fn save_concept_map(
 }
 
 #[tauri::command]
-fn set_exam_key_exam(state: State<AppState>, path: String, key_exam: Option<String>) -> CmdResult<ExamSet> {
+fn set_exam_key_exam(
+    state: State<AppState>,
+    path: String,
+    key_exam: Option<String>,
+) -> CmdResult<ExamSet> {
     with_vault(&state, |v| v.set_exam_key_exam(&path, key_exam.as_deref()))
 }
 
@@ -627,7 +737,23 @@ fn deck_summary(state: State<AppState>, topic: String) -> CmdResult<DeckSummary>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Opening a shared topic while StudyAid runs starts a second copy;
+    // it hands the file to the first one and quits.
+    #[cfg(desktop)]
+    let builder =
+        builder.plugin(tauri_plugin_single_instance::init(
+            |app, args, _cwd| match pack_in_args(args) {
+                Some(path) => offer_pack(app, path),
+                None => {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                }
+            },
+        ));
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -640,11 +766,21 @@ pub fn run() {
             // reqwest and the updater both use rustls; pick its crypto once.
             let _ = rustls::crypto::ring::default_provider().install_default();
             app.manage(AppState::default());
+            if let Some(path) = pack_in_args(std::env::args()) {
+                if let Ok(mut p) = app.state::<AppState>().pending_pack.lock() {
+                    *p = Some(path);
+                }
+            }
             app.manage(ai::AiState::new());
+            backups::start_schedule(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             startup,
+            pending_pack,
+            export_pack,
+            read_pack,
+            install_pack,
             graph,
             topic_links,
             set_prerequisites,
@@ -658,6 +794,13 @@ pub fn run() {
             topic_material,
             concept_map,
             save_concept_map,
+            backups::list_backups,
+            study_stats,
+            add_sample_subject,
+            add_study_minutes,
+            backups::backup_now,
+            backups::restore_backup,
+            backups::delete_backup,
             ai::ai_estimate_concepts,
             ai::ai_concepts,
             save_settings,
@@ -693,6 +836,9 @@ pub fn run() {
             read_text,
             read_bytes,
             write_note,
+            note_versions,
+            read_note_version,
+            restore_note_version,
             create_topic,
             create_note,
             rename_entry,
@@ -739,6 +885,20 @@ pub fn run() {
             study_queue,
             deck_summary,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running StudyAid");
+        .build(tauri::generate_context!())
+        .expect("error while starting StudyAid")
+        .run(|_app, _event| {
+            // On macOS a double-clicked file arrives as an event.
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                for url in urls {
+                    if let Ok(path) = url.to_file_path() {
+                        let path = path.to_string_lossy().to_string();
+                        if pack_in_args(["".to_string(), path.clone()]).is_some() {
+                            offer_pack(_app, path);
+                        }
+                    }
+                }
+            }
+        });
 }

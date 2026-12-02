@@ -6,6 +6,7 @@
 //! and reused by the mobile app later.
 
 pub mod ai;
+pub mod backup;
 pub mod cards;
 pub mod chats;
 pub mod error;
@@ -14,16 +15,20 @@ pub mod expr;
 pub mod frontmatter;
 pub mod graph;
 pub mod graph_layout;
+pub mod history;
 pub mod ideas;
 pub mod known_vaults;
 pub mod links;
 pub mod look;
 pub mod order;
+pub mod pack;
 pub mod paths;
 pub mod pdftext;
 pub mod questions;
+pub mod sample;
 pub mod search;
 pub mod srs;
+pub mod stats;
 pub mod vault;
 pub mod weak;
 

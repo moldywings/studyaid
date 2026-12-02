@@ -385,11 +385,15 @@ impl Vault {
 
     /// Sets (or clears) the earlier exam a graded paper is marked against.
     pub fn set_exam_key_exam(&self, path: &str, key_exam: Option<&str>) -> Result<ExamSet> {
-        let key_exam = key_exam.map(|k| k.trim().trim_matches('/')).filter(|k| !k.is_empty());
+        let key_exam = key_exam
+            .map(|k| k.trim().trim_matches('/'))
+            .filter(|k| !k.is_empty());
         if let Some(k) = key_exam {
             self.read_exam(k)?;
             if k == path.trim_matches('/') {
-                return Err(Error::Refused("An exam can't be its own answer key.".into()));
+                return Err(Error::Refused(
+                    "An exam can't be its own answer key.".into(),
+                ));
             }
         }
         self.edit_exam_note(path, |doc| match key_exam {
@@ -438,6 +442,7 @@ impl Vault {
             fs::create_dir_all(parent).at(parent)?;
         }
         fs::rename(&from_abs, &to_abs).at(&from_abs)?;
+        self.history_moved(path, &to)?;
         self.topic_moved(path, &to)?;
         Ok(to)
     }

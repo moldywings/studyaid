@@ -3576,3 +3576,96 @@ h1 .graded-pill {
 .assistant-msg.is-quiet p {
   margin: 0;
 }
+
+/* ---- Weak areas by subject and topic ---- */
+.weak-subject {
+  margin-top: 22px;
+}
+.weak-subject h3 {
+  margin-bottom: 6px;
+}
+.weak-topics {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+.weak-topic {
+  border-bottom: 1px solid var(--border);
+}
+.weak-topic-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+}
+.weak-toggle {
+  width: 22px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+}
+.weak-topic-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.weak-topic-row .accuracy {
+  min-width: 170px;
+}
+.weak-counts {
+  min-width: 96px;
+  text-align: right;
+}
+.weak-topic-detail {
+  padding: 0 0 10px 32px;
+}
+.weak-topic-detail .weak-items {
+  margin: 0;
+}
+.weak-items li {
+  flex-wrap: wrap;
+}
+.weak-items li:last-child {
+  border-bottom: none;
+}
+.weak-why {
+  flex-basis: 100%;
+  padding-left: 4px;
+  color: var(--danger);
+}
+.weak-papers {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+}
+.weak-papers li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+.weak-subject-papers {
+  padding: 6px 0 0 32px;
+}
+.same-as-pill {
+  background: var(--accent-soft, var(--bg-alt));
+}
+.why-field {
+  margin-top: 6px;
+}
+.key-exam-select {
+  margin-left: 8px;
+}
+@media (max-width: 640px) {
+  .weak-topic-row {
+    flex-wrap: wrap;
+  }
+  .weak-topic-row .accuracy {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+}

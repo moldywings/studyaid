@@ -147,11 +147,19 @@ Speed = distance ÷ time = {{d}} ÷ {{t}} = {{v}} km/h.
   no variables, so they're checked automatically. Anything that can't be marked automatically becomes a short answer
   rather than being dropped, and the student checks every question before it's saved. Runs of an uploaded exam use
   the id `<exam folder>#<time>`.
-- **Graded work** is an uploaded exam whose note has `graded: true`: the paper is the student's own work with the
-  grader's marks. Reading it also asks for each problem's `myAnswer`, `earned`/`possible` marks (from the marks on
-  the paper, judged by the model when there are none) and the grader's comments. When the questions are saved, the
-  marks are logged as one run of that exam (`<exam folder>#graded-<time>`, score = earned / possible, right only with
-  full marks), so lost points count in weak areas, and a "My marks" table goes into the exam's note.
+- **Graded work** is an uploaded exam whose note has `graded: true`: the paper is the student's own work, already
+  marked by the teacher. Its main purpose is finding weak areas, so it is never graded again: the model reads each
+  problem's `myAnswer`, the teacher's `earned`/`possible` marks (a problem with no mark counts as full marks), the
+  teacher's comments, and `why` marks were lost. The paper can name an exam uploaded earlier as its answer key
+  (`key-exam: "<exam folder>"` in its note, set when uploading or on the exam's page). The key's saved problems are
+  then sent as `<key_questions>`, and a paper problem that is one of them comes back with `sameAs` (the key's number)
+  and no question text: no copy is made, and the marks are logged against the key's own question. Each mark is
+  logged as one run of the paper (`<exam folder>#graded-<time>`, score = earned / possible, right only with full
+  marks, plus `why` and `myAnswer` in `attempts.jsonl` for the tutor to read later), and a "My marks" table with a
+  "Why I lost marks" column goes into the paper's note.
+- **Weak areas** are grouped by subject, then topic (weakest first). Each topic opens to the problems and cards
+  missed there, with the reason marks were lost and the graded paper it was missed on, and the graded papers filed
+  under that topic (date, score, problems lost).
 - **Problems modeled on past exams** (`ai/tasks.rs::modeled_request`): when the topics picked for a new exam (or their
   subtopics) have uploaded, past or graded exams, exam setup offers to have the stronger model write new problems
   like them. It gets the exams' problems as numbered examples (alternating between exams, up to about 40,000
@@ -203,7 +211,11 @@ answers with a short reply and a list of steps from a fixed set:
 
 - library changes: `create_topic`, `create_note`, `append_note`, `rename`, `move`, `reorder`, `trash`;
 - things to open: `open`, `study`, `quiz`, `exam`, `make_cards`, `make_questions` (the last two open the usual
-  card or question writer, so its own confirm and review still apply).
+  card or question writer, so its own confirm and review still apply);
+- `look` at a note, topic or PDF (`look.rs`): the app fetches it and asks again with what it saw in a
+  `<looked_at>` block, up to 3 rounds of at most 8 looks. A note comes with its links and where they go; a topic with
+  its own note (the overview page), its prerequisites, related topics, what needs it, and what's inside it; a PDF
+  with its saved text. So the assistant never has to ask you to paste something that's already in your library.
 
 Nothing in the library changes until you approve. The app first tries the steps in order against a model of the
 library (`src/lib/assistant.ts`), so a step that can't work (a missing topic, a name that's taken, a topic moved into
@@ -352,8 +364,17 @@ graph" on a topic page). Every topic is a dot, colored by subject and sized by h
 cards, questions); notes and PDFs can be shown as dots too. Lines: `[[links]]` in notes, cards and questions,
 topics inside topics, related topics (dotted), prerequisites (arrows from the prerequisite to the topic that needs
 it) and suggestions (dashed). Physics is d3-force on a canvas: drag dots, pan, scroll to zoom, hover to highlight
-what's connected, click to open. The panel has search, which lines and dots to show, subject filters, color by
-subject or by how well you know it (weak-areas data), and a local view of what's within 1 to 3 steps of one topic.
+what's connected, click for a card (double-click opens). The panel has search (names only, accents ignored, ↑/↓ and
+Enter to fly to a result), which lines and dots to show, a folder filter, color by subject or by how well you know it
+(weak-areas data), and a local view of what's within 1 to 3 steps of one topic.
+
+The engine (`src/graph/`) is the app's one graph, and the tutor's knowledge layer will be drawn by it too rather than
+by a second graph. `renderer.ts` draws on one canvas with one animation loop that only redraws when something moves:
+camera glides for zoom and fit, names that fade in by zoom, and soft colored regions behind subject or topic groups.
+`layout.ts` builds the d3-force simulation from the settings, including orientation: free, bottom up (foundations at
+the bottom, levels worked out from prerequisites, ideas and topics inside topics) or middle out (rings by level).
+`settings.ts` holds the settings (display, groups, physics, orientation) with their ranges. The settings and the dot
+positions are saved per library in `.studyaid/graph.json`, and positions follow moved topics.
 
 **Suggested links** are worked out on the computer with no AI: each topic's text (notes, cards, questions, saved PDF
 text) is turned into TF-IDF word weights (its 200 most telling words), topics are compared by cosine similarity, and

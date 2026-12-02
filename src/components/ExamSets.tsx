@@ -268,7 +268,16 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
         </div>
         <div>
           <span className="muted small">Answer key</span>
-          {set.key.length ? set.key.map(fileChip) : <span className="muted small"> none</span>}
+          {set.keyExam ? (
+            <button className="file-chip" onClick={() => actions.open(set.keyExam!, { kind: "examset" })}>
+              📋 {baseName(set.keyExam)}
+            </button>
+          ) : set.key.length ? (
+            set.key.map(fileChip)
+          ) : (
+            <span className="muted small"> none</span>
+          )}
+          {set.graded && <KeyExamChoice set={set} onChange={setSet} />}
         </div>
         {set.graded && set.note && (
           <div>
@@ -413,6 +422,28 @@ async function storeFiles(folder: string, files: Picked[]): Promise<string[]> {
   return out;
 }
 
+/** Exams uploaded earlier that can serve as a graded paper's answer key: not graded work, not itself. */
+function useKeyExams(except: string | null, subject: string) {
+  const [exams, setExams] = useState<ExamSet[]>([]);
+  useEffect(() => {
+    api
+      .listExams()
+      .then((all) => {
+        const top = (t: string) => t.split("/")[0];
+        setExams(
+          all
+            .filter((e) => !e.graded && e.path !== except)
+            // The same subject first, then the rest by name.
+            .sort((a, b) => Number(top(b.topic) === subject) - Number(top(a.topic) === subject) || a.path.localeCompare(b.path)),
+        );
+      })
+      .catch(() => setExams([]));
+  }, [except, subject]);
+  return exams;
+}
+
+const examLabel = (e: ExamSet) => `${e.name} (${e.topic.split("/").join(" › ")}${e.questions ? `, ${e.questions} problems` : ", no problems yet"})`;
+
 export function UploadExamModal({
   tree,
   initialTopic,
@@ -434,6 +465,9 @@ export function UploadExamModal({
   const [graded, setGraded] = useState(initialGraded);
   const [paper, setPaper] = useState<Picked[]>([]);
   const [key, setKey] = useState<Picked[]>([]);
+  /** For graded work: an exam uploaded earlier whose problems and answers this paper uses. */
+  const [keyExam, setKeyExam] = useState("");
+  const keyExams = useKeyExams(null, topic.split("/")[0]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -446,9 +480,11 @@ export function UploadExamModal({
     try {
       const set = await api.createExam(topic, shownName.trim(), group);
       const paperPaths = await storeFiles(set.path, paper);
-      const keyPaths = await storeFiles(set.path, key);
+      const useKeyExam = graded && !!keyExam;
+      const keyPaths = useKeyExam ? [] : await storeFiles(set.path, key);
       await api.setExamFiles(set.path, paperPaths, keyPaths);
       if (graded) await api.setExamGraded(set.path, true);
+      if (useKeyExam) await api.setExamKeyExam(set.path, keyExam);
       actions.refresh();
       onClose();
       actions.open(set.path, { kind: "examset", newTab: true });
@@ -468,12 +504,12 @@ export function UploadExamModal({
         </div>
         <p className="muted small">
           {graded
-            ? "Upload work you've had graded (PDFs, Word files, scans or photos), with the answer key if you have one. "
+            ? "Upload a paper your teacher has already marked (PDFs, Word files, scans or photos). If you uploaded its exam or answer key before, pick it, so the problems aren't added twice. "
             : "Upload a quiz or exam and its answer key (PDFs, Word files, scans or photos). "}
           {!actions.ai.ready
             ? "Once AI is set up, it can read them into questions for you; you can also add questions by hand."
             : graded
-              ? "Your AI then reads each problem, your answer and your marks. The problems become questions you can retake, and the ones you lost points on count in your weak areas."
+              ? "Your AI doesn't grade it again: it reads the teacher's marks, notes which problems you got right and wrong and why, and the ones you lost points on show in your weak areas."
               : "Your AI then reads them into questions, matched to the key, for you to check."}
         </p>
         <label className="checkbox graded-choice">
@@ -498,7 +534,30 @@ export function UploadExamModal({
           files={paper}
           onChange={setPaper}
         />
-        <FilePicker label="Answer key (optional)" hint="If the answers are in the paper itself, leave this empty." files={key} onChange={setKey} />
+        {graded && (
+          <label className="field">
+            <span>Answer key</span>
+            <select value={keyExam} onChange={(e) => setKeyExam(e.target.value)} aria-label="Answer key">
+              <option value="">Upload it here, or there isn't one</option>
+              {keyExams.length > 0 && (
+                <optgroup label="Use an exam I uploaded before">
+                  {keyExams.map((e) => (
+                    <option key={e.path} value={e.path}>
+                      {examLabel(e)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </label>
+        )}
+        {graded && keyExam ? (
+          <p className="muted small key-exam-hint">
+            Problems that are already in {baseName(keyExam)} are matched to it, not added again. Only your marks and the reasons you lost points are saved.
+          </p>
+        ) : (
+          <FilePicker label="Answer key (optional)" hint="If the answers are in the paper itself, leave this empty." files={key} onChange={setKey} />
+        )}
         <label className="field">
           <span>Name</span>
           <input value={shownName} onChange={(e) => setName(e.target.value)} placeholder="Unit 3 quiz" />
@@ -537,6 +596,9 @@ type Draft = QuestionFields & {
   earned?: number | null;
   possible?: number | null;
   feedback?: string;
+  why?: string;
+  /** The answer key's problem number this is the same as (graded paper with an earlier key). */
+  sameAs?: string;
 };
 
 /** Marks as text: 3/5, 2.5/4. */
@@ -546,7 +608,9 @@ const marks = (q: { earned?: number | null; possible?: number | null }) =>
 /** The graded paper's results, as a section for the exam's note. */
 function marksSection(items: Draft[]) {
   const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
-  const rows = items.map((q) => `| ${cell(q.number || "")} | ${cell(marks(q) || "?")} | ${cell(q.myAnswer || "")} | ${cell(q.feedback || "")} |`);
+  const rows = items.map(
+    (q) => `| ${cell(q.number || "")} | ${cell(marks(q) || "?")} | ${cell(q.myAnswer || "")} | ${cell(q.why || "")} | ${cell(q.feedback || "")} |`,
+  );
   const got = items.reduce((n, q) => n + (q.earned != null && q.possible ? q.earned : 0), 0);
   const of = items.reduce((n, q) => n + (q.earned != null && q.possible ? q.possible : 0), 0);
   return [
@@ -554,8 +618,8 @@ function marksSection(items: Draft[]) {
     "",
     of ? `${+got.toFixed(2)} out of ${+of.toFixed(2)} (${Math.round((got / of) * 100)}%)` : "",
     "",
-    "| Question | Marks | My answer | Comments |",
-    "| --- | --- | --- | --- |",
+    "| Question | Marks | My answer | Why I lost marks | Teacher's comments |",
+    "| --- | --- | --- | --- | --- |",
     ...rows,
     "",
   ].join("\n");
@@ -599,6 +663,19 @@ export function ReadExamModal({
   const paperFiles = set ? (set.paper.length ? set.paper : set.files.filter((f) => !set.key.includes(f))) : [];
   const graded = !!set?.graded;
   const keyFiles = set?.key ?? [];
+  // A graded paper's answer key, when it's an exam uploaded earlier: its saved problems.
+  const [keyQuestions, setKeyQuestions] = useState<Question[]>([]);
+  const keyExam = graded ? (set?.keyExam ?? null) : null;
+  useEffect(() => {
+    if (!keyExam) return setKeyQuestions([]);
+    api
+      .listQuestions(keyExam, false)
+      .then(setKeyQuestions)
+      .catch(() => setKeyQuestions([]));
+  }, [keyExam]);
+  const keyNumber = (q: Question, i: number) => (q.number || String(i + 1)).trim();
+  const keyByNumber = useMemo(() => new Map(keyQuestions.map((q, i) => [keyNumber(q, i), q])), [keyQuestions]);
+  const lostMarks = (q: Draft) => q.earned != null && !!q.possible && q.earned < q.possible;
 
   const read = async () => {
     setError(null);
@@ -613,7 +690,10 @@ export function ReadExamModal({
           `This exam has ${pictures} scanned pages or photos, and at most ${MAX_PAGES_AS_PICTURES} can be read at once. Upload it in parts as separate exams.`,
         );
       if (!paper.text.trim() && !paper.images.length) throw new Error("The paper looks empty.");
-      const est = await ai.estimateExam(owner, topics, paper, key, graded);
+      const existing = keyQuestions.length
+        ? keyQuestions.map((q, i) => ({ number: keyNumber(q, i), prompt: q.prompt, answer: q.answer || q.choices.filter((c) => c.correct).map((c) => c.text).join("; ") }))
+        : null;
+      const est = await ai.estimateExam(owner, topics, paper, key, graded, existing);
       if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd) {
         throw new Error(
           `Reading this exam could take you past your spending limit (${money(Math.max(0, est.remainingUsd))} left), so it wasn't sent. Raise the limit in Settings to go ahead.`,
@@ -631,9 +711,17 @@ export function ReadExamModal({
         }
       }
       setProgress(pictures ? `Your AI is reading the exam and ${pictures} page picture${pictures === 1 ? "" : "s"}. This can take a minute or two.` : "Your AI is reading the exam. This can take a minute.");
-      const r = await ai.readExam(owner, topics, paper, key, graded);
+      const r = await ai.readExam(owner, topics, paper, key, graded, existing);
       if (!alive.current) return;
-      setItems(r.questions.map((q: ExamQuestion) => ({ ...q, topic: q.topic || owner, keep: true })));
+      setItems(
+        r.questions.map((q: ExamQuestion) => {
+          const same = q.sameAs ? keyByNumber.get(q.sameAs.trim()) : undefined;
+          // A problem already in the key is that problem: show it, don't make a copy.
+          return same
+            ? { ...q, sameAs: q.sameAs!.trim(), kind: same.kind, prompt: same.prompt, choices: same.choices, answer: same.answer, topic: q.topic || owner, keep: true }
+            : { ...q, sameAs: undefined, topic: q.topic || owner, keep: true };
+        }),
+      );
       setPhase("review");
     } catch (e) {
       if (!alive.current) return;
@@ -654,12 +742,23 @@ export function ReadExamModal({
     let got = 0;
     let of = 0;
     let lost = 0;
-    for (const { keep: _k, number, topic, myAnswer: _m, earned, possible, feedback: _f, ...q } of keep) {
+    let matched = 0;
+    for (const { keep: _k, number, topic, myAnswer, earned, possible, feedback: _f, why, sameAs, ...q } of keep) {
       try {
-        const made = await api.saveQuestion({ ...q, path: null, topic: path, covers: topic, number: number || null, source: null });
-        saved++;
+        const same = sameAs ? keyByNumber.get(sameAs) : undefined;
+        const target = same ? same.path : (await api.saveQuestion({ ...q, path: null, topic: path, covers: topic, number: number || null, source: null })).path;
+        if (same) matched++;
+        else saved++;
         if (graded && earned != null && possible) {
-          await api.logAttempt({ path: made.path, correct: earned >= possible, score: earned / possible, mode: "graded", exam: run });
+          await api.logAttempt({
+            path: target,
+            correct: earned >= possible,
+            score: earned / possible,
+            mode: "graded",
+            exam: run,
+            why: earned < possible ? why?.trim() || undefined : undefined,
+            myAnswer: myAnswer?.trim() || undefined,
+          });
           got += earned;
           of += possible;
           if (earned < possible) lost++;
@@ -668,7 +767,7 @@ export function ReadExamModal({
         failed.push(`${number ? `Question ${number}: ` : ""}${message(e)}`);
       }
     }
-    if (graded && saved) {
+    if (graded && saved + matched) {
       try {
         const fresh = await api.readExam(path);
         const note = fresh.note ?? `${path}/${fresh.name}.md`;
@@ -681,12 +780,14 @@ export function ReadExamModal({
     }
     actions.refresh();
     if (failed.length) {
-      d.toast(`Added ${saved} of ${keep.length}. ${failed[0]}`, true);
+      d.toast(`Saved ${saved + matched} of ${keep.length}. ${failed[0]}`, true);
       setItems((xs) => xs.filter((x) => !x.keep || failed.some((f) => x.number && f.startsWith(`Question ${x.number}:`))));
       setPhase("review");
     } else {
       d.toast(
-        `Added ${saved} question${saved === 1 ? "" : "s"} to ${baseName(path)}.` +
+        (graded && matched
+          ? `Noted your marks on ${matched} problem${matched === 1 ? "" : "s"} from ${baseName(keyExam ?? "")}${saved ? ` and added ${saved} new one${saved === 1 ? "" : "s"}` : ""}.`
+          : `Added ${saved} question${saved === 1 ? "" : "s"} to ${baseName(path)}.`) +
           (of ? ` You got ${+got.toFixed(2)} of ${+of.toFixed(2)} marks${lost ? `; the ${lost} you lost points on count in your weak areas` : ""}.` : ""),
       );
       onClose();
@@ -710,9 +811,9 @@ export function ReadExamModal({
           <>
             <p className="muted small">
               {graded
-                ? `This is your graded work. Your stronger model reads each problem with your answer, your marks and any comments, and writes the correct answer ${
-                    keyFiles.length ? "from the key" : "from the grader's corrections or its own working"
-                  }. Each problem is filed under the topic it tests, and the ones you lost points on count in your weak areas.`
+                ? `This paper is already marked, so it isn't graded again. Your stronger model reads the teacher's marks and comments on each problem, notes what you got right and wrong and why you lost points${
+                    keyExam ? `, and matches each problem to ${baseName(keyExam)} so nothing is added twice` : ""
+                  }. The problems you lost points on show in your weak areas.`
                 : `Your stronger model reads the paper${keyFiles.length ? " and the answer key" : ""} and writes each question with its answer${
                     keyFiles.length ? " from the key" : ""
                   }, filed under the topic it tests.`}{" "}
@@ -724,7 +825,10 @@ export function ReadExamModal({
                   <span className="muted small">Paper:</span> {paperFiles.map(baseName).join(", ") || "none"}
                 </li>
                 <li>
-                  <span className="muted small">Answer key:</span> {keyFiles.map(baseName).join(", ") || "none (your AI works out the answers)"}
+                  <span className="muted small">Answer key:</span>{" "}
+                  {keyExam
+                    ? `${baseName(keyExam)} (${keyQuestions.length} saved problem${keyQuestions.length === 1 ? "" : "s"})`
+                    : keyFiles.map(baseName).join(", ") || (graded ? "none (the teacher's marks are enough)" : "none (your AI works out the answers)")}
                 </li>
                 {set.questions > 0 && (
                   <li className="muted small">This exam already has {set.questions} questions; the new ones are added alongside them.</li>
@@ -743,9 +847,10 @@ export function ReadExamModal({
         ) : (
           <>
             <p className="muted small">
-              {items.length} question{items.length === 1 ? "" : "s"} found.{" "}
+              {items.length} problem{items.length === 1 ? "" : "s"} found
+              {graded && items.some((q) => q.sameAs) ? `, ${items.filter((q) => q.sameAs).length} of them already in ${baseName(keyExam ?? "")}` : ""}.{" "}
               {graded
-                ? `Check the correct answers and your marks (${(() => {
+                ? `Check your marks and the reasons you lost points (${(() => {
                     const g = items.filter((q) => q.keep && q.earned != null && q.possible);
                     const got = g.reduce((n, q) => n + q.earned!, 0);
                     const of = g.reduce((n, q) => n + q.possible!, 0);
@@ -767,7 +872,12 @@ export function ReadExamModal({
                         aria-label="Number on the paper"
                       />
                       <span className="pill">{KIND_LABEL[q.kind]}</span>
-                      {notInKey(q) && <span className="pill warn">not in key</span>}
+                      {notInKey(q) && !q.sameAs && <span className="pill warn">not in key</span>}
+                      {q.sameAs && (
+                        <span className="pill same-as-pill" title="Your marks are noted on that problem; no copy is made">
+                          same as {q.sameAs} in {baseName(keyExam ?? "")}
+                        </span>
+                      )}
                       {graded && (
                         <span className="graded-marks" title="Your marks: given / possible">
                           <input
@@ -789,6 +899,7 @@ export function ReadExamModal({
                           />
                         </span>
                       )}
+                      {!q.sameAs && (
                       <select className="small" value={q.topic} onChange={(e) => update(i, { topic: e.target.value })} aria-label="Topic it tests">
                         {topics.map((t) => (
                           <option key={t} value={t}>
@@ -796,12 +907,15 @@ export function ReadExamModal({
                           </option>
                         ))}
                       </select>
+                      )}
                       <span className="spacer" />
-                      <button className="link small" onClick={() => setOpen(open === i ? null : i)}>
-                        {open === i ? "Done" : "Edit"}
-                      </button>
+                      {!q.sameAs && (
+                        <button className="link small" onClick={() => setOpen(open === i ? null : i)}>
+                          {open === i ? "Done" : "Edit"}
+                        </button>
+                      )}
                     </div>
-                    {open === i ? (
+                    {open === i && !q.sameAs ? (
                       <QuestionFieldsEditor fields={q} onChange={(f) => update(i, f)} sourcePath={path} compact />
                     ) : (
                       <div className="ai-question-summary">
@@ -828,6 +942,12 @@ export function ReadExamModal({
                           </p>
                         )}
                       </div>
+                    )}
+                    {graded && lostMarks(q) && (
+                      <label className="field why-field small">
+                        <span>Why I lost marks</span>
+                        <input value={q.why ?? ""} onChange={(e) => update(i, { why: e.target.value })} placeholder="Dropped the negative sign in step 2" />
+                      </label>
                     )}
                     {graded && (q.myAnswer || q.feedback) && (
                       <div className="graded-work small">
@@ -856,7 +976,11 @@ export function ReadExamModal({
                 Discard
               </button>
               <button className="primary" disabled={!kept || phase === "saving"} onClick={save}>
-                {phase === "saving" ? "Saving…" : `Add ${kept} question${kept === 1 ? "" : "s"}`}
+                {phase === "saving"
+                  ? "Saving…"
+                  : graded
+                    ? `Save marks for ${kept} problem${kept === 1 ? "" : "s"}`
+                    : `Add ${kept} question${kept === 1 ? "" : "s"}`}
               </button>
             </div>
           </>
@@ -877,5 +1001,32 @@ function NotReadyNote({ problem, onSetup }: { problem: string | null; onSetup: (
         </button>
       </div>
     </div>
+  );
+}
+
+/** Pick, change or clear the earlier exam a graded paper uses as its answer key. */
+function KeyExamChoice({ set, onChange }: { set: ExamSet; onChange: (s: ExamSet) => void }) {
+  const d = useDialogs();
+  const exams = useKeyExams(set.path, set.topic.split("/")[0]);
+  if (!exams.length && !set.keyExam) return null;
+  return (
+    <select
+      className="small key-exam-select"
+      value={set.keyExam ?? ""}
+      aria-label="Use an exam I uploaded before as the answer key"
+      onChange={(e) =>
+        void api
+          .setExamKeyExam(set.path, e.target.value || null)
+          .then(onChange)
+          .catch((err) => d.toast(message(err), true))
+      }
+    >
+      <option value="">{set.keyExam ? "Don't use an earlier exam" : "Use an exam I uploaded before…"}</option>
+      {exams.map((e) => (
+        <option key={e.path} value={e.path}>
+          {examLabel(e)}
+        </option>
+      ))}
+    </select>
   );
 }

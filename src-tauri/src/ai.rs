@@ -740,6 +740,7 @@ pub fn ai_estimate_exam(
 /// Reads an uploaded exam and its answer key into questions to review,
 /// with the stronger model.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn ai_read_exam(
     app: AppHandle,
     state: State<'_, AiState>,

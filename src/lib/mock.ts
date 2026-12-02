@@ -4,7 +4,7 @@
 
 import type { AiSettings, Card, CardInput, DeckSummary, Hit, ModelInfo, ProviderKind, Rating, Schedule, Settings, TreeNode } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
-import type { ExamGroup, ExamPart, ExamRun, ExamSet, QuestionFields, QuestionInput, Response } from "./types";
+import type { ExamGroup, ExamPart, ExamRun, ExamSet, KeyQuestion, QuestionFields, QuestionInput, Response } from "./types";
 import * as Q from "./mockQuestions";
 import * as G from "./mockGraph";
 
@@ -382,6 +382,7 @@ function readExam(path: string): ExamSet {
     key: (examFiles.get(path)?.key ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
     questions: Q.questionsUnder(qfs, path, false).length,
     graded: note ? /^graded: true$/m.test(files.get(note) as string) : false,
+    keyExam: note ? (/^key-exam: "?(.*?)"?$/m.exec(files.get(note) as string)?.[1] ?? null) : null,
     runs: examRuns().filter((r) => r.exam === path),
   };
 }
@@ -627,9 +628,9 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   grade_answer: ({ path, seed, response }: { path: string; seed: number; response: Response }) =>
     Q.grade(Q.parseQuestion(qfs, path), seed, response),
-  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean; score?: number; exam?: string } }) => {
+  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean; score?: number; exam?: string; why?: string } }) => {
     const q = Q.parseQuestion(qfs, attempt.path);
-    Q.attempts.push({ exam: attempt.exam, score: attempt.score ?? (attempt.correct ? 1 : 0), date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
+    Q.attempts.push({ why: attempt.why || undefined, exam: attempt.exam, score: attempt.score ?? (attempt.correct ? 1 : 0), date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
   },
   exam_questions: ({ topics, count }: { topics: string[]; count: number }) => {
     const seen = new Set<string>();
@@ -712,6 +713,14 @@ const commands: Record<string, (a: any) => unknown> = {
     const note = `${path}/${base(path)}.md`;
     const text = ((files.get(note) as string | undefined) ?? `---\ntype: exam\n---\n# ${base(path)}\n`).replace(/^graded: true\n/m, "");
     files.set(note, graded ? text.replace(/^---\n/, "---\ngraded: true\n") : text);
+    return readExam(path);
+  },
+  set_exam_key_exam: ({ path, keyExam }: { path: string; keyExam: string | null }) => {
+    if (keyExam === path) fail("An exam can't be its own answer key.");
+    if (keyExam && !Q.examOwner(keyExam)) fail(`${keyExam} was not found`);
+    const note = `${path}/${base(path)}.md`;
+    const text = ((files.get(note) as string | undefined) ?? `---\ntype: exam\n---\n# ${base(path)}\n`).replace(/^key-exam: .*\n/m, "");
+    files.set(note, keyExam ? text.replace(/^---\n/, `---\nkey-exam: "${keyExam}"\n`) : text);
     return readExam(path);
   },
   set_exam_files: ({ path, paper, key }: { path: string; paper: string[]; key: string[] }) => {
@@ -944,7 +953,7 @@ const aiCommands: Record<string, (a: any) => unknown> = {
   },
   // Pretend reading: "1. Question" lines on the paper, "1. Answer" lines in
   // the key, and "A) choice" lines under a question.
-  ai_read_exam: async ({ topics, paper, key, graded }: { topics: string[]; paper: ExamPart; key: ExamPart | null; graded?: boolean }) => {
+  ai_read_exam: async ({ topics, paper, key, graded, existing }: { topics: string[]; paper: ExamPart; key: ExamPart | null; graded?: boolean; existing?: KeyQuestion[] | null }) => {
     aiReady();
     await wait(900);
     const numbered = (text: string) => {
@@ -983,7 +992,12 @@ const aiCommands: Record<string, (a: any) => unknown> = {
           const m = /\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]/.exec(q.prompt);
           const mine = /\nMine: (.*)/.exec(q.prompt);
           const prompt = q.prompt.replace(/\s*\[\d+(?:\.\d+)?\/\d+(?:\.\d+)?\]/, "").replace(/\nMine: .*/, "");
-          return { ...q, prompt, myAnswer: mine?.[1] ?? "", earned: m ? Number(m[1]) : null, possible: m ? Number(m[2]) : null, feedback: m && Number(m[1]) < Number(m[2]) ? "Preview comment: check your working." : "" };
+          const lost = !!m && Number(m[1]) < Number(m[2]);
+          // With an earlier answer key, a problem whose number it has is that problem.
+          const same = existing?.find((k) => k.number === q.number);
+          const marks = { myAnswer: mine?.[1] ?? "", earned: m ? Number(m[1]) : null, possible: m ? Number(m[2]) : null, feedback: lost ? "Preview comment: check your working." : "", why: lost ? "Preview: the sign was dropped in the second step." : "" };
+          if (same) return { ...blank, number: q.number, topic: q.topic, kind: "short-answer", prompt: "", answer: "", explanation: "", sameAs: same.number, ...marks };
+          return { ...q, prompt, ...marks };
         }),
         costUsd: aiCharge(0.02),
       };

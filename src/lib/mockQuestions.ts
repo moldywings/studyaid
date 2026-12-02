@@ -2,7 +2,7 @@
 // crates/studyaid-core/src/questions.rs closely enough to click through the
 // quiz and exam screens; the desktop app uses the Rust code.
 
-import type { Choice, Grade, Instance, Question, QuestionFields, QuestionInput, QuestionKind, Response, WeakAreas } from "./types";
+import type { Choice, Grade, Instance, Question, QuestionFields, QuestionInput, QuestionKind, Response, WeakAreas, PaperStat } from "./types";
 
 export interface MockFs {
   files: Map<string, string | Uint8Array>;
@@ -404,6 +404,7 @@ interface MockAttempt {
   correct: boolean;
   kind: "card" | "question" | "chat";
   label: string;
+  why?: string;
 }
 
 export const attempts: MockAttempt[] = [];
@@ -426,8 +427,12 @@ export function weakAreas(fs: MockFs, topic: string | null): WeakAreas {
     }))
     .sort((a, b) => Number(b.answers >= 3) - Number(a.answers >= 3) || a.accuracy - b.accuracy || b.misses - a.misses);
   const its = [...items.entries()]
-    .map(([path, as]) => ({
+    .map(([path, as]) => {
+      const miss = [...as].reverse().find((a) => !a.correct);
+      return {
       path,
+      ...(miss?.why ? { why: miss.why } : {}),
+      ...(miss?.exam?.includes("#graded-") ? { paper: miss.exam.split("#graded-")[0] } : {}),
       kind: as[0].kind,
       topic: as[0].topic,
       label: as[0].label,
@@ -435,10 +440,23 @@ export function weakAreas(fs: MockFs, topic: string | null): WeakAreas {
       misses: as.filter((a) => !a.correct).length,
       lastCorrect: as[as.length - 1].correct,
       last: as[as.length - 1].date,
-    }))
+    };
+    })
     .filter((i) => i.misses > 0 && fs.files.has(i.path.replace(/#\d+$/, "")))
     .sort((a, b) => b.misses - a.misses)
-    .slice(0, 20);
+    .slice(0, 300);
   const since = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
-  return { since, topics, items: its };
+  const runs = new Map<string, PaperStat>();
+  for (const a of list) {
+    if (!a.exam?.includes("#graded-")) continue;
+    const exam = a.exam.split("#graded-")[0];
+    if (![...fs.files.keys()].some((f) => f.startsWith(`${exam}/`))) continue;
+    let p = runs.get(a.exam);
+    if (!p) runs.set(a.exam, (p = { exam, topic: examOwner(exam) ?? "", date: a.date, problems: 0, missed: 0, score: 0 }));
+    p.problems++;
+    p.score += a.score ?? (a.correct ? 1 : 0);
+    if (!a.correct) p.missed++;
+  }
+  const papers = [...runs.values()].map((p) => ({ ...p, score: p.score / Math.max(1, p.problems) })).reverse();
+  return { since, topics, items: its, papers };
 }

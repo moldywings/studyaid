@@ -239,6 +239,8 @@ export interface ExamSet {
   questions: number;
   /** The paper is your own graded work (your answers and marks are on it). */
   graded: boolean;
+  /** For a graded paper: the exam you uploaded earlier that holds its answer key and problems. */
+  keyExam: string | null;
   runs: ExamRun[];
 }
 
@@ -252,6 +254,17 @@ export interface ExamQuestion extends QuestionFields {
   earned?: number | null;
   possible?: number | null;
   feedback?: string;
+  /** For graded work: why marks were lost, when they were. */
+  why?: string;
+  /** For graded work with an earlier answer key: the key's problem number this is the same as. */
+  sameAs?: string;
+}
+
+/** A problem already saved from an answer key, for matching a graded paper against. */
+export interface KeyQuestion {
+  number: string;
+  prompt: string;
+  answer: string;
 }
 
 /** Text from an exam paper or answer key; scanned pages go as pictures. */
@@ -303,12 +316,29 @@ export interface WeakItem {
   misses: number;
   lastCorrect: boolean;
   last: string;
+  /** For graded work: why it lost marks the last time it was missed. */
+  why?: string;
+  /** The graded paper it was last missed on. */
+  paper?: string;
+}
+
+/** A graded paper you uploaded, and how you did on it. */
+export interface PaperStat {
+  exam: string;
+  topic: string;
+  date: string;
+  problems: number;
+  missed: number;
+  /** Share of the marks you got, 0 to 1. */
+  score: number;
 }
 
 export interface WeakAreas {
   since: string;
   topics: WeakTopic[];
   items: WeakItem[];
+  /** Graded papers, newest first. */
+  papers: PaperStat[];
 }
 
 // ---- Graph and prerequisites ----------------------------------------------

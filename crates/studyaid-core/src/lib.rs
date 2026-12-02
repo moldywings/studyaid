@@ -17,6 +17,7 @@ pub mod graph;
 pub mod graph_layout;
 pub mod history;
 pub mod ideas;
+pub mod knowledge;
 pub mod known_vaults;
 pub mod links;
 pub mod look;

@@ -79,6 +79,20 @@ pub struct TutorSettings {
     pub condense_after: u64,
     /// The most the tutor writes in one turn.
     pub max_tokens: u32,
+    /// Take the ideas taught in lessons into the graph (with the fast
+    /// model).
+    pub extract_ideas: bool,
+    /// Rich blocks the tutor is told it can use.
+    pub chemistry: bool,
+    pub music: bool,
+    pub tikz: bool,
+    /// Let the tutor search the web and read pages.
+    pub research: bool,
+    /// "tavily", "brave" or "exa".
+    pub search: String,
+    /// "" for the AI provider (or the system's speech recognition), or
+    /// "deepgram".
+    pub dictation: String,
 }
 
 impl Default for TutorSettings {
@@ -91,6 +105,13 @@ impl Default for TutorSettings {
             quiz_style: "mixed".into(),
             condense_after: 60_000,
             max_tokens: 4096,
+            extract_ideas: true,
+            chemistry: false,
+            music: false,
+            tikz: false,
+            research: false,
+            search: "tavily".into(),
+            dictation: String::new(),
         }
     }
 }

@@ -1,0 +1,101 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'">
+</head>
+<body>
+<script>
+// Runs a learner's JavaScript against the tutor's tests, in a worker that's
+// stopped after a few seconds. This page has no network (its policy allows
+// nothing to be loaded or fetched) and sits in a sandboxed frame.
+(function () {
+  function work() {
+    function show(v) {
+      if (typeof v === "string") return v;
+      if (typeof v === "function") return "[function]";
+      if (v === undefined) return "undefined";
+      if (typeof v === "number" && !isFinite(v)) return String(v);
+      try { return JSON.stringify(v); } catch (e) { return String(v); }
+    }
+    function same(a, b) {
+      if (typeof a === "number" && typeof b === "number") {
+        return a === b || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+      }
+      if (Array.isArray(a) && Array.isArray(b)) {
+        if (a.length !== b.length) return false;
+        for (var i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false;
+        return true;
+      }
+      if (a && b && typeof a === "object" && typeof b === "object") {
+        var ka = Object.keys(a).sort(), kb = Object.keys(b).sort();
+        if (ka.length !== kb.length) return false;
+        for (var j = 0; j < ka.length; j++) if (ka[j] !== kb[j] || !same(a[ka[j]], b[kb[j]])) return false;
+        return true;
+      }
+      return a === b;
+    }
+    self.onmessage = function (e) {
+      var d = e.data, logs = [], results = [], error = null;
+      var log = function () { if (logs.length < 200) logs.push([].map.call(arguments, show).join(" ")); };
+      var con = { log: log, info: log, warn: log, error: log };
+      try {
+        var body = d.code + "\n;return [" + d.tests.map(function (t) { return "function(){return (" + t.expr + "\n);}"; }).join(",") + "];";
+        var fns = new Function("console", body)(con);
+        d.tests.forEach(function (t, i) {
+          try {
+            var got = fns[i]();
+            results.push({ name: t.name, pass: same(got, t.expected), got: show(got) });
+          } catch (err) {
+            results.push({ name: t.name, pass: false, got: null, error: String(err && err.message || err) });
+          }
+        });
+      } catch (err) {
+        error = String(err && err.message || err);
+      }
+      self.postMessage({ results: results, logs: logs, error: error });
+    };
+  }
+  var source = "(" + work.toString() + ")()";
+  window.addEventListener("message", function (e) {
+    var d = e.data;
+    if (!d || !d.studyaidRun) return;
+    var reply = function (m) { parent.postMessage(Object.assign({ studyaidRun: d.studyaidRun }, m), "*"); };
+    var w;
+    try {
+      w = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+    } catch (err) {
+      // No workers here: run it in the page itself (without the time limit).
+      var fake = { postMessage: reply };
+      new Function("self", source)(fake);
+      fake.onmessage({ data: { code: d.code, tests: d.tests } });
+      return;
+    }
+    var done = false;
+    var timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      w.terminate();
+      reply({ results: [], logs: [], error: "It ran for more than 3 seconds and was stopped. Is there a loop that never ends?" });
+    }, 3000);
+    w.onmessage = function (m) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      w.terminate();
+      reply(m.data);
+    };
+    w.onerror = function (err) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      w.terminate();
+      reply({ results: [], logs: [], error: String(err.message || err) });
+    };
+    w.postMessage({ code: d.code, tests: d.tests });
+  });
+  parent.postMessage({ studyaidRunner: "ready" }, "*");
+})();
+</script>
+</body>
+</html>

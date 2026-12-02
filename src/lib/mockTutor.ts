@@ -2,7 +2,7 @@
 // questions, makes a plan and finishes, so the lesson screen can be tried
 // (and tested) without a model. Nothing here is used by the desktop app.
 
-import type { Lesson, LessonAnswer, LessonEntry, LessonInfo, LessonQuestion, Material, PlanStep, TutorPrompt } from "./types";
+import type { Knowledge, KnowledgeAdded, KnowledgeSource, Lesson, ProblemWork, LessonAnswer, LessonEntry, LessonInfo, LessonQuestion, Material, PlanStep, TutorPrompt } from "./types";
 
 type Fail = (msg: string) => never;
 
@@ -15,7 +15,64 @@ interface Mock {
 }
 
 const lessons = new Map<string, Mock>();
+/** Pages the window was asked to render. */
+const renders = new Map<string, (png: string | null) => void>();
+let store: (path: string, bytes: Uint8Array) => void = () => {};
+
+const VT_FIGURE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 260" width="420" height="260" font-family="Arial, sans-serif" font-size="14">
+<line x1="50" y1="220" x2="400" y2="220" stroke="#222" stroke-width="2"/><line x1="50" y1="220" x2="50" y2="20" stroke="#222" stroke-width="2"/>
+<text x="390" y="245" text-anchor="end">t (s)</text><text x="20" y="30">v</text>
+<line x1="50" y1="190" x2="350" y2="50" stroke="#2563eb" stroke-width="3"/>
+<line x1="150" y1="143" x2="300" y2="143" stroke="#e5484d" stroke-dasharray="5 4" stroke-width="2"/><line x1="300" y1="143" x2="300" y2="73" stroke="#e5484d" stroke-dasharray="5 4" stroke-width="2"/>
+<text x="225" y="162" text-anchor="middle" fill="#e5484d">Δt (run)</text><text x="308" y="112" fill="#e5484d">Δv (rise)</text>
+<text x="120" y="110" fill="#2563eb">slope = a</text></svg>`;
+
+const DEMO_HTML = `<div style="padding:14px 18px">
+<label>Acceleration: <input id="a" type="range" min="-3" max="3" step="0.5" value="2"> <b id="av">2</b> m/s²</label>
+<canvas id="c" width="560" height="260" style="display:block;margin-top:10px;border:1px solid #ddd"></canvas>
+<p id="out" style="margin:8px 0 0;color:#444"></p></div>
+<script>
+const a=document.getElementById("a"),c=document.getElementById("c"),x=c.getContext("2d");
+function draw(){const v=+a.value;document.getElementById("av").textContent=v;x.clearRect(0,0,560,260);
+x.strokeStyle="#888";x.beginPath();x.moveTo(40,130);x.lineTo(540,130);x.moveTo(40,10);x.lineTo(40,250);x.stroke();
+x.strokeStyle="#2563eb";x.lineWidth=3;x.beginPath();for(let t=0;t<=10;t+=0.1){const vel=2+v*t;const px=40+t*50,py=130-vel*5;t?x.lineTo(px,py):x.moveTo(px,py)}x.stroke();x.lineWidth=1;
+document.getElementById("out").textContent="Starting at 2 m/s, after 10 s the velocity is "+(2+v*10)+" m/s.";}
+a.oninput=draw;draw();
+</script>`;
 const prompts = new Map<string, string>();
+const keys = new Set<string>();
+const known: Knowledge = { propositions: [], chains: [] };
+let nextIdea = 1;
+
+/** What the preview "extracts": fixed ideas, merged by their wording. */
+function addIdeas(topic: string, path: string, kind: KnowledgeSource["kind"], texts: string[], chain?: string): KnowledgeAdded {
+  const ids: string[] = [];
+  let added = 0;
+  let merged = 0;
+  for (const text of texts) {
+    const same = known.propositions.find((p) => p.text.toLowerCase() === text.toLowerCase());
+    const source = { path, kind, quote: text };
+    if (same) {
+      if (!same.sources.some((s) => s.path === path)) same.sources.push(source);
+      merged++;
+      ids.push(same.id);
+    } else {
+      const id = `p${nextIdea++}`;
+      known.propositions.push({ id, text, topic, sources: [source], created: new Date().toISOString() });
+      added++;
+      ids.push(id);
+    }
+  }
+  let chains = 0;
+  if (chain && !known.chains.some((c) => c.label === chain && c.topic === topic)) {
+    known.chains.push({ id: `c${nextIdea++}`, label: chain, steps: ids, topic, sources: [{ path, kind, quote: "" }] });
+    chains = 1;
+  }
+  emit("knowledge-updated", "");
+  return { propositions: added, merged, chains };
+}
+
+const within = (inner: string, outer: string) => inner === outer || inner.startsWith(`${outer}/`);
 let nextId = 1;
 
 const DEFAULT_PROMPTS: Omit<TutorPrompt, "text" | "changed">[] = [
@@ -52,9 +109,116 @@ function view(m: Mock): Lesson {
       e.modelAnswer = "";
       e.why = "";
     }
+    if (e.type === "problem" && !e.verdict) e.solution = "";
   }
   return l;
 }
+
+// ---- Practice in the preview: three problems, judged by a script ----
+
+type Problem = Extract<LessonEntry, { type: "problem" }>;
+
+const PROBLEMS: Omit<Problem, "id" | "call" | "work" | "hints" | "verdict" | "feedback">[] = [
+  {
+    type: "problem",
+    mode: "recall",
+    template: "plain",
+    ideas: ["acceleration"],
+    prompt: "A cyclist speeds up from 2 m/s to 8 m/s in 3 s. What is the acceleration?",
+    answerKind: "text",
+    background: null,
+    code: null,
+    solution: "$a = \\dfrac{\\Delta v}{\\Delta t} = \\dfrac{8 - 2}{3} = 2$ m/s², the change in velocity divided by the time it took.",
+  },
+  {
+    type: "problem",
+    mode: "discrimination",
+    template: "discriminate",
+    ideas: ["zero velocity", "zero acceleration"],
+    prompt: "Sketch the velocity–time graph of a car that speeds up steadily for 3 s, then keeps a steady speed. Circle the part where the acceleration is zero.",
+    answerKind: "drawing",
+    background: null,
+    code: null,
+    solution: "A straight line sloping up for the first 3 s, then a flat line. The flat part is where the acceleration is zero: the velocity isn't zero there, it just isn't changing.",
+  },
+  {
+    type: "problem",
+    mode: "composition",
+    template: "plain",
+    ideas: ["acceleration", "slowing down"],
+    prompt: "Write `accel(v0, v1, t)`: the acceleration of something going from `v0` to `v1` m/s in `t` seconds. It should work for slowing down too.",
+    answerKind: "code",
+    background: null,
+    code: {
+      language: "javascript",
+      starter: "function accel(v0, v1, t) {\n  // your code here\n}\n",
+      tests: [
+        { name: "speeding up", expr: "accel(2, 8, 3)", expected: 2 },
+        { name: "slowing down", expr: "accel(10, 4, 2)", expected: -3 },
+        { name: "steady", expr: "accel(5, 5, 4)", expected: 0 },
+      ],
+    },
+    solution: "```js\nfunction accel(v0, v1, t) {\n  return (v1 - v0) / t;\n}\n```\nSlowing down gives a negative acceleration on its own.",
+  },
+];
+
+function problemsOf(m: Mock): Problem[] {
+  return m.lesson.transcript.filter((e): e is Problem => e.type === "problem");
+}
+
+function openProblem(m: Mock): Problem | null {
+  return problemsOf(m).find((p) => !p.verdict) ?? null;
+}
+
+function setProblem(m: Mock) {
+  const n = problemsOf(m).length;
+  const next = PROBLEMS[n % PROBLEMS.length];
+  m.lesson.transcript.push({ ...structuredClone(next), id: `p${n + 1}`, call: `call${nextId++}`, work: [], hints: 0, verdict: null, feedback: "" });
+}
+
+function conclude(m: Mock, verdict: NonNullable<Problem["verdict"]>, feedback: string) {
+  const p = openProblem(m);
+  if (p) {
+    p.verdict = verdict;
+    p.feedback = feedback;
+  }
+}
+
+/** One practice step: say something, then do what it leads to. */
+function practiceStep(m: Mock, text: string, then: () => void) {
+  m.lesson.running = true;
+  m.lesson.status = { kind: "working" };
+  m.lesson.draft = "";
+  update(m);
+  m.timers.push(
+    window.setTimeout(() => {
+      stream(m, text, () => {
+        then();
+        if (m.lesson.status.kind === "working") m.lesson.status = { kind: "reply" };
+      });
+    }, 300),
+  );
+}
+
+function judge(m: Mock, work: ProblemWork) {
+  const p = openProblem(m);
+  if (!p) return;
+  if (p.answerKind === "code") {
+    const ok = /^3 of 3 tests passed/.test(work.results ?? "");
+    if (ok) practiceStep(m, "All three tests pass, slowing down included.", () => conclude(m, "solved", "Right: the change in velocity over the time, and a negative answer means slowing down."));
+    else practiceStep(m, "Not all the tests pass yet. Look at which one fails and what your function gave.", () => {});
+    return;
+  }
+  if (p.answerKind === "drawing") {
+    practiceStep(m, "That's the shape: rising, then flat.", () =>
+      conclude(m, "solved", "Good: you kept zero acceleration (flat line) apart from zero velocity (on the time axis)."),
+    );
+    return;
+  }
+  if (/\b2\b/.test(work.text)) practiceStep(m, "Yes.", () => conclude(m, "solved", "Right: 6 m/s more in 3 s is 2 m/s each second."));
+  else practiceStep(m, "Not quite. What's the change in velocity here, before you divide?", () => {});
+}
+
 
 function update(m: Mock) {
   emit("lesson-updated", view(m));
@@ -180,6 +344,8 @@ const SCRIPT: Turn[] = [
       "Here's why. Acceleration is how much the velocity changes per second:\n\n$$a = \\frac{\\Delta v}{\\Delta t}$$\n\nOn a velocity–time graph, $\\Delta v$ is the rise and $\\Delta t$ is the run, so the slope of the line *is* the acceleration. A steeper line means a bigger acceleration, and a flat line means none.\n\nLet's check it landed.",
     after: (m) => {
       setStep(m, "slope", "current");
+      m.lesson.transcript.push({ type: "figure", id: "fig1", svg: VT_FIGURE, media: "", caption: "The slope of a velocity–time graph is the acceleration.", alt: "A rising line on a v–t graph with rise and run marked" });
+      m.lesson.transcript.push({ type: "demo", id: "demo1", title: "Change the acceleration", html: DEMO_HTML, caption: "Slide the acceleration and watch the line's slope change.", problem: null });
       m.lesson.transcript.push(
         question({
           kind: "free_recall",
@@ -191,6 +357,7 @@ const SCRIPT: Turn[] = [
         }),
       );
       m.lesson.status = { kind: "question" };
+      void showTextbook(m);
     },
   },
   {
@@ -207,6 +374,19 @@ const SCRIPT: Turn[] = [
       m.lesson.transcript.push({ type: "tutor", text: `**Summary.** ${summary}` });
       m.lesson.phase = "done";
       m.lesson.status = { kind: "done" };
+      const added = addIdeas(
+        m.lesson.topic,
+        m.lesson.note,
+        "lesson",
+        [
+          "Velocity is speed with a direction.",
+          "Acceleration is the change in velocity per second.",
+          "Acceleration is the slope of a velocity–time graph.",
+          "A steeper velocity–time line means a larger acceleration.",
+        ],
+        "Reading acceleration from a graph",
+      );
+      m.lesson.transcript.push({ type: "activity", text: `Added ${added.propositions} ideas to your graph` });
     },
   },
 ];
@@ -289,13 +469,198 @@ function info(m: Mock): LessonInfo {
     summary: l.summary,
     steps: l.plan.length,
     stepsDone: l.plan.filter((p) => p.state === "done" || p.state === "known").length,
+    practice: l.practice,
+    problems: l.transcript.filter((e) => e.type === "problem").length,
+    solved: l.transcript.filter((e) => e.type === "problem" && e.verdict === "solved").length,
   };
 }
 
-export function tutorCommands(fail: Fail, exists: (topic: string) => boolean, material: (topic: string) => Material[]): Record<string, (a: any) => unknown> {
+/** Asks the window to render a page, as the desktop app does. */
+function renderPage(path: string, page: number, region: { x: number; y: number; w: number; h: number } | null): Promise<string | null> {
+  const request = `r${nextId++}`;
+  return new Promise((resolve) => {
+    renders.set(request, resolve);
+    emit("lesson-render-page", { request, path, page, region });
+    window.setTimeout(() => {
+      if (renders.delete(request)) resolve(null);
+    }, 8000);
+  });
+}
+
+function b64bytes(b64: string) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function pngSize(b: Uint8Array) {
+  const be = (i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  return { width: be(16), height: be(20) };
+}
+
+/** The scripted tutor shows a page of the sample textbook, marked up. */
+async function showTextbook(m: Mock) {
+  const png = await renderPage("Biology/Biology Textbook.pdf", 9, { x: 0, y: 0, w: 1, h: 0.4 });
+  if (!png) return;
+  const bytes = b64bytes(png);
+  const media = `page${nextId++}.png`;
+  store(`${m.lesson.note.split("/").slice(0, -1).join("/")}/Media/${media}`, bytes);
+  m.lesson.transcript.splice(m.lesson.transcript.length - 1, 0, {
+    type: "image",
+    id: "img1",
+    media,
+    source: "Biology/Biology Textbook.pdf",
+    page: 9,
+    region: null,
+    marks: [{ kind: "arrow", x: 640, y: 700, x2: 420, y2: 330, text: "chapter title" }],
+    caption: "Your textbook's chapter on this.",
+    ...pngSize(bytes),
+  });
+  m.lesson.transcript.splice(m.lesson.transcript.length - 1, 0, { type: "activity", text: "Showed Biology Textbook.pdf, page 9" });
+  update(m);
+}
+
+export function tutorCommands(
+  fail: Fail,
+  exists: (topic: string) => boolean,
+  material: (topic: string) => Material[],
+  put: (path: string, bytes: Uint8Array) => void = () => {},
+): Record<string, (a: any) => unknown> {
+  store = put;
   return {
+    tutor_rendered: ({ request, png }: { request: string; png: string | null }) => {
+      renders.get(request)?.(png);
+      renders.delete(request);
+    },
+    tutor_demo_problem: ({ note, id, problem }: { note: string; id: string; problem: string }) => {
+      const m = find(note, fail);
+      for (const e of m.lesson.transcript) if (e.type === "demo" && e.id === id && !e.problem) e.problem = problem;
+      update(m);
+      return view(m);
+    },
     tutor_material: ({ topic }: { topic: string }) => material(topic),
-    tutor_start: ({ topic, goal, sources }: { topic: string; goal: string; sources?: string[] | null }) => {
+    tutor_practice: ({ topic, about, focus }: { topic: string; about: string; focus?: string[] | null }) => {
+      if (!exists(topic)) fail(`${topic} doesn't exist.`);
+      const name = topic.split("/").pop() ?? topic;
+      const goal = about.trim() || `My weakest ideas in ${name}`;
+      const date = new Date().toISOString().slice(0, 10);
+      let note = `${topic}/Lessons/${date} Practice ${goal.slice(0, 50)}.md`;
+      for (let n = 2; lessons.has(note); n++) note = `${topic}/Lessons/${date} Practice ${goal.slice(0, 50)} ${n}.md`;
+      const m: Mock = {
+        created: new Date().toISOString(),
+        turn: 0,
+        timers: [],
+        lesson: {
+          id: `mock${nextId++}`,
+          note,
+          topic,
+          goal,
+          phase: "practice",
+          status: { kind: "working" },
+          running: true,
+          transcript: [
+            { type: "learner", text: focus?.length ? `${goal}\n\n${focus.map((f) => `- ${f}`).join("\n")}` : goal },
+            { type: "divider", text: "Practice" },
+            { type: "activity", text: `Looked at your record for ${name}` },
+          ],
+          plan: [],
+          sideQuestions: [],
+          steers: [],
+          summary: "",
+          sources: [],
+          stats: { usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, costMicros: 0, calls: 0, context: 0, contextLimit: 200000, condensed: 0 },
+          draft: "",
+          practice: true,
+        },
+      };
+      lessons.set(note, m);
+      practiceStep(m, "Let's start with recall.", () => setProblem(m));
+      return view(m);
+    },
+    service_keys: () =>
+      (["tavily", "brave", "exa", "deepgram"] as const).map((name) => ({
+        name,
+        label: { tavily: "Tavily", brave: "Brave Search", exa: "Exa", deepgram: "Deepgram" }[name],
+        storage: keys.has(name) ? "system" : null,
+      })),
+    service_key_set: ({ name, key }: { name: string; key: string }) => {
+      if (key.trim().length < 8) fail("That doesn't look like a key. Paste the whole key.");
+      keys.add(name);
+      return "system";
+    },
+    service_key_delete: ({ name }: { name: string }) => {
+      keys.delete(name);
+    },
+    dictate_deepgram: () => fail("Dictation with Deepgram works in the desktop app."),
+    tutor_hint: ({ note }: { note: string }) => {
+      const m = find(note, fail);
+      const p = openProblem(m);
+      if (!p) fail("There's no problem open.");
+      p.hints += 1;
+      m.lesson.transcript.push({ type: "learner", text: "Can I have a hint?" });
+      practiceStep(
+        m,
+        p.answerKind === "code"
+          ? "What two velocities do you have, and how much time? Acceleration is how much the velocity changes per second."
+          : p.answerKind === "drawing"
+            ? "On a velocity–time graph, steady speeding up is a straight line. What does a steady speed look like?"
+            : "Which two numbers give you the change in velocity?",
+        () => {},
+      );
+      return view(m);
+    },
+    tutor_submit_work: ({ note, work, drawing }: { note: string; work: ProblemWork; drawing: string | null }) => {
+      const m = find(note, fail);
+      const p = openProblem(m);
+      if (!p) fail("There's no problem open.");
+      if (m.lesson.running) fail("Wait for the tutor to finish before handing in work.");
+      if (!work.text.trim() && !work.code?.trim() && !drawing) fail("There's nothing to hand in yet.");
+      const w: ProblemWork = { text: work.text.trim(), drawing: null, code: work.code ?? null, results: work.results ?? null };
+      if (drawing) {
+        const name = `drawing${nextId++}.png`;
+        const bin = atob(drawing);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        store(`${note.slice(0, note.lastIndexOf("/"))}/Media/${name}`, bytes);
+        w.drawing = name;
+      }
+      p.work.push(w);
+      judge(m, w);
+      return view(m);
+    },
+    knowledge_get: ({ topic }: { topic: string | null }): Knowledge => {
+      if (!topic) return structuredClone(known);
+      const propositions = known.propositions.filter((p) => within(p.topic, topic));
+      const ids = new Set(propositions.map((p) => p.id));
+      return structuredClone({ propositions, chains: known.chains.filter((c) => c.steps.some((x) => ids.has(x))) });
+    },
+    knowledge_extract_topic: ({ topic }: { topic: string }) => {
+      const mats = material(topic);
+      if (!mats.length) fail("This topic has no notes or PDF text to take ideas from yet.");
+      const name = topic.split("/").pop() ?? topic;
+      return addIdeas(topic, mats[0].path, mats[0].kind === "pdf" ? "pdf" : "note", [
+        `${name} is built from smaller parts that each do one job.`,
+        `The parts of ${name} work together, so a change in one affects the others.`,
+      ]);
+    },
+    knowledge_delete: ({ id }: { id: string }) => {
+      known.propositions = known.propositions.filter((p) => p.id !== id);
+      for (const c of known.chains) c.steps = c.steps.filter((x) => x !== id);
+      known.chains = known.chains.filter((c) => c.steps.length > 1);
+      emit("knowledge-updated", "");
+    },
+    knowledge_forget_source: ({ path }: { path: string }) => {
+      const before = known.propositions.length;
+      for (const p of known.propositions) p.sources = p.sources.filter((s) => s.path !== path);
+      known.propositions = known.propositions.filter((p) => p.sources.length);
+      const ids = new Set(known.propositions.map((p) => p.id));
+      for (const c of known.chains) c.steps = c.steps.filter((x) => ids.has(x));
+      known.chains = known.chains.filter((c) => c.steps.length > 1);
+      emit("knowledge-updated", "");
+      return before - known.propositions.length;
+    },
+    tutor_start: ({ topic, goal, sources, focus }: { topic: string; goal: string; sources?: string[] | null; focus?: string[] | null }) => {
       if (!exists(topic)) fail(`${topic} doesn't exist.`);
       if (!goal.trim()) fail("Say what you'd like to learn first.");
       const date = new Date().toISOString().slice(0, 10);
@@ -314,7 +679,7 @@ export function tutorCommands(fail: Fail, exists: (topic: string) => boolean, ma
           status: { kind: "working" },
           running: true,
           transcript: [
-            { type: "learner", text: goal.trim() },
+            { type: "learner", text: focus?.length ? `${goal.trim()}\n\nI picked these ideas in my graph:\n${focus.map((f) => `- ${f}`).join("\n")}` : goal.trim() },
             { type: "divider", text: "Finding out what you know" },
           ],
           plan: [],
@@ -322,6 +687,7 @@ export function tutorCommands(fail: Fail, exists: (topic: string) => boolean, ma
           steers: [],
           summary: "",
           sources: sources ?? material(topic).map((x) => (x.range ? `${x.path}#page=${x.range}` : x.path)),
+          practice: false,
           stats: { usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, costMicros: 0, calls: 0, context: 0, contextLimit: 200000, condensed: 0 },
           draft: "",
         },
@@ -353,6 +719,21 @@ export function tutorCommands(fail: Fail, exists: (topic: string) => boolean, ma
       if (m.lesson.running) {
         m.lesson.steers.push(text.trim());
         update(m);
+        return view(m);
+      }
+      if (m.lesson.practice) {
+        const t = text.toLowerCase();
+        if (t.startsWith("next problem")) practiceStep(m, "Here's the next one.", () => setProblem(m));
+        else if (t.includes("give up") && openProblem(m)) practiceStep(m, "Here's how it goes.", () => conclude(m, "gave_up", "Worth another go later with a fresh problem."));
+        else if (t.startsWith("let's stop"))
+          practiceStep(m, "Good session.", () => {
+            const ps = problemsOf(m);
+            m.lesson.summary = `${ps.filter((p) => p.verdict === "solved").length} of ${ps.length} solved. Acceleration from numbers is solid; keep telling zero acceleration apart from zero velocity.`;
+            m.lesson.transcript.push({ type: "divider", text: "Practice finished" }, { type: "tutor", text: `**Summary.** ${m.lesson.summary}` });
+            m.lesson.phase = "done";
+            m.lesson.status = { kind: "done" };
+          });
+        else practiceStep(m, "In the desktop app your connected model answers here; the preview only has a short script.", () => {});
         return view(m);
       }
       const q = lastAnswer(m);

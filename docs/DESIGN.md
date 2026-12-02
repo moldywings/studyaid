@@ -480,7 +480,78 @@ or Gemini (audio in an ordinary request, 32 tokens a second). With other provide
 recognition is used where it exists, and otherwise the app points to the system's dictation (Win+H, Fn twice on a
 Mac). macOS asks for the microphone with the text in `src-tauri/Info.plist`.
 
-The tutor's instructions (tutor, side questions, condensing) are StudyAid's own words. Each can be replaced per
+Showing things. `figure` takes an SVG (at most 200 KB, no scripts, no outside references); the engine renders it
+with resvg (`tutor/visual.rs`, at most 1000 pixels and 3x) and gives the picture back with the tool result, so the
+tutor sees what it drew and can redraw it before moving on. The SVG is saved in `Media/` beside the lesson note, named
+by a hash of its contents, and shown in the window as an image, so nothing in it runs. `demo` takes a small HTML page
+(at most 120 KB, refused if it reaches for the network). The desktop app serves it from its own `studyaid-demo:`
+scheme, with a Content-Security-Policy header that allows inline code and nothing else, in an iframe with
+`sandbox="allow-scripts"`; the browser preview uses `srcdoc` with the same policy as a meta tag. A small script in
+the page reports errors and its height to the window, and an error goes back to the tutor as a note so it can fix
+the demo. `show_image` shows a picture from the library, or a PDF page (or part of one): the engine asks the window
+to render the page with PDF.js (`lesson-render-page`, answered by `tutor_rendered`, a minute at most), crops it,
+draws the marks (arrows, boxes, circles and labels on a 0 to 1000 grid over the region) on it, saves it to `Media/`
+and shows the tutor the marked picture. Tools the engine can't carry out itself are "outside calls": `apply` returns
+`Next::Outside`, the shell runs them and `finish_outside` hands the results back.
+
+Ideas taught. After about 16,000 characters of new teaching (what the tutor said, the "why" of answered questions and
+figure captions), and when a lesson ends, the cheaper model reads the new part and returns short statements
+("propositions") and chains of them (steps written as new statements or ids of existing ones), with a quote each.
+It is shown the topic's existing statements and says which new ones are the same as an old one (`same_as`); on top
+of that a statement is merged when its words are the same, or overlap by 85% or more (four words or longer). They are
+kept in `.studyaid/knowledge.json` with their sources (lesson, note or PDF, and the quote), follow a topic when it's
+moved or renamed, and can be deleted one at a time or by source. "Take ideas from this topic's notes" runs the same
+extraction over the topic's notes and linked PDF pages. `known_ideas` lets the tutor read what's already there while
+it probes.
+
+In the graph they are nodes of kind `prop` (`prop:<id>`) in their topic, joined to it by a parent line and to each
+other by `chain` lines, drawn as small ringed dots whose names show on hover. "Ideas taught in lessons" in the Show
+section turns the layer off. Picked dots, or ideas ticked on the Ideas page, start a lesson whose first message names
+them (`tutor_start` with `focus`).
+
+Rich blocks. `mermaid`, `smiles` (smiles-drawer), `abc` (abcjs, with playback) and `tikz` fences are drawn in notes
+and lessons (`src/lib/richBlocks.ts`), each library loaded the first time it's needed; the fence's text stays in the
+note, so it still reads in Obsidian. TikZ runs the user's own `latex` (shell escape off) and `dvisvgm` and caches the
+SVG in `.studyaid/tikz/`. The tutor is told about these only when they're on in its settings.
+
+Practice sessions. A practice session is a lesson with `practice` set (`Vault::create_practice`, note
+`Lessons/<date> Practice <what>.md`), phase `practice`, its own instructions (the "practice" prompt) and its own
+tools: the reading tools, `known_ideas`, `update_profile`, `ask_question`, `figure`, `demo`, `show_image`, plus
+`problem`, `conclude` and `finish_practice`. `problem` takes a mode (recall, discrimination, composition), a template
+(plain, reverse, discriminate, probe_premises), the ideas it practises, the prompt, the answer kind (text, drawing or
+code), a drawing's background (the id of a figure or image shown earlier) or code (starter and tests: an expression
+and the expected value, compared as JSON with a small tolerance for numbers), and the solution, which is required
+and kept from the window until the problem is concluded. Only one problem is open at a time. Its tool result is
+held, as a question's is, and goes back filled in with whatever the learner does first: a hint request, a message,
+or work. `Lesson::submit_work` takes the text, code and test results, and a drawing as a PNG, which is saved to
+`Media/` and sent as a picture. `conclude` records a verdict (solved, partly, missed, gave_up) and feedback, and
+reveals the solution; `finish_practice` is refused while a problem is open. Next problem and End practice are
+messages from the learner. Starting points: the topic page, a weak area (its most-missed items, with why marks were
+lost), an exam's misses (their prompts), ideas ticked on the Ideas page, and dots picked in the graph; each opens a
+dialog where the learner can say what to practise.
+
+Code runs in `src/lib/runner.html`, served by the desktop app from `studyaid-demo://localhost/runner` (and loaded as
+`srcdoc` in the browser preview) in an iframe with `sandbox="allow-scripts"`. Its policy allows inline and evaluated
+script, workers from `blob:` and nothing else, so code can't reach the network. The code runs in a worker that is
+stopped after 3 seconds; results and anything printed go back to the window by `postMessage`.
+
+The drawing pad is a 720 by 440 canvas, with a light grid or the figure being drawn over, three pens, undo and clear.
+
+Cue cards: the Ideas page sends the ticked ideas (or all, at most 40) through the usual card generation dialog, with
+an instruction to write two or three cards per idea that cue it from different directions.
+
+Dictation: Ctrl+D toggles the dictation button beside the focused box (else one that's recording, else the newest).
+With Deepgram chosen in Settings → Tutor, the recorded WAV goes to Deepgram's `listen` endpoint (`nova-3`) with the
+learner's key; it's billed by Deepgram and not counted toward the AI cap. Local Whisper was planned but isn't built:
+it would mean shipping a model of several hundred megabytes and a native inference library.
+
+Web research: `web_search` and `fetch_page` are offered only when "Web research" is on and the chosen search service
+(Tavily, Brave Search or Exa) has a key. Both are outside calls run by `src-tauri/src/research.rs`: a search returns
+six results with snippets; a page is read as text (the `<article>` or `<main>` part when there is one, without
+scripts, styles, menus and footers, up to 30,000 characters). PDFs are refused with a pointer to saving them into the
+library. Keys for these services and Deepgram are kept in the system's password storage like provider keys.
+
+The tutor's instructions (tutor, practice, side questions, condensing) are StudyAid's own words. Each can be replaced per
 library in Settings, which saves `.studyaid/tutor/prompts/<name>.md`; Reset deletes it.
 
 ### Version history
@@ -540,7 +611,10 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    study stats and streaks, the welcome tour with a sample subject, and shared topics (`.studypack` files).
 7. **Tutor**, in three phases. Phase 1 (done): tool calling, streaming and caching for every provider, probing,
    the learner profile, the plan map, predict, teach and check, side questions, steering, condensing long lessons,
-   and editable instructions. Phase 2: diagrams and pictures in lessons, and lessons tied into the knowledge graph.
+   and editable instructions. Phase 2 (done): diagrams, demos, marked-up textbook pages and pictures in lessons,
+   molecules, music and TikZ, and the ideas taught kept in the graph with their chains and sources. Phase 3 (done):
+   practice sessions (three modes, hints, solutions committed first, drawing and code answers), cue cards, dictation
+   with Ctrl+D and Deepgram, and web research. Not built: offline (Whisper) dictation, Python code questions.
    Phase 3: practice from lessons and the rest.
 8. **Later:** sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.
 9. **Maybe:** FSRS as an optional scheduler next to SM-2 (a setting, per vault). Each card would gain FSRS

@@ -1452,7 +1452,7 @@ const tutor = tutorCommands(fail, (topic) => dirs.has(topic), (topic) => {
     else out.unshift({ path, kind: "pdf", pages: pdfText.get(path)?.length ?? null, overview: false, range });
   }
   return out.sort((a, b) => Number(!a.range) - Number(!b.range));
-});
+}, (path, bytes) => put(path, bytes));
 
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const fn = commands[cmd] ?? aiCommands[cmd] ?? tutor[cmd];

@@ -5,6 +5,8 @@ mod backups;
 mod office;
 mod secrets;
 mod settings;
+mod research;
+mod tikz;
 mod tutor;
 mod web;
 
@@ -740,7 +742,8 @@ fn deck_summary(state: State<AppState>, topic: String) -> CmdResult<DeckSummary>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default()
+        .register_uri_scheme_protocol(tutor::DEMO_SCHEME, |ctx, request| tutor::serve_demo(ctx.app_handle(), request.uri().path()));
     // Opening a shared topic while StudyAid runs starts a second copy;
     // it hands the file to the first one and quits.
     #[cfg(desktop)]
@@ -844,6 +847,20 @@ pub fn run() {
             tutor::tutor_stop,
             tutor::tutor_side_question,
             tutor::tutor_delete,
+            tutor::tutor_rendered,
+            tutor::tutor_demo_problem,
+            tutor::knowledge_get,
+            tutor::knowledge_extract_topic,
+            tutor::knowledge_delete,
+            tutor::knowledge_forget_source,
+            tikz::render_tikz,
+            tutor::tutor_practice,
+            tutor::tutor_hint,
+            tutor::tutor_submit_work,
+            research::service_keys,
+            research::service_key_set,
+            research::service_key_delete,
+            research::dictate_deepgram,
             tutor::tutor_prompts,
             tutor::tutor_save_prompt,
             open_vault,

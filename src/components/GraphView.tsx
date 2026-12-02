@@ -12,9 +12,9 @@
 // where the dots are.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ai, api, inTauri } from "../lib/api";
+import { ai, api, inTauri, knowledge, onEvent } from "../lib/api";
 import { baseName, parentOf } from "../lib/paths";
-import type { ConceptMap, Graph, GraphEdge, GraphNode, WeakAreas } from "../lib/types";
+import type { ConceptMap, Graph, GraphEdge, GraphNode, Knowledge, WeakAreas } from "../lib/types";
 import { isLevelLine, levels } from "../graph/layout";
 import { GraphRenderer, type DrawEdge, type DrawGroup, type DrawNode, type Pt } from "../graph/renderer";
 import {
@@ -44,6 +44,8 @@ interface Prefs {
   inside: boolean;
   suggested: boolean;
   orphans: boolean;
+  /** Ideas taught in lessons, as small ringed dots in their topic. */
+  taught: boolean;
   color: "subject" | "known";
   depth: number;
   panel: boolean;
@@ -58,6 +60,7 @@ const DEFAULT_PREFS: Prefs = {
   inside: true,
   suggested: true,
   orphans: true,
+  taught: true,
   color: "subject",
   depth: 1,
   panel: true,
@@ -110,7 +113,32 @@ function readPositions(raw: unknown): Map<string, Pt> {
 
 function radius(n: GraphNode): number {
   if (n.kind === "topic") return 5 + Math.min(18, Math.sqrt(n.size) * 2.2) + (n.parent ? 0 : 3);
-  return n.kind === "idea" ? 5 : 3.5;
+  return n.kind === "idea" ? 5 : n.kind === "prop" ? 3 : 3.5;
+}
+
+const PROP = "prop:";
+const short = (t: string, n = 48) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+
+/** The graph with the taught ideas added: a dot for each in its topic, and
+ *  lines along their chains. */
+function withKnowledge(g: Graph, k: Knowledge | null): Graph {
+  if (!k?.propositions.length) return g;
+  const topics = new Map(g.nodes.filter((n) => n.kind === "topic").map((n) => [n.id, n]));
+  const nodes = [...g.nodes];
+  const edges = [...g.edges];
+  const have = new Set<string>();
+  for (const p of k.propositions) {
+    const home = topics.get(p.topic);
+    if (!home) continue;
+    const id = PROP + p.id;
+    have.add(p.id);
+    nodes.push({ id, name: short(p.text), kind: "prop", subject: home.subject, parent: home.id, size: 0 });
+    edges.push({ source: home.id, target: id, kind: "parent", weight: 1 });
+  }
+  for (const c of k.chains)
+    for (let i = 1; i < c.steps.length; i++)
+      if (have.has(c.steps[i - 1]) && have.has(c.steps[i])) edges.push({ source: PROP + c.steps[i - 1], target: PROP + c.steps[i], kind: "chain", weight: 1, label: i === 1 ? c.label : undefined });
+  return { ...g, nodes, edges };
 }
 
 // ---- Panel pieces -------------------------------------------------------------
@@ -217,6 +245,9 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   const [card, setCard] = useState<{ id: string; x: number; y: number } | null>(null);
   const [ideas, setIdeas] = useState<ConceptMap | null>(null);
   const [showIdeas, setShowIdeas] = useState(false);
+  const [taught, setTaught] = useState<Knowledge | null>(null);
+  const [taughtVersion, setTaughtVersion] = useState(0);
+  const [picks, setPicks] = useState<string[]>([]);
   const [mapping, setMapping] = useState(false);
   const [ideasCost, setIdeasCost] = useState("");
 
@@ -341,6 +372,20 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       .catch((e) => setError(String(e?.message ?? e)));
   }, [prefs.notes]);
   useEffect(load, [load, actions.version]);
+  useEffect(() => onEvent("knowledge-updated", () => setTaughtVersion((v) => v + 1)), []);
+  useEffect(() => {
+    if (!prefs.taught) return setTaught(null);
+    let live = true;
+    knowledge.get().then(
+      (k) => live && setTaught(k),
+      () => live && setTaught(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [prefs.taught, actions.version, taughtVersion]);
+  const full = useMemo(() => (graph ? withKnowledge(graph, prefs.taught ? taught : null) : null), [graph, taught, prefs.taught]);
+  const propOf = (id: string) => (id.startsWith(PROP) ? taught?.propositions.find((p) => PROP + p.id === id) : undefined);
   useEffect(() => {
     api.weakAreas(90, null).then(setWeak).catch(() => setWeak(null));
   }, [actions.version]);
@@ -370,6 +415,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
 
   // What's shown, after the filters, the "connected to one topic" view and the search.
   const shown = useMemo(() => {
+    const graph = full;
     if (!graph) return null;
     let nodes = graph.nodes.filter((n) => !ticked.length || ticked.some((t) => within(n.id, t)));
     let ids = new Set(nodes.map((n) => n.id));
@@ -419,7 +465,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       for (const l of ideas.links) edges.push({ source: idOf(l.from), target: idOf(l.to), kind: "idea", weight: 1, label: l.label });
     }
     return { nodes, edges };
-  }, [graph, prefs.inside, prefs.depth, prefs.orphans, prefs.suggested, ticked, query, local, showIdeas, ideas]);
+  }, [full, prefs.inside, prefs.depth, prefs.orphans, prefs.suggested, ticked, query, local, showIdeas, ideas]);
 
   // Search results, and matches the filters are hiding.
   const q = fold(query.trim());
@@ -440,7 +486,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     const groupOf = (n: GraphNode): string | null => {
       if (by === "none") return null;
       if (by === "subject") return `s:${n.subject}`;
-      if (n.kind === "idea") return `t:${n.parent}`;
+      if (n.kind === "idea" || n.kind === "prop") return `t:${n.parent}`;
       return `t:${n.parent ?? n.id}`;
     };
     const lvFrom = settings.orientation.levels;
@@ -458,7 +504,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       color:
         prefs.color === "known" && n.kind === "topic"
           ? knownColor(knownness(weak, n.id), (v) => v)
-          : n.kind === "topic" || n.kind === "idea"
+          : n.kind === "topic" || n.kind === "idea" || n.kind === "prop"
             ? subjectColor(n.subject)
             : "--text-muted",
     }));
@@ -556,6 +602,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   const nodeById = (id: string) => shown?.nodes.find((n) => n.id === id);
   const openNode = (n: GraphNode) => {
     if (n.kind === "idea") return;
+    if (n.kind === "prop") return actions.ideasView(n.parent ?? "");
     if (n.kind === "topic") actions.open(n.id, { kind: "topic", newTab: true });
     else actions.open(n.id, { newTab: true });
   };
@@ -572,8 +619,49 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     rendererRef.current?.centerOn(id);
     window.setTimeout(() => showCard(id), 420);
   };
+  const togglePick = (id: string) => setPicks((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const deleteProp = async (id: string) => {
+    const p = propOf(id);
+    if (!p) return;
+    if (!(await d.confirm("Delete this idea?", `“${p.text}” will be taken out of the graph and any chains it's in.`, { confirm: "Delete", danger: true }))) return;
+    try {
+      await knowledge.remove(p.id);
+      setCard(null);
+      setPicks((x) => x.filter((y) => y !== id));
+      setTaughtVersion((v) => v + 1);
+    } catch (e) {
+      d.toast(String((e as Error)?.message ?? e), true);
+    }
+  };
+  const pickedProps = picks.map(propOf).filter((p): p is NonNullable<typeof p> => !!p);
+  const learnPicks = () => {
+    if (!pickedProps.length) return;
+    // The lesson goes in the topic the picked ideas share most.
+    const count = new Map<string, number>();
+    for (const p of pickedProps) count.set(p.topic, (count.get(p.topic) ?? 0) + 1);
+    const topic = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    actions.learn(topic, { focus: pickedProps.map((p) => p.text) });
+    setPicks([]);
+  };
+  const practisePicks = () => {
+    if (!pickedProps.length) return;
+    const count = new Map<string, number>();
+    for (const p of pickedProps) count.set(p.topic, (count.get(p.topic) ?? 0) + 1);
+    const topic = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    actions.practiceWithTutor(topic, { about: "These ideas from my graph", focus: pickedProps.map((p) => p.text) });
+    setPicks([]);
+  };
   const nodeMenu = (n: GraphNode, x: number, y: number) => {
     const items: MenuEntry[] = [];
+    if (n.kind === "prop") {
+      items.push(
+        { label: picks.includes(n.id) ? "Take out of lesson picks" : "Add to lesson picks", onClick: () => togglePick(n.id) },
+        { label: "All ideas in this topic", onClick: () => openNode(n) },
+        "separator",
+        { label: "Delete this idea…", onClick: () => void deleteProp(n.id) },
+      );
+      return setMenu({ x, y, items });
+    }
     if (n.kind !== "idea") items.push({ label: "Open", onClick: () => openNode(n) });
     if (n.kind === "topic") {
       items.push(
@@ -657,7 +745,11 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   const S = settings;
 
   const kindLabel = (n: GraphNode) =>
-    n.kind === "idea" ? `Key idea in ${baseName(n.parent ?? "")}` : n.kind === "topic" ? (n.parent ? `Topic in ${n.parent}` : "Subject") : `${n.kind === "note" ? "Note" : "File"} in ${parentOf(n.id)}`;
+    n.kind === "idea"
+      ? `Key idea in ${baseName(n.parent ?? "")}`
+      : n.kind === "prop"
+        ? `Idea taught in ${baseName(n.parent ?? "")}`
+        : n.kind === "topic" ? (n.parent ? `Topic in ${n.parent}` : "Subject") : `${n.kind === "note" ? "Note" : "File"} in ${parentOf(n.id)}`;
 
   return (
     <div className="graph-view">
@@ -705,6 +797,28 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
             <b>{cardNode.name}</b>
             <div className="muted small">{kindLabel(cardNode)}</div>
             {cardNode.kind === "idea" && selectedIdea?.summary && <p className="small">{selectedIdea.summary}</p>}
+            {cardNode.kind === "prop" &&
+              (() => {
+                const p = propOf(cardNode.id);
+                return (
+                  p && (
+                    <>
+                      {p.text !== cardNode.name && <p className="small">{p.text}</p>}
+                      <div className="graph-card-sources small">
+                        From{" "}
+                        {p.sources.map((s, i) => (
+                          <span key={i}>
+                            {i > 0 && ", "}
+                            <button className="link small" title={s.quote ? `“${s.quote}”` : s.path} onClick={() => actions.open(s.path, { newTab: true })}>
+                              {baseName(s.path).replace(/\.md$/, "")}
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )
+                );
+              })()}
             {cardNode.kind === "topic" &&
               (() => {
                 const k = knownness(weak, cardNode.id);
@@ -715,7 +829,20 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                 );
               })()}
             <div className="graph-card-buttons">
-              {cardNode.kind !== "idea" && (
+              {cardNode.kind === "prop" && (
+                <>
+                  <button className="small primary" onClick={() => togglePick(cardNode.id)}>
+                    {picks.includes(cardNode.id) ? "Picked ✓" : "Add to lesson picks"}
+                  </button>
+                  <button className="small" onClick={() => openNode(cardNode)}>
+                    All ideas here
+                  </button>
+                  <button className="small danger" onClick={() => void deleteProp(cardNode.id)}>
+                    Delete
+                  </button>
+                </>
+              )}
+              {cardNode.kind !== "idea" && cardNode.kind !== "prop" && (
                 <button className="small primary" onClick={() => openNode(cardNode)}>
                   Open
                 </button>
@@ -741,6 +868,32 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                   </button>
                 </>
               )}
+            </div>
+          </div>
+        )}
+        {pickedProps.length > 0 && (
+          <div className="graph-picks">
+            <b>Lesson picks</b>
+            <ul>
+              {pickedProps.map((p) => (
+                <li key={p.id}>
+                  <span>{short(p.text, 70)}</span>
+                  <button className="pill-x" title="Take out" onClick={() => togglePick(PROP + p.id)}>
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="graph-card-buttons">
+              <button className="small primary" onClick={learnPicks}>
+                🎓 Start a lesson on these
+              </button>
+              <button className="small" onClick={practisePicks}>
+                🎯 Practise these
+              </button>
+              <button className="small" onClick={() => setPicks([])}>
+                Clear
+              </button>
             </div>
           </div>
         )}
@@ -890,6 +1043,9 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
             </label>
             <label className="checkbox">
               <input type="checkbox" checked={prefs.orphans} onChange={(e) => setPrefs({ orphans: e.target.checked })} /> Topics with no links
+            </label>
+            <label className="checkbox" title="Short statements taken from your lessons and notes, as small ringed dots in their topic, with lines along the chains they make">
+              <input type="checkbox" checked={prefs.taught} onChange={(e) => setPrefs({ taught: e.target.checked })} /> Ideas taught in lessons
             </label>
           </Section>
           <Section id="color" title="Color by" prefs={prefs} toggle={toggleSection}>

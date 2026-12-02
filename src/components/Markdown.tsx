@@ -6,6 +6,7 @@ import { openExternal } from "../lib/external";
 import { renderMarkdown } from "../lib/markdown";
 import { extOf } from "../lib/paths";
 import { mountChart, mountPlot, readTable } from "../lib/plot";
+import { mountRich } from "../lib/richBlocks";
 import { clock, SEEK_EVENT, takeSeek, watchUrl, youtubeId, youtubeStart } from "../lib/youtube";
 import type { WorkspaceActions } from "./Workspace";
 
@@ -82,6 +83,7 @@ export default function Markdown({
     const stopVideos = [...el.querySelectorAll<HTMLElement>(".video-embed")].map((span) => videoPlayer(span));
     // Function graphs, and charts of the table just above.
     const stopPlots = [...el.querySelectorAll<HTMLElement>(".plot-block")].map((b) => mountPlot(b, b.dataset.src ?? ""));
+    const stopRich = [...el.querySelectorAll<HTMLElement>(".rich-block")].map((b) => mountRich(b, b.dataset.lang ?? "", b.dataset.src ?? ""));
     el.querySelectorAll<HTMLElement>(".chart-block").forEach((b) => {
       let prev = b.previousElementSibling;
       while (prev && prev.tagName !== "TABLE" && !prev.querySelector("table") && !prev.matches(".plot-block, h1, h2, h3, h4, h5, h6, hr")) prev = prev.previousElementSibling;
@@ -93,6 +95,7 @@ export default function Markdown({
       urls.forEach(URL.revokeObjectURL);
       stopVideos.forEach((stop) => stop());
       stopPlots.forEach((stop) => stop());
+      stopRich.forEach((stop) => stop());
     };
   }, [html, sourcePath]);
 

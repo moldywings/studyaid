@@ -13,6 +13,7 @@ uuid.workspace = true
 thiserror.workspace = true
 walkdir.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 
 [dev-dependencies]
 tempfile.workspace = true

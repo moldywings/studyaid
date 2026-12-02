@@ -82,6 +82,28 @@ the same folder in Obsidian, and everything stays readable even without the app.
   saved as notes in the topic. Long lessons are condensed automatically, the start of each lesson is cached so
   turns stay cheap, and every request goes through the same spending cap. Its instructions can be changed in
   Settings.
+  The tutor also shows things: diagrams it draws (and checks by looking at them before you see them), small
+  interactive demos that run in a sealed-off frame with no internet, pages of your textbook or your own pictures with
+  arrows and boxes on them, plots, and Mermaid diagrams. As it teaches, the ideas it taught are saved as short
+  statements with where they came from, matched against ones you already have, and shown as small dots in the graph
+  ("Ideas taught in lessons"), with lines along the chains of reasoning. A topic's **💡 Ideas** page lists them,
+  takes more from the topic's notes, deletes them one by one or by source, and starts a lesson on the ones you tick;
+  you can also pick dots in the graph and start a lesson on those.
+- **Practice with the tutor:** press **🎯 Practise** on a topic (or on a weak area, after an exam for what you missed,
+  on ideas ticked on a topic's Ideas page, or on dots picked in the graph). The tutor sets problems one at a time,
+  weakest ideas first: recalling an idea from a new cue, telling it apart from a look-alike, then putting several
+  together, with problems worked backwards and claims whose premises you check. It commits to the solution before you
+  start and shows it when it concludes; ask for a hint at any point. Answer in words, on a **drawing pad** (sketches,
+  graphs, labelling a figure it showed), or in **JavaScript** that runs against its tests in a sealed-off box with no
+  internet and a 3-second limit. **Next problem** keeps it going. On the Ideas page, **🃏 Cue cards** makes flashcards
+  that cue each idea several ways.
+- **Dictation:** 🎙 or <kbd>Ctrl</kbd>+<kbd>D</kbd> in any lesson box. It uses your AI provider (OpenAI, Gemini), the
+  system's speech recognition, or Deepgram with your own key. Offline dictation isn't built in.
+- **Web research for the tutor** (off by default): with a Tavily, Brave Search or Exa key, the tutor can search the web
+  and read pages when your library doesn't cover something, and says when it does.
+- **Molecules, music and TikZ:** code blocks marked `smiles` draw a molecule, `abc` draws sheet music with a Play
+  button, `mermaid` draws a diagram, and `tikz` draws a LaTeX picture using LaTeX on your computer (desktop app,
+  if LaTeX and dvisvgm are installed). The tutor uses them when they're turned on in its settings.
 - **Tabs:** right-click a tab to close it, the others, those to the right, or all of them
   (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>).
 - **Assistant:** a chat panel (<kbd>Ctrl</kbd>+<kbd>J</kbd>) that takes requests in your own words, such as

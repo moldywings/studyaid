@@ -38,7 +38,7 @@ export interface LayoutLink extends SimulationLinkDatum<LayoutNode> {
 
 /** Whether a line of this kind points from a lower level to a higher one. */
 export function isLevelLine(kind: EdgeKind, from: LevelsFrom): boolean {
-  if (kind === "prerequisite" || kind === "idea") return from !== "inside";
+  if (kind === "prerequisite" || kind === "idea" || kind === "chain") return from !== "inside";
   if (kind === "parent") return from !== "prerequisites";
   return false;
 }
@@ -120,7 +120,7 @@ export function levels(ids: readonly string[], lines: readonly { source: string;
 }
 
 /** How hard each kind of dot pushes others away, relative to a topic. */
-const PUSH: Record<GraphNodeKind, number> = { topic: 1, idea: 0.55, note: 0.3, file: 0.3 };
+const PUSH: Record<GraphNodeKind, number> = { topic: 1, idea: 0.55, prop: 0.4, note: 0.3, file: 0.3 };
 
 /** A pull toward the middle of each dot's group. */
 function groupForce(strength: number) {

@@ -18,6 +18,18 @@ pub const HAND_OFF: &str = "hand_off";
 pub const SET_PLAN: &str = "set_plan";
 pub const MARK_STEP: &str = "mark_step";
 pub const FINISH: &str = "finish_lesson";
+pub const FIGURE: &str = "figure";
+pub const DEMO: &str = "demo";
+pub const SHOW_IMAGE: &str = "show_image";
+pub const IDEAS: &str = "known_ideas";
+pub const PROBLEM: &str = "problem";
+pub const CONCLUDE: &str = "conclude";
+pub const FINISH_PRACTICE: &str = "finish_practice";
+pub const WEB_SEARCH: &str = "web_search";
+pub const FETCH_PAGE: &str = "fetch_page";
+
+/// Tools the desktop shell carries out (show_image on a PDF is one too).
+pub const OUTSIDE: &[&str] = &[WEB_SEARCH, FETCH_PAGE];
 
 fn tool(name: &str, description: &str, schema: Value) -> Tool {
     Tool {
@@ -27,9 +39,58 @@ fn tool(name: &str, description: &str, schema: Value) -> Tool {
     }
 }
 
-/// Every tool, always in the same order, so the prompt's start stays the
-/// same for the whole lesson (and stays cached).
-pub fn all() -> Vec<Tool> {
+/// A lesson's tools, always in the same order, so the prompt's start stays
+/// the same for the whole lesson (and stays cached). `research` adds web
+/// search and page fetching.
+pub fn all(research: bool) -> Vec<Tool> {
+    pick(
+        &[
+            LOOK, SEARCH, RECORD, PROFILE, ASK, HAND_OFF, SET_PLAN, MARK_STEP, IDEAS, FIGURE, DEMO,
+            SHOW_IMAGE, FINISH,
+        ],
+        research,
+    )
+}
+
+/// A practice session's tools.
+pub fn practice(research: bool) -> Vec<Tool> {
+    pick(
+        &[
+            LOOK,
+            SEARCH,
+            RECORD,
+            PROFILE,
+            IDEAS,
+            ASK,
+            PROBLEM,
+            CONCLUDE,
+            FIGURE,
+            DEMO,
+            SHOW_IMAGE,
+            FINISH_PRACTICE,
+        ],
+        research,
+    )
+}
+
+fn pick(names: &[&str], research: bool) -> Vec<Tool> {
+    let every = every();
+    let mut out: Vec<Tool> = names
+        .iter()
+        .filter_map(|n| every.iter().find(|t| t.name == *n).cloned())
+        .collect();
+    if research {
+        out.extend(
+            every
+                .iter()
+                .filter(|t| t.name == WEB_SEARCH || t.name == FETCH_PAGE)
+                .cloned(),
+        );
+    }
+    out
+}
+
+fn every() -> Vec<Tool> {
     vec![
         tool(
             LOOK,
@@ -116,9 +177,105 @@ pub fn all() -> Vec<Tool> {
             json!({"type": "object", "properties": {"id": {"type": "string"}, "state": {"type": "string", "enum": ["todo", "current", "done", "shaky", "known"]}}, "required": ["id", "state"], "additionalProperties": false}),
         ),
         tool(
+            IDEAS,
+            "The ideas already recorded for a topic from earlier lessons and its notes: propositions (with ids and how often they came up) and reasoning chains. Use it while probing to skip strands the learner has been taught, and when planning.",
+            json!({"type": "object", "properties": {
+                "topic": {"type": "string", "description": "Topic path; empty for this lesson's topic"},
+                "query": {"type": "string", "description": "Words to narrow it down; empty for all"}
+            }, "required": ["topic", "query"], "additionalProperties": false}),
+        ),
+        tool(
+            FIGURE,
+            "Show a precise static figure you draw as SVG: a diagram, a labelled sketch, a geometric construction. Give the svg a viewBox, width and height (about 600 wide), dark strokes on a white or transparent background, and labels of at least 14px in a common font. It's rendered and sent back to you as a picture: check it, and replace it (same id) if anything is off. For plots of functions or data use a plot or chart block in your text instead.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "To replace a figure you showed; leave empty for a new one"},
+                "svg": {"type": "string"},
+                "caption": {"type": "string", "description": "One line under the figure"},
+                "alt": {"type": "string", "description": "What it shows, in words"}
+            }, "required": ["svg", "caption"], "additionalProperties": false}),
+        ),
+        tool(
+            DEMO,
+            "Show an interactive demo the learner can play with: one self-contained HTML page (inline <style> and <script>, no network, no outside files or libraries) with sliders, buttons or a canvas that let them explore how something behaves. Keep it small and focused on one idea, with clear labels and readable numbers, sized to about 640 by 400. It runs in a sandbox; if it fails you'll be told, and can replace it (same id).",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "To replace a demo you showed; leave empty for a new one"},
+                "title": {"type": "string"},
+                "html": {"type": "string"},
+                "caption": {"type": "string", "description": "What to try with it"}
+            }, "required": ["title", "html", "caption"], "additionalProperties": false}),
+        ),
+        tool(
+            SHOW_IMAGE,
+            "Show an image from the learner's library, or part of a PDF page (a figure in their textbook), with arrows, boxes, circles and labels on it. Marks use a 0 to 1000 grid over the shown part (x right, y down). The result comes back to you as a picture; show it once without marks to see it, then add marks (same id) where they belong.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "To replace an image you showed; leave empty for a new one"},
+                "path": {"type": "string", "description": "An image (png, jpg, gif, webp) or a PDF in the library"},
+                "page": {"type": "integer", "description": "PDFs: the page, from 1"},
+                "region": {"type": "object", "description": "The part to show, as fractions of the width and height (0 to 1); leave out for all of it", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}}, "required": ["x", "y", "w", "h"], "additionalProperties": false},
+                "marks": {"type": "array", "items": {"type": "object", "properties": {
+                    "kind": {"type": "string", "enum": ["arrow", "box", "circle", "label"]},
+                    "x": {"type": "number"}, "y": {"type": "number"},
+                    "x2": {"type": "number", "description": "arrow: where it points; box: far corner; circle: x of a point on its edge"},
+                    "y2": {"type": "number"},
+                    "text": {"type": "string", "description": "A label at x, y"}
+                }, "required": ["kind", "x", "y"], "additionalProperties": false}},
+                "caption": {"type": "string"}
+            }, "required": ["path", "caption"], "additionalProperties": false}),
+        ),
+        tool(
             FINISH,
             "End the lesson once the goal is reached and checked.",
             json!({"type": "object", "properties": {"summary": {"type": "string", "description": "What was learned, and what to practise next"}}, "required": ["summary"], "additionalProperties": false}),
+        ),
+        tool(
+            PROBLEM,
+            "Give the learner one practice problem and wait for their work. Commit to the full solution first; they see it only when you conclude. One problem is open at a time. They can hand in text, a drawing or code (as answer_kind says), ask you for a hint, or write to you while they work.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["recall", "discrimination", "composition"], "description": "recall: bring one idea to mind from a fresh cue. discrimination: tell it apart from a look-alike. composition: run a whole chain of ideas on a new problem."},
+                    "template": {"type": "string", "enum": ["plain", "reverse", "discriminate", "probe_premises"], "description": "reverse: give the result, ask for what produced it. discriminate: two look-alike cases, say which idea applies and why. probe_premises: a claim with a hidden false assumption to find. plain: anything else."},
+                    "ideas": {"type": "array", "items": {"type": "string"}, "description": "The ideas it practises, in a few words each (or ids from known_ideas)"},
+                    "prompt": {"type": "string", "description": "The problem, in Markdown"},
+                    "answer_kind": {"type": "string", "enum": ["text", "drawing", "code"], "description": "drawing: they draw on a pad (over background when given) and you get the picture. code: they write JavaScript that is run against your tests in a sandbox."},
+                    "background": {"type": "string", "description": "drawing: the id of a figure or image you showed in this session to draw over; leave empty for a blank pad"},
+                    "code": {"type": "object", "description": "code: what they start from and the tests run on their code", "properties": {
+                        "starter": {"type": "string", "description": "JavaScript they start from, like a function to fill in"},
+                        "tests": {"type": "array", "items": {"type": "object", "properties": {
+                            "name": {"type": "string"},
+                            "expr": {"type": "string", "description": "A JavaScript expression using their code, like \"slope(0, 0, 2, 4)\""},
+                            "expected": {"description": "The value it should give (compared as JSON)"}
+                        }, "required": ["name", "expr", "expected"], "additionalProperties": false}}
+                    }, "required": ["starter", "tests"], "additionalProperties": false},
+                    "solution": {"type": "string", "description": "The full worked solution, in Markdown, committed before they start"}
+                },
+                "required": ["mode", "template", "ideas", "prompt", "answer_kind", "solution"],
+                "additionalProperties": false
+            }),
+        ),
+        tool(
+            CONCLUDE,
+            "Close the open problem and show the learner your committed solution, with your verdict on their work. Call it when they've solved it, when they're stuck after hints, or when they give up.",
+            json!({"type": "object", "properties": {
+                "problem": {"type": "string", "description": "The problem's id, like \"p3\""},
+                "verdict": {"type": "string", "enum": ["solved", "partly", "missed", "gave_up"]},
+                "feedback": {"type": "string", "description": "What was right, what wasn't and why, in a few sentences"}
+            }, "required": ["problem", "verdict", "feedback"], "additionalProperties": false}),
+        ),
+        tool(
+            FINISH_PRACTICE,
+            "End the practice session (when the learner asks, or after a good run).",
+            json!({"type": "object", "properties": {"summary": {"type": "string", "description": "How it went: what's solid now, what's still shaky, what to practise next"}}, "required": ["summary"], "additionalProperties": false}),
+        ),
+        tool(
+            WEB_SEARCH,
+            "Search the web when the learner's library doesn't cover something. Returns titles, links and snippets. Say when you use the web, and cite the page.",
+            json!({"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": false}),
+        ),
+        tool(
+            FETCH_PAGE,
+            "Read a web page's text (from a link found with web_search or given by the learner).",
+            json!({"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"], "additionalProperties": false}),
         ),
     ]
 }

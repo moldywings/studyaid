@@ -222,14 +222,17 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
   return defaultImage(tokens, idx, options, env, self);
 };
 
-// Code blocks: Mermaid and plugin blocks (such as Dataview) are kept as text
-// for now, with a label so it's clear what they are.
+// Code blocks: plugin blocks (such as Dataview) are kept as text, with a
+// label so it's clear what they are.
 const defaultFence = md.renderer.rules.fence!;
 md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   const lang = tokens[idx].info.trim().split(/\s+/)[0];
   // Graphs: Markdown.tsx draws these. The text stays in the note.
   if (lang === "plot" || lang === "chart")
     return `<div class="${lang}-block" data-src="${escapeHtml(tokens[idx].content)}"><pre class="graph-source">${escapeHtml(tokens[idx].content)}</pre></div>`;
+  // Diagrams, molecules, music and TikZ: drawn by Markdown.tsx.
+  if (["mermaid", "smiles", "abc", "tikz"].includes(lang))
+    return `<div class="rich-block" data-lang="${lang}" data-src="${escapeHtml(tokens[idx].content)}"><pre class="rich-source">${escapeHtml(tokens[idx].content)}</pre></div>`;
   const html = defaultFence(tokens, idx, options, env, self);
   return lang ? `<div class="code-block" data-lang="${escapeHtml(lang)}">${html}</div>` : html;
 };

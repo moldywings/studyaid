@@ -1,5 +1,6 @@
 use serde_json::json;
 
+use super::visual;
 use super::*;
 use crate::ai::convo::Usage;
 
@@ -44,6 +45,9 @@ fn opts() -> RequestOptions {
         effort: Effort::Medium,
         cache: CacheRetention::Short,
         quiz_style: "mixed".into(),
+        extras: String::new(),
+        practice: "Be a coach.".into(),
+        research: false,
     }
 }
 
@@ -70,7 +74,7 @@ fn a_whole_lesson_from_probe_to_finish() {
     assert!(l.note.starts_with("Physics/Motion/Lessons/"));
     assert!(l.ready_to_send());
     let r = l.request(&opts());
-    assert_eq!(r.tools.len(), tools::all().len());
+    assert_eq!(r.tools.len(), tools::all(false).len());
     assert!(r.system.contains("Quiz style"));
 
     // Reading tools run straight away, and the conversation goes on.
@@ -562,4 +566,305 @@ fn linked_textbook_pages_come_first() {
         )
         .unwrap();
     assert_eq!(l.sources, vec!["Physics/Book.pdf#page=12-14".to_string()]);
+}
+
+#[test]
+fn figures_images_and_demos() {
+    let (t, v) = vault();
+    let mut l = v.create_lesson("Physics/Motion", "speed").unwrap();
+    // A little PNG in the library.
+    let png = visual::render_png(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="100" height="50" fill="red"/></svg>"#).unwrap();
+    std::fs::write(t.path().join("Physics/Motion/cell.png"), &png).unwrap();
+    std::fs::write(t.path().join("Physics/Motion/Book.pdf"), b"%PDF-1").unwrap();
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" width="200" height="100"><line x1="0" y1="50" x2="200" y2="50" stroke="black"/></svg>"#;
+    let next = l.apply(
+        &v,
+        says(
+            vec![
+                call("f", tools::FIGURE, json!({"svg": svg, "caption": "A line"})),
+                call("d", tools::DEMO, json!({"title": "Speed", "html": "<input type=range><script>1</script>", "caption": "Slide it"})),
+                call("i", tools::SHOW_IMAGE, json!({"path": "Physics/Motion/cell.png", "caption": "A cell", "marks": [{"kind": "arrow", "x": 100, "y": 100, "x2": 500, "y2": 500, "text": "here"}]})),
+                call("p", tools::SHOW_IMAGE, json!({"path": "Physics/Motion/Book.pdf", "page": 3, "region": {"x": 0, "y": 0.5, "w": 1, "h": 0.5}, "caption": "Figure 2.1"})),
+                call("k", tools::IDEAS, json!({"topic": "", "query": ""})),
+            ],
+            Stop::ToolUse,
+        ),
+        today(),
+    );
+    // The PDF page needs the window first.
+    assert_eq!(next, Next::Outside);
+    assert!(l.can_go() && !l.ready_to_send());
+    assert_eq!(l.outside.len(), 1);
+    assert_eq!(l.outside[0].id, "p");
+    // It survives a save and load while waiting.
+    v.save_lesson(&l).unwrap();
+    let mut l = v.load_lesson(&l.note).unwrap();
+    let next = l.finish_outside(
+        &v,
+        vec![OutsideReply {
+            id: "p".into(),
+            png: Some(png.clone()),
+            ..Default::default()
+        }],
+    );
+    assert_eq!(next, Next::Continue);
+    let m = l.messages.last().unwrap();
+    // Results first (in call order), then the pictures for the tutor.
+    let kinds: Vec<&str> = m
+        .blocks
+        .iter()
+        .map(|b| match b {
+            Block::ToolResult { id, .. } => id.as_str(),
+            Block::Picture(_) => "picture",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        ["f", "d", "i", "p", "k", "picture", "picture", "picture"]
+    );
+    let text = last_user_text(&l);
+    assert!(text.contains("Showed figure fig1"));
+    assert!(text.contains("Showed image img1"));
+    assert!(text.contains("Showed image img2"));
+    assert!(text.contains("No ideas have been recorded"));
+    let shown: Vec<&Entry> = l
+        .transcript
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                Entry::Figure { .. } | Entry::Demo { .. } | Entry::Image { .. }
+            )
+        })
+        .collect();
+    assert_eq!(shown.len(), 4);
+    match shown[3] {
+        Entry::Image {
+            page, media, width, ..
+        } => {
+            assert_eq!(*page, Some(3));
+            assert_eq!(*width, 300);
+            assert!(t
+                .path()
+                .join("Physics/Motion/Lessons/Media")
+                .join(media)
+                .exists());
+        }
+        _ => panic!(),
+    }
+    let note = std::fs::read_to_string(t.path().join(&l.note)).unwrap_or_default();
+    let _ = note;
+    assert!(l.to_markdown().contains("![[Media/"));
+
+    // Replacing a figure keeps its place; bad SVG is refused.
+    let next = l.apply(
+        &v,
+        says(
+            vec![
+                call(
+                    "f2",
+                    tools::FIGURE,
+                    json!({"id": "fig1", "svg": svg, "caption": "Better"}),
+                ),
+                call(
+                    "f3",
+                    tools::FIGURE,
+                    json!({"svg": "<svg><g", "caption": "x"}),
+                ),
+            ],
+            Stop::ToolUse,
+        ),
+        today(),
+    );
+    assert_eq!(next, Next::Continue);
+    assert!(last_user_text(&l).contains("Replaced figure fig1"));
+    assert!(last_user_text(&l).contains("couldn't be read"));
+    assert!(l.transcript.iter().any(
+        |e| matches!(e, Entry::Figure { id, caption, .. } if id == "fig1" && caption == "Better")
+    ));
+
+    // A demo that fails in the window: the tutor hears about it.
+    l.apply(
+        &v,
+        says(
+            vec![Block::Text {
+                text: "Try the demo.".into(),
+            }],
+            Stop::EndTurn,
+        ),
+        today(),
+    );
+    assert_eq!(l.status, Status::Reply);
+    assert!(l.demo_problem("demo1", "ReferenceError: x is not defined"));
+    assert!(!l.demo_problem("demo1", "again"));
+    l.reply("ok").unwrap();
+    assert!(last_user_text(&l).contains("Your demo \"Speed\" (id demo1) failed"));
+}
+
+#[test]
+fn a_practice_session_with_problems_hints_and_work() {
+    let (_t, v) = vault();
+    let mut l = v
+        .create_practice(
+            "Physics/Motion",
+            "",
+            &["Speed is distance over time".into()],
+        )
+        .unwrap();
+    assert!(l.practice && l.phase == Phase::Practice);
+    assert!(l.note.contains("/Lessons/") && l.note.contains("Practice"));
+    let r = l.request(&opts());
+    assert!(r.system.starts_with("Be a coach."));
+    assert!(r.tools.iter().any(|t| t.name == tools::PROBLEM));
+    assert!(!r.tools.iter().any(|t| t.name == tools::HAND_OFF));
+    assert!(!r.tools.iter().any(|t| t.name == tools::WEB_SEARCH));
+    let with_web = RequestOptions {
+        research: true,
+        ..opts()
+    };
+    assert!(l
+        .request(&with_web)
+        .tools
+        .iter()
+        .any(|t| t.name == tools::FETCH_PAGE));
+    match &l.messages[0].blocks[0] {
+        Block::Text { text } => assert!(text.contains("Speed is distance over time")),
+        _ => panic!(),
+    }
+
+    // A problem without a committed solution is refused.
+    let next = l.apply(
+        &v,
+        says(
+            vec![call("a", tools::PROBLEM, json!({"mode": "recall", "template": "plain", "ideas": [], "prompt": "What is speed?", "answer_kind": "text", "solution": ""}))],
+            Stop::ToolUse,
+        ),
+        today(),
+    );
+    assert_eq!(next, Next::Continue);
+    assert!(last_user_text(&l).contains("solution"));
+    assert!(l.open_problem().is_none());
+
+    // A proper one waits for the learner.
+    let next = l.apply(
+        &v,
+        says(
+            vec![
+                Block::Text { text: "Here's one.".into() },
+                call("b", tools::PROBLEM, json!({"mode": "recall", "template": "reverse", "ideas": ["speed"], "prompt": "A car goes 100 m at 20 m/s. How long does it take?", "answer_kind": "text", "solution": "t = d/v = 5 s"})),
+            ],
+            Stop::ToolUse,
+        ),
+        today(),
+    );
+    assert_eq!(next, Next::Wait);
+    assert_eq!(l.status, Status::Reply);
+    assert_eq!(l.open_problem().unwrap().id, "p1");
+
+    // A hint sends the held result with the learner's message.
+    l.hint().unwrap();
+    assert_eq!(l.open_problem().unwrap().hints, 1);
+    assert!(last_user_text(&l).contains("hint"));
+    assert!(last_user_text(&l).contains("hasn't handed in work"));
+    let next = l.apply(
+        &v,
+        says(
+            vec![Block::Text {
+                text: "Which formula links them?".into(),
+            }],
+            Stop::EndTurn,
+        ),
+        today(),
+    );
+    assert_eq!(next, Next::Wait);
+
+    // Handing in work, with a drawing.
+    let png = visual::render_png(r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="blue"/></svg>"#).unwrap();
+    l.submit_work(
+        &v,
+        Work {
+            text: "5 s".into(),
+            ..Default::default()
+        },
+        Some(&png),
+    )
+    .unwrap();
+    assert_eq!(l.status, Status::Working);
+    let m = l.messages.last().unwrap();
+    assert!(m.blocks.iter().any(|b| matches!(b, Block::Picture(_))));
+    assert!(last_user_text(&l).contains("Their answer: \"5 s\""));
+    let p = l.open_problem().unwrap();
+    assert!(p.work[0].drawing.as_ref().unwrap().ends_with(".png"));
+    assert!(l
+        .submit_work(
+            &v,
+            Work {
+                text: "again".into(),
+                ..Default::default()
+            },
+            None
+        )
+        .is_err());
+
+    // Finishing with a problem open is refused; concluding shows the solution.
+    l.apply(
+        &v,
+        says(
+            vec![call("c", tools::FINISH_PRACTICE, json!({"summary": "ok"}))],
+            Stop::ToolUse,
+        ),
+        today(),
+    );
+    assert!(last_user_text(&l).contains("Conclude problem p1 first"));
+    l.apply(
+        &v,
+        says(
+            vec![call(
+                "d",
+                tools::CONCLUDE,
+                json!({"problem": "p1", "verdict": "solved", "feedback": "Right."}),
+            )],
+            Stop::ToolUse,
+        ),
+        today(),
+    );
+    assert!(l.open_problem().is_none());
+    let md = l.to_markdown();
+    assert!(md.contains("**Problem p1** (recall, reverse)"));
+    assert!(md.contains("**Solved.** Right."));
+    assert!(md.contains("t = d/v = 5 s"));
+    assert_eq!(l.info().solved, 1);
+
+    // A code problem needs tests; a drawing can go over a figure shown earlier.
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" width="200" height="100"><line x1="0" y1="50" x2="200" y2="50" stroke="black"/></svg>"#;
+    l.apply(
+        &v,
+        says(
+            vec![
+                call("e", tools::FIGURE, json!({"svg": svg, "caption": "Axes"})),
+                call("f", tools::PROBLEM, json!({"mode": "composition", "template": "plain", "ideas": [], "prompt": "Write it", "answer_kind": "code", "code": {"starter": "function f(){}", "tests": []}, "solution": "x"})),
+            ],
+            Stop::ToolUse,
+        ),
+        today(),
+    );
+    assert!(last_user_text(&l).contains("needs tests"));
+    let next = l.apply(
+        &v,
+        says(
+            vec![call("g", tools::PROBLEM, json!({"mode": "composition", "template": "plain", "ideas": [], "prompt": "Sketch v against t", "answer_kind": "drawing", "background": "fig1", "solution": "A straight line"}))],
+            Stop::ToolUse,
+        ),
+        today(),
+    );
+    assert_eq!(next, Next::Wait);
+    let p = l.open_problem().unwrap();
+    assert!(p.background.as_ref().unwrap().media.ends_with(".svg"));
+    // It survives a save and load while waiting.
+    v.save_lesson(&l).unwrap();
+    let l = v.load_lesson(&l.note).unwrap();
+    assert!(l.practice);
+    assert_eq!(l.open_problem().unwrap().id, "p2");
+    assert_eq!(l.held_results.len(), 1);
 }

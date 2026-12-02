@@ -144,6 +144,7 @@ impl Vault {
         self.exam_covers_moved(from, to)?;
         self.topic_links_moved(from, to)?;
         self.graph_layout_moved(from, to)?;
+        self.knowledge_moved(from, to)?;
         let mut order = self.load_order();
         if order.is_empty() {
             return Ok(());

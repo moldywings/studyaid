@@ -5,12 +5,14 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, onEvent, tutor } from "../lib/api";
-import type { AiStatus, Hit, Lesson, Material, LessonAnswer, LessonEntry, LessonQuestion, PlanStep } from "../lib/types";
+import type { AiStatus, Hit, Lesson, Material, LessonAnswer, LessonEntry, LessonProblem, LessonQuestion, PlanStep } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import { NotReady, money } from "./Ai";
 import Dictate from "./Dictate";
 import { pageLabel } from "../lib/markdown";
+import { DemoView, FigureView, ImageView } from "./LessonVisuals";
+import { ProblemCard, type ProblemProps } from "./Practice";
 import type { WorkspaceActions } from "./Workspace";
 
 function message(e: unknown) {
@@ -35,7 +37,7 @@ function sureColor(v: number) {
 }
 
 /** Whether the provider can transcribe, and what to call after it spends. */
-const SpeechContext = createContext<{ speech: boolean; onSpent: () => void }>({ speech: false, onSpent: () => {} });
+const SpeechContext = createContext<{ speech: boolean; deepgram: boolean; onSpent: () => void }>({ speech: false, deepgram: false, onSpent: () => {} });
 
 const STATE_LABEL: Record<PlanStep["state"], string> = {
   todo: "To do",
@@ -186,7 +188,8 @@ export default function LessonView({
     }, 0);
   };
 
-  const speechValue = useMemo(() => ({ speech: !!status?.speech, onSpent }), [status?.speech, onSpent]);
+  const deepgram = status?.settings.tutor?.dictation === "deepgram";
+  const speechValue = useMemo(() => ({ speech: !!status?.speech, deepgram, onSpent }), [status?.speech, deepgram, onSpent]);
   if (loadError) return <div className="empty-state muted">{loadError}</div>;
   if (!lesson) return <p className="muted lesson-loading">Opening the lesson…</p>;
 
@@ -194,6 +197,29 @@ export default function LessonView({
   const pending = st === "question" ? lastOpenQuestion(entries) : null;
   const canResume = !lesson.running && (st === "stopped" || st === "failed" || st === "interrupted");
   const stepLabel = (id: string | null) => (id ? lesson.plan.find((p) => p.id === id)?.label ?? null : null);
+  const problems = entries.filter((e): e is Extract<LessonEntry, { type: "problem" }> => e.type === "problem");
+  const openProblem = problems.find((p) => !p.verdict) ?? null;
+  const lastProblem = problems[problems.length - 1] ?? null;
+  const problemProps = (p: LessonProblem): ProblemProps => ({
+    open: openProblem?.id === p.id && !lesson.running && st !== "question",
+    offerNext: !!p.verdict && lastProblem?.id === p.id && !openProblem && !lesson.running && st !== "done" && st !== "question",
+    busy,
+    speech: !!status?.speech,
+    deepgram,
+    onSpent,
+    onSubmit: (work, drawing) => {
+      stick.current = true;
+      void act(() => tutor.submitWork(lesson.note, work, drawing));
+    },
+    onHint: () => {
+      stick.current = true;
+      void act(() => tutor.hint(lesson.note));
+    },
+    onReply: (text) => {
+      stick.current = true;
+      void act(() => tutor.reply(lesson.note, text));
+    },
+  });
 
   const send = () => {
     const text = composer.trim();
@@ -223,7 +249,7 @@ export default function LessonView({
       <header className="lesson-header">
         <div className="lesson-title">
           <span className="muted small">
-            Lesson ·{" "}
+            {lesson.practice ? "Practice" : "Lesson"} ·{" "}
             <button className="link small" onClick={() => actions.open(lesson.topic, { kind: "topic" })}>
               {lesson.topic.split("/").pop()}
             </button>
@@ -255,7 +281,13 @@ export default function LessonView({
           )}
         </div>
         <span className={`lesson-phase phase-${lesson.phase}`}>
-          {lesson.phase === "probe" ? "Finding out what you know" : lesson.phase === "teach" ? "Teaching" : "Finished"}
+          {lesson.phase === "probe"
+            ? "Finding out what you know"
+            : lesson.phase === "teach"
+              ? "Teaching"
+              : lesson.phase === "practice"
+                ? `Practising${problems.length ? ` · ${problems.filter((p) => p.verdict === "solved").length} of ${problems.length} solved` : ""}`
+                : "Finished"}
         </span>
         <StatsButton lesson={lesson} />
         {lesson.running && (
@@ -299,15 +331,17 @@ export default function LessonView({
             }}
           >
             {entries.map((e, i) => (
-              <div key={i} data-entry={i} className={`lesson-entry-wrap${matches.includes(i) ? " is-match" : ""}${i === current ? " is-current-match" : ""}`}>
+              <div key={i} data-entry={i} data-problem={e.type === "problem" ? e.id : undefined} className={`lesson-entry-wrap${matches.includes(i) ? " is-match" : ""}${i === current ? " is-current-match" : ""}`}>
                 <EntryView
                   entry={e}
+                  lessonId={lesson.id}
                   note={lesson.note}
                   actions={actions}
                   pending={pending !== null && e.type === "question" && e.id === pending.id}
                   showWhy={showWhy}
                   showThinking={showThinking}
                   step={e.type === "question" ? stepLabel(e.step) : null}
+                  problem={e.type === "problem" ? problemProps(e) : null}
                   busy={busy}
                   onAnswer={(a) => {
                     stick.current = true;
@@ -338,7 +372,15 @@ export default function LessonView({
             {st === "done" && (
               <div className="lesson-done">
                 <p>
-                  <strong>Lesson finished.</strong> Ask a follow-up below to keep going, or start another lesson from the topic page.
+                  {lesson.practice ? (
+                    <>
+                      <strong>Practice finished.</strong> Write below to keep going, or start another session from the topic page.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Lesson finished.</strong> Ask a follow-up below to keep going, or start another lesson from the topic page.
+                    </>
+                  )}
                 </p>
               </div>
             )}
@@ -391,7 +433,9 @@ export default function LessonView({
               placeholder={
                 lesson.running
                   ? "Steer the tutor: it reads this with its next step"
-                  : pending
+                  : openProblem
+                    ? "Ask the tutor about this problem, or say where you're stuck"
+                    : pending
                     ? "Or write to the tutor instead of answering"
                     : st === "done"
                       ? "Ask a follow-up"
@@ -407,13 +451,15 @@ export default function LessonView({
         <aside className="lesson-side">
           <div className="segmented" role="tablist">
             <button role="tab" aria-selected={panel === "map"} className={panel === "map" ? "is-active" : ""} onClick={() => setPanel("map")}>
-              Plan
+              {lesson.practice ? "Problems" : "Plan"}
             </button>
             <button role="tab" aria-selected={panel === "side"} className={panel === "side" ? "is-active" : ""} onClick={() => setPanel("side")}>
               Side questions{lesson.sideQuestions.length ? ` (${lesson.sideQuestions.length})` : ""}
             </button>
           </div>
-          {panel === "map" ? (
+          {panel === "map" && lesson.practice ? (
+            <ProblemList problems={problems} onPick={(id) => scroller.current?.querySelector(`[data-problem="${id}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" })} />
+          ) : panel === "map" ? (
             <PlanMap
               plan={lesson.plan}
               phase={lesson.phase}
@@ -444,8 +490,35 @@ export default function LessonView({
   );
 }
 
+const MODE_SHORT: Record<string, string> = { recall: "Recall", discrimination: "Tell apart", composition: "Put together" };
+
+function ProblemList({ problems, onPick }: { problems: LessonProblem[]; onPick: (id: string) => void }) {
+  if (!problems.length) return <p className="muted small">Problems appear here as you work through them.</p>;
+  return (
+    <ol className="problem-list">
+      {problems.map((p) => (
+        <li key={p.id}>
+          <button className="link" onClick={() => onPick(p.id)}>
+            <span className={`problem-dot ${p.verdict ? `verdict-${p.verdict}` : "is-open"}`} />
+            {MODE_SHORT[p.mode] ?? p.mode}
+            {p.ideas.length ? `: ${p.ideas.slice(0, 2).join(", ")}` : ""}
+          </button>
+          <span className="muted small">
+            {p.verdict ? { solved: "solved", partly: "partly", missed: "missed", gave_up: "shown" }[p.verdict] : "open"}
+            {p.hints ? ` · ${p.hints} hint${p.hints === 1 ? "" : "s"}` : ""}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function entryText(e: LessonEntry): string {
+  if (e.type === "problem") return [e.prompt, e.solution, e.feedback, ...e.work.map((w) => w.text)].join(" ");
   if (e.type === "question") return [e.prompt, ...e.options, e.answer?.text ?? "", e.answer?.thinking ?? "", e.why].join(" ");
+  if (e.type === "figure") return `${e.caption} ${e.alt}`;
+  if (e.type === "demo") return `${e.title} ${e.caption}`;
+  if (e.type === "image") return `${e.caption} ${e.marks.map((m) => m.text).join(" ")}`;
   return e.text;
 }
 
@@ -459,26 +532,32 @@ function lastOpenQuestion(entries: LessonEntry[]): LessonQuestion | null {
 
 function EntryView({
   entry,
+  lessonId,
   note,
   actions,
   pending,
   showWhy,
   showThinking,
   step,
+  problem,
   busy,
   onAnswer,
 }: {
   entry: LessonEntry;
+  lessonId: string;
   note: string;
   actions: WorkspaceActions;
   pending: boolean;
   showWhy: boolean;
   showThinking: boolean;
   step: string | null;
+  problem: ProblemProps | null;
   busy: boolean;
   onAnswer: (a: LessonAnswer) => void;
 }) {
   switch (entry.type) {
+    case "problem":
+      return <ProblemCard p={entry} note={note} actions={actions} {...problem!} />;
     case "tutor":
       return (
         <div className="lesson-tutor">
@@ -497,6 +576,12 @@ function EntryView({
       );
     case "error":
       return <div className="lesson-error">{entry.text}</div>;
+    case "figure":
+      return <FigureView f={entry} />;
+    case "demo":
+      return <DemoView d={entry} note={note} lessonId={lessonId} actions={actions} />;
+    case "image":
+      return <ImageView img={entry} note={note} actions={actions} />;
     case "question":
       return (
         <QuestionCard
@@ -616,7 +701,7 @@ function QuestionCard({
                 disabled={busy}
                 onChange={(e) => setText(e.target.value)}
               />
-              <Dictate speech={sp.speech} onSpent={sp.onSpent} disabled={busy} onText={(t) => setText((x) => join(x, t))} />
+              <Dictate speech={sp.speech} deepgram={sp.deepgram} onSpent={sp.onSpent} disabled={busy} onText={(t) => setText((x) => join(x, t))} />
             </div>
           )}
           {thinkOpen && (
@@ -630,7 +715,7 @@ function QuestionCard({
                 disabled={busy}
                 onChange={(e) => setThinking(e.target.value)}
               />
-              <Dictate speech={sp.speech} onSpent={sp.onSpent} disabled={busy} onText={(t) => setThinking((x) => join(x, t))} />
+              <Dictate speech={sp.speech} deepgram={sp.deepgram} onSpent={sp.onSpent} disabled={busy} onText={(t) => setThinking((x) => join(x, t))} />
             </div>
           )}
           {!choose && <SureSlider value={confidence} onChange={setConfidence} disabled={busy} />}
@@ -807,7 +892,7 @@ function Composer({
         <button className="icon-button" title="Point the tutor at something in your library" aria-label="Attach from library" onClick={() => setPicking((v) => !v)}>
           📎
         </button>
-        <Dictate speech={sp.speech} onSpent={sp.onSpent} disabled={disabled} onText={(t) => onChange(join(value, t))} />
+        <Dictate speech={sp.speech} deepgram={sp.deepgram} onSpent={sp.onSpent} disabled={disabled} onText={(t) => onChange(join(value, t))} />
         <textarea
           ref={inputRef}
           rows={2}
@@ -1066,19 +1151,24 @@ function layoutPlan(plan: PlanStep[]) {
 /** Asks what to learn in a topic, then starts the lesson. */
 export function StartLessonModal({
   topic,
+  initialGoal,
+  focus,
   status,
   onSetup,
   onStarted,
   onClose,
 }: {
   topic: string;
+  initialGoal?: string;
+  /** Ideas picked in the graph to start from. */
+  focus?: string[];
   status: AiStatus | null;
   onSetup: () => void;
   onStarted: (note: string) => void;
   onClose: () => void;
 }) {
   const d = useDialogs();
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState(initialGoal ?? "");
   const [busy, setBusy] = useState(false);
   const [material, setMaterial] = useState<Material[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -1106,6 +1196,7 @@ export function StartLessonModal({
               .filter((m) => picked.has(m.path))
               .map((m) => (m.kind === "pdf" && ranges[m.path]?.trim() ? `${m.path}#page=${ranges[m.path].trim()}` : m.path))
           : null,
+        focus?.length ? focus : null,
       );
       onStarted(l.note);
     } catch (e) {
@@ -1146,6 +1237,16 @@ export function StartLessonModal({
                 }}
               />
             </label>
+            {focus && focus.length > 0 && (
+              <div className="lesson-focus">
+                <span className="muted small">Starting from {focus.length === 1 ? "this idea" : `these ${focus.length} ideas`} from your graph:</span>
+                <ul>
+                  {focus.map((f) => (
+                    <li key={f}>{f}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="lesson-ideas">
               {ideas.map((i) => (
                 <button key={i} className="chip" onClick={() => setGoal(i)}>

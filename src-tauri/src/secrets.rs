@@ -11,7 +11,7 @@ use studyaid_core::ai::provider::ProviderKind;
 
 const SERVICE: &str = "io.github.moldywings.studyaid";
 
-static SESSION_ONLY: Mutex<Option<HashMap<ProviderKind, String>>> = Mutex::new(None);
+static SESSION_ONLY: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,48 +22,64 @@ pub enum KeyStorage {
     SessionOnly,
 }
 
-fn entry(provider: ProviderKind) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new(SERVICE, &format!("{}-api-key", provider.id()))
+/// Services other than AI providers that StudyAid keeps a key for: web
+/// search for the tutor, and dictation.
+pub const SERVICES: &[&str] = &["tavily", "brave", "exa", "deepgram"];
+
+fn entry(name: &str) -> keyring::Result<keyring::Entry> {
+    keyring::Entry::new(SERVICE, &format!("{name}-api-key"))
 }
 
-fn session_get(provider: ProviderKind) -> Option<String> {
-    SESSION_ONLY.lock().ok()?.as_ref()?.get(&provider).cloned()
+fn session_get(name: &str) -> Option<String> {
+    SESSION_ONLY.lock().ok()?.as_ref()?.get(name).cloned()
 }
 
-fn session_set(provider: ProviderKind, key: Option<String>) {
+fn session_set(name: &str, key: Option<String>) {
     if let Ok(mut map) = SESSION_ONLY.lock() {
         let map = map.get_or_insert_with(HashMap::new);
         match key {
-            Some(k) => map.insert(provider, k),
-            None => map.remove(&provider),
+            Some(k) => map.insert(name.to_string(), k),
+            None => map.remove(name),
         };
     }
 }
 
 pub fn get(provider: ProviderKind) -> Option<(String, KeyStorage)> {
-    if let Some(k) = session_get(provider) {
-        return Some((k, KeyStorage::SessionOnly));
-    }
-    let key = entry(provider).ok()?.get_password().ok()?;
-    (!key.is_empty()).then_some((key, KeyStorage::System))
+    get_named(provider.id())
 }
 
 pub fn set(provider: ProviderKind, key: &str) -> KeyStorage {
-    let saved = entry(provider).and_then(|e| e.set_password(key)).is_ok()
+    set_named(provider.id(), key)
+}
+
+pub fn delete(provider: ProviderKind) {
+    delete_named(provider.id())
+}
+
+pub fn get_named(name: &str) -> Option<(String, KeyStorage)> {
+    if let Some(k) = session_get(name) {
+        return Some((k, KeyStorage::SessionOnly));
+    }
+    let key = entry(name).ok()?.get_password().ok()?;
+    (!key.is_empty()).then_some((key, KeyStorage::System))
+}
+
+pub fn set_named(name: &str, key: &str) -> KeyStorage {
+    let saved = entry(name).and_then(|e| e.set_password(key)).is_ok()
         // Read it back: some setups accept the write but don't keep it.
-        && entry(provider).and_then(|e| e.get_password()).ok().as_deref() == Some(key);
+        && entry(name).and_then(|e| e.get_password()).ok().as_deref() == Some(key);
     if saved {
-        session_set(provider, None);
+        session_set(name, None);
         KeyStorage::System
     } else {
-        session_set(provider, Some(key.to_string()));
+        session_set(name, Some(key.to_string()));
         KeyStorage::SessionOnly
     }
 }
 
-pub fn delete(provider: ProviderKind) {
-    session_set(provider, None);
-    if let Ok(e) = entry(provider) {
+pub fn delete_named(name: &str) {
+    session_set(name, None);
+    if let Ok(e) = entry(name) {
         let _ = e.delete_credential();
     }
 }

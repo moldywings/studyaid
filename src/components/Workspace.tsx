@@ -31,6 +31,9 @@ import { importOffice, OFFICE_TYPES } from "../lib/office";
 import CardEditor, { type CardDraft } from "./CardEditor";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import LessonView, { StartLessonModal } from "./LessonView";
+import { StartPracticeModal } from "./Practice";
+import { useRenderPages } from "./LessonVisuals";
+import IdeasView from "./IdeasView";
 
 export type TabKind =
   | "note"
@@ -49,10 +52,11 @@ export type TabKind =
   | "graph"
   | "prereqs"
   | "lesson"
+  | "ideas"
   | "settings";
 
 /** Tabs that stay open when you click something else, instead of being replaced. */
-const STICKY: TabKind[] = ["study", "practice", "quiz", "exam", "settings", "graph", "prereqs", "lesson"];
+const STICKY: TabKind[] = ["study", "practice", "quiz", "exam", "settings", "graph", "prereqs", "lesson", "ideas"];
 
 export interface Tab {
   id: number;
@@ -113,7 +117,11 @@ export interface WorkspaceActions {
   /** The graph of topics, or only what's connected to one topic. */
   graph(topic?: string): void;
   /** Starts a lesson with the tutor in a topic (asks for the goal). */
-  learn(topic: string): void;
+  learn(topic: string, opts?: { goal?: string; focus?: string[] }): void;
+  /** The ideas taught in a topic, and their chains. */
+  ideasView(topic: string): void;
+  /** A practice session with the tutor (asks what to practise). */
+  practiceWithTutor(topic: string, opts?: { about?: string; focus?: string[] }): void;
   /** A topic's prerequisites laid out from foundations to advanced. */
   prereqView(topic: string): void;
   /** An exam on a topic's prerequisites. */
@@ -199,10 +207,15 @@ function tabTitle(tab: Tab): string {
       return tab.path ? `Graph: ${baseName(tab.path)}` : "Graph";
     case "prereqs":
       return `Before ${baseName(tab.path)}`;
+    case "ideas":
+      return `💡 ${baseName(tab.path)}`;
     case "settings":
       return "Settings";
     case "lesson":
-      return `🎓 ${stripExt(baseName(tab.path)).replace(/^\d{4}-\d{2}-\d{2} /, "")}`;
+      {
+        const name = stripExt(baseName(tab.path)).replace(/^\d{4}-\d{2}-\d{2} /, "");
+        return name.startsWith("Practice ") ? `🎯 ${name.slice(9)}` : `🎓 ${name}`;
+      }
     case "note":
       return stripExt(baseName(tab.path));
     default:
@@ -280,6 +293,7 @@ export default function Workspace({
   onCloseVault: () => void;
 }) {
   const d = useDialogs();
+  useRenderPages();
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [tourFor, setTourFor] = useState<{ sample: string | null } | null>(null);
   const [tourOffer, setTourOffer] = useState(false);
@@ -296,6 +310,8 @@ export default function Workspace({
   const [generateReq, setGenerateReq] = useState<GenerateRequest | null>(null);
   const [explainReq, setExplainReq] = useState<ExplainRequest | null>(null);
   const [learnTopic, setLearnTopic] = useState<string | null>(null);
+  const [learnOpts, setLearnOpts] = useState<{ goal?: string; focus?: string[] }>({});
+  const [practiceReq, setPracticeReq] = useState<{ topic: string; about?: string; focus?: string[] } | null>(null);
   const [uploadReq, setUploadReq] = useState<{ topic: string; graded?: boolean } | null>(null);
   const [readReq, setReadReq] = useState<string | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -547,9 +563,17 @@ export default function Workspace({
       refreshAi();
       setExplainReq(req);
     },
-    learn(topic) {
+    learn(topic, opts) {
       refreshAi();
+      setLearnOpts(opts ?? {});
       setLearnTopic(topic);
+    },
+    ideasView(topic) {
+      open(topic, { kind: "ideas", newTab: true });
+    },
+    practiceWithTutor(topic, opts) {
+      refreshAi();
+      setPracticeReq({ topic, ...(opts ?? {}) });
     },
     async importInto(topic) {
       if (!inTauri) {
@@ -934,6 +958,7 @@ export default function Workspace({
             <LessonView key={`${body.id}:${body.path}`} note={body.path} actions={actions} status={aiStatus} onSetup={openAiSettings} onSpent={refreshAi} />
           )}
           {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
+          {body?.kind === "ideas" && <IdeasView key={`${body.id}:${body.path}`} topic={body.path} actions={actions} />}
           {body?.kind === "settings" && (
             <SettingsView
               settings={settings}
@@ -1002,11 +1027,28 @@ export default function Workspace({
       {learnTopic !== null && (
         <StartLessonModal
           topic={learnTopic}
+          initialGoal={learnOpts.goal}
+          focus={learnOpts.focus}
           status={aiStatus}
           onSetup={openAiSettings}
           onClose={() => setLearnTopic(null)}
           onStarted={(note) => {
             setLearnTopic(null);
+            refreshAi();
+            open(note, { kind: "lesson", newTab: true });
+          }}
+        />
+      )}
+      {practiceReq && (
+        <StartPracticeModal
+          topic={practiceReq.topic}
+          initialAbout={practiceReq.about}
+          focus={practiceReq.focus}
+          status={aiStatus}
+          onSetup={openAiSettings}
+          onClose={() => setPracticeReq(null)}
+          onStarted={(note) => {
+            setPracticeReq(null);
             refreshAi();
             open(note, { kind: "lesson", newTab: true });
           }}

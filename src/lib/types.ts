@@ -137,6 +137,16 @@ export interface TutorSettings {
   quizStyle: "mixed" | "multiple_choice" | "free_recall";
   condenseAfter: number;
   maxTokens: number;
+  /** Take the ideas taught into the graph. */
+  extractIdeas: boolean;
+  chemistry: boolean;
+  music: boolean;
+  tikz: boolean;
+  /** Let the tutor search the web and read pages. */
+  research: boolean;
+  search: "tavily" | "brave" | "exa";
+  /** "" for the AI provider (or the system's speech recognition), or "deepgram". */
+  dictation: "" | "deepgram";
 }
 
 export const DEFAULT_TUTOR: TutorSettings = {
@@ -147,6 +157,13 @@ export const DEFAULT_TUTOR: TutorSettings = {
   quizStyle: "mixed",
   condenseAfter: 60000,
   maxTokens: 4096,
+  extractIdeas: true,
+  chemistry: false,
+  music: false,
+  tikz: false,
+  research: false,
+  search: "tavily",
+  dictation: "",
 };
 
 export interface ProviderInfo {
@@ -404,7 +421,7 @@ export interface ExportResult {
 // ---- Graph and prerequisites ----------------------------------------------
 
 /** "idea" dots are a topic's key ideas, added in the graph view. */
-export type GraphNodeKind = "topic" | "note" | "file" | "idea";
+export type GraphNodeKind = "topic" | "note" | "file" | "idea" | "prop";
 
 export interface GraphNode {
   /** The topic's or file's path. */
@@ -419,7 +436,7 @@ export interface GraphNode {
   size: number;
 }
 
-export type EdgeKind = "parent" | "link" | "related" | "prerequisite" | "suggested" | "idea";
+export type EdgeKind = "parent" | "link" | "related" | "prerequisite" | "suggested" | "idea" | "chain";
 
 export interface GraphEdge {
   /** For a prerequisite, the prerequisite; the target is the topic that needs it. */
@@ -602,7 +619,7 @@ export interface StudyStats {
 
 // ---- Tutor -------------------------------------------------------------
 
-export type LessonPhase = "probe" | "teach" | "done";
+export type LessonPhase = "probe" | "teach" | "practice" | "done";
 
 export type LessonStatus =
   | { kind: "working" }
@@ -642,7 +659,108 @@ export type LessonEntry =
   | { type: "learner"; text: string }
   | { type: "activity"; text: string }
   | { type: "divider"; text: string }
-  | { type: "error"; text: string };
+  | { type: "error"; text: string }
+  | { type: "figure"; id: string; svg: string; media: string; caption: string; alt: string }
+  | { type: "demo"; id: string; title: string; html: string; caption: string; problem: string | null }
+  | ({ type: "problem" } & LessonProblem)
+  | {
+      type: "image";
+      id: string;
+      media: string;
+      source: string;
+      page: number | null;
+      region: Region | null;
+      marks: Mark[];
+      caption: string;
+      width: number;
+      height: number;
+    };
+
+export interface CodeTest {
+  name: string;
+  expr: string;
+  expected: unknown;
+}
+
+/** Work handed in on a practice problem. */
+export interface ProblemWork {
+  text: string;
+  /** The drawing's file in the lesson's Media folder. */
+  drawing: string | null;
+  code: string | null;
+  /** What the tests said. */
+  results: string | null;
+}
+
+export interface LessonProblem {
+  /** Like "p3". */
+  id: string;
+  call: string;
+  mode: "recall" | "discrimination" | "composition";
+  template: "plain" | "reverse" | "discriminate" | "probe_premises";
+  ideas: string[];
+  prompt: string;
+  answerKind: "text" | "drawing" | "code";
+  background: { media: string; region: Region | null } | null;
+  code: { language: string; starter: string; tests: CodeTest[] } | null;
+  /** Empty until the problem is concluded. */
+  solution: string;
+  work: ProblemWork[];
+  hints: number;
+  verdict: "solved" | "partly" | "missed" | "gave_up" | null;
+  feedback: string;
+}
+
+/** Part of an image, as fractions of its size. */
+export interface Region {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A mark on an image, on a 0 to 1000 grid over the shown part. */
+export interface Mark {
+  kind: "arrow" | "box" | "circle" | "label";
+  x: number;
+  y: number;
+  x2: number | null;
+  y2: number | null;
+  text: string;
+}
+
+export interface KnowledgeSource {
+  path: string;
+  kind: "lesson" | "note" | "pdf";
+  quote: string;
+}
+
+export interface Proposition {
+  id: string;
+  text: string;
+  topic: string;
+  sources: KnowledgeSource[];
+  created: string;
+}
+
+export interface Chain {
+  id: string;
+  label: string;
+  steps: string[];
+  topic: string;
+  sources: KnowledgeSource[];
+}
+
+export interface Knowledge {
+  propositions: Proposition[];
+  chains: Chain[];
+}
+
+export interface KnowledgeAdded {
+  propositions: number;
+  merged: number;
+  chains: number;
+}
 
 export type StepState = "todo" | "current" | "done" | "shaky" | "known";
 
@@ -693,6 +811,8 @@ export interface Lesson {
   /** What the learner chose to be taught from. */
   sources: string[];
   draft: string;
+  /** A practice session rather than a lesson. */
+  practice: boolean;
 }
 
 export interface Material {
@@ -715,6 +835,9 @@ export interface LessonInfo {
   summary: string;
   steps: number;
   stepsDone: number;
+  practice: boolean;
+  problems: number;
+  solved: number;
 }
 
 export interface TutorPrompt {
@@ -723,4 +846,10 @@ export interface TutorPrompt {
   text: string;
   defaultText: string;
   changed: boolean;
+}
+
+export interface ServiceKey {
+  name: "tavily" | "brave" | "exa" | "deepgram";
+  label: string;
+  storage: "system" | "sessionOnly" | null;
 }

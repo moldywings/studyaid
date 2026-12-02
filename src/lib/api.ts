@@ -52,6 +52,10 @@ import type {
   Graph,
   TopicLinks,
   Lesson,
+  Knowledge,
+  KnowledgeAdded,
+  ProblemWork,
+  ServiceKey,
   LessonAnswer,
   LessonInfo,
   Material,
@@ -286,7 +290,8 @@ export const ai = {
 /** The tutor. Lessons run on their own once started; `lesson-updated` and
  *  `lesson-delta` events say what happens. */
 export const tutor = {
-  start: (topic: string, goal: string, sources: string[] | null = null) => call<Lesson>("tutor_start", { topic, goal, sources }),
+  start: (topic: string, goal: string, sources: string[] | null = null, focus: string[] | null = null) =>
+    call<Lesson>("tutor_start", { topic, goal, sources, focus }),
   /** What a topic has to teach from. */
   material: (topic: string) => call<Material[]>("tutor_material", { topic }),
   get: (note: string) => call<Lesson>("tutor_get", { note }),
@@ -301,7 +306,43 @@ export const tutor = {
   remove: (note: string) => call<void>("tutor_delete", { note }),
   prompts: () => call<TutorPrompt[]>("tutor_prompts"),
   savePrompt: (name: string, text: string) => call<void>("tutor_save_prompt", { name, text }),
+  /** A PDF page the tutor asked to show, rendered by the window. */
+  rendered: (request: string, png: string | null, error: string | null = null) =>
+    call<void>("tutor_rendered", { request, png, error }),
+  demoProblem: (note: string, id: string, problem: string) => call<Lesson>("tutor_demo_problem", { note, id, problem }),
+  /** A practice session: problems on `about` (the weakest ideas when empty). */
+  practice: (topic: string, about: string, focus: string[] | null = null) => call<Lesson>("tutor_practice", { topic, about, focus }),
+  hint: (note: string) => call<Lesson>("tutor_hint", { note }),
+  /** Work on the open problem; `drawing` is a base64 PNG. */
+  submitWork: (note: string, work: ProblemWork, drawing: string | null = null) => call<Lesson>("tutor_submit_work", { note, work, drawing }),
 };
+
+/** Keys for web search and dictation, kept in the system's password storage. */
+export const serviceKeys = {
+  list: () => call<ServiceKey[]>("service_keys"),
+  set: (name: string, key: string) => call<"system" | "sessionOnly">("service_key_set", { name, key }),
+  remove: (name: string) => call<void>("service_key_delete", { name }),
+};
+
+/** Speech to text with Deepgram (the learner's own key). */
+export const deepgram = (wav: string, seconds: number) => call<{ text: string }>("dictate_deepgram", { wav, seconds });
+
+export const knowledge = {
+  get: (topic: string | null = null) => call<Knowledge>("knowledge_get", { topic }),
+  extractTopic: (topic: string) => call<KnowledgeAdded>("knowledge_extract_topic", { topic }),
+  remove: (id: string) => call<void>("knowledge_delete", { id }),
+  forgetSource: (path: string) => call<number>("knowledge_forget_source", { path }),
+};
+
+/** Draws a tikz block with the computer's LaTeX, as SVG. */
+export const renderTikz = (code: string) => call<string>("render_tikz", { code });
+
+/** Where a lesson's demo is served from (its own sandboxed origin). */
+export async function demoUrl(lessonId: string, demoId: string): Promise<string | null> {
+  if (!inTauri) return null;
+  const { convertFileSrc } = await import("@tauri-apps/api/core");
+  return convertFileSrc(`${lessonId}/${demoId}`, "studyaid-demo");
+}
 
 /** Listens for an event from the Rust side (or the browser preview's
  *  stand-in). Returns a function that stops listening. */

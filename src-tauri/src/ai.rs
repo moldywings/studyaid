@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use studyaid_core::ai::annotate::{self, Annotations, PageText};
+use studyaid_core::ai::assistant::{self, Step, Turn};
 use studyaid_core::ai::chat_review::{self, ChatReview};
 use studyaid_core::ai::concepts::{self, ConceptMap};
-use studyaid_core::ai::assistant::{self, Step, Turn};
 use studyaid_core::ai::guard::{Guard, Limits};
 use studyaid_core::ai::ledger::{Ledger, Spent, UsageRecord};
 use studyaid_core::ai::pricing::{
@@ -21,8 +21,8 @@ use studyaid_core::ai::provider::{
     ChatRequest, ChatResponse, Finish, HttpRequest, Image, ModelInfo, ProviderKind,
 };
 use studyaid_core::ai::tasks::{
-    self, ExamPart, ExamQuestion, ExampleQuestion, ExplainStyle, GeneratedCard, GeneratedQuestion, PhotoGrade, Tier,
-    WrittenAnswer,
+    self, ExamPart, ExamQuestion, ExampleQuestion, ExplainStyle, GeneratedCard, GeneratedQuestion,
+    PhotoGrade, Tier, WrittenAnswer,
 };
 use studyaid_core::questions::{Grade, QuestionKind};
 use tauri::{AppHandle, Manager, State};
@@ -153,7 +153,7 @@ async fn send(http: &reqwest::Client, r: &HttpRequest) -> Result<(u16, String), 
 }
 
 /// Runs one AI job with the guard, the ledger and up to two retries.
-async fn run<T>(
+pub(crate) async fn run<T>(
     app: &AppHandle,
     state: &AiState,
     task: &str,
@@ -595,7 +595,13 @@ pub async fn ai_transcribe(
     let ticket = {
         let mut guard = state.guard.lock().map_err(|e| e.to_string())?;
         guard
-            .admit(max_cost, fp, ledger.spent(today()), limits(&settings.ai), state.now_ms())
+            .admit(
+                max_cost,
+                fp,
+                ledger.spent(today()),
+                limits(&settings.ai),
+                state.now_ms(),
+            )
             .map_err(|b| b.to_string())?
     };
     let req = speech::build(r.kind, &r.base_url, &r.key, &r.model, &wav)
@@ -609,7 +615,10 @@ pub async fn ai_transcribe(
             match b.body(req.body.clone()).send().await {
                 Ok(resp) => {
                     let status = resp.status().as_u16();
-                    resp.text().await.map(|t| (status, t)).map_err(|e| e.to_string())
+                    resp.text()
+                        .await
+                        .map(|t| (status, t))
+                        .map_err(|e| e.to_string())
                 }
                 Err(e) => Err(format!("The request failed: {e}")),
             }
@@ -623,7 +632,11 @@ pub async fn ai_transcribe(
     let mut cost = 0;
     if let Some(v) = &parsed {
         cost = speech::cost(r.kind, r.price.as_ref(), seconds, v);
-        let model = if r.kind == ProviderKind::OpenAi { speech::OPENAI_MODEL.to_string() } else { r.model.clone() };
+        let model = if r.kind == ProviderKind::OpenAi {
+            speech::OPENAI_MODEL.to_string()
+        } else {
+            r.model.clone()
+        };
         let record = UsageRecord {
             at: chrono::Local::now().fixed_offset(),
             provider: r.kind.id().into(),
@@ -833,7 +846,14 @@ pub fn ai_estimate_exam(
 ) -> CmdResult<Estimate> {
     estimate(
         &app,
-        &tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false), &existing.unwrap_or_default()),
+        &tasks::exam_request(
+            &owner,
+            &topics,
+            paper,
+            key,
+            graded.unwrap_or(false),
+            &existing.unwrap_or_default(),
+        ),
         Tier::Smart,
     )
 }
@@ -859,7 +879,14 @@ pub async fn ai_read_exam(
             .flatten()
             .collect::<Vec<_>>(),
     )?;
-    let req = tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false), &existing);
+    let req = tasks::exam_request(
+        &owner,
+        &topics,
+        paper,
+        key,
+        graded.unwrap_or(false),
+        &existing,
+    );
     let (questions, cost) = run(&app, &state, "read-exam", Tier::Smart, req, None, |r| {
         tasks::parse_exam_questions(&r.text, &topics, &existing)
     })
@@ -1011,7 +1038,11 @@ pub async fn ai_review_chat(
 }
 
 #[tauri::command]
-pub fn ai_estimate_concepts(app: AppHandle, topic: String, material: String) -> CmdResult<Estimate> {
+pub fn ai_estimate_concepts(
+    app: AppHandle,
+    topic: String,
+    material: String,
+) -> CmdResult<Estimate> {
     estimate(&app, &concepts::request(&topic, &material), Tier::Fast)
 }
 
@@ -1032,7 +1063,10 @@ pub async fn ai_concepts(
     material: String,
 ) -> CmdResult<ConceptsResult> {
     let req = concepts::request(&topic, &material);
-    let (map, cost) = run(&app, &state, "key-ideas", Tier::Fast, req, None, |r| concepts::parse(&r.text)).await?;
+    let (map, cost) = run(&app, &state, "key-ideas", Tier::Fast, req, None, |r| {
+        concepts::parse(&r.text)
+    })
+    .await?;
     Ok(ConceptsResult {
         map,
         cost_usd: micros_to_dollars(cost),
@@ -1046,7 +1080,11 @@ pub fn ai_estimate_modeled(
     topics: Vec<String>,
     count: u32,
 ) -> CmdResult<Estimate> {
-    estimate(&app, &tasks::modeled_request(&examples, &topics, count), Tier::Smart)
+    estimate(
+        &app,
+        &tasks::modeled_request(&examples, &topics, count),
+        Tier::Smart,
+    )
 }
 
 /// New problems for an exam, modeled on the student's past and uploaded

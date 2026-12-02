@@ -583,6 +583,16 @@ export function ExamView({
     byTopic.set(it.question.topic, { score: t.score + it.grade!.score, n: t.n + 1 });
   }
   const answered = items.filter((it) => hasAnswer(it.question.kind, it.response, it.instance) || it.photos.length).length;
+  const misses = marked.filter((it) => (it.grade!.score ?? 0) < 1);
+  const practiseMisses = () => {
+    const count = new Map<string, number>();
+    for (const it of misses) count.set(it.question.topic, (count.get(it.question.topic) ?? 0) + 1);
+    const topic = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    actions.practiceWithTutor(topic, {
+      about: "The kind of problems I missed on an exam",
+      focus: misses.map((it) => it.instance.prompt.replace(/\s+/g, " ").slice(0, 300)),
+    });
+  };
 
   return (
     <div className="exam-view">
@@ -612,6 +622,11 @@ export function ExamView({
             </ul>
           )}
           <div className="dialog-buttons">
+            {misses.length > 0 && (
+              <button onClick={practiseMisses} title="Practise problems like the ones you missed, with the tutor">
+                🎯 Practise what I missed
+              </button>
+            )}
             {set ? (
               <>
                 <button onClick={() => actions.open(set, { kind: "examset" })}>Back to the exam</button>
@@ -954,6 +969,20 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
                       </button>
                       <button className="small" onClick={() => actions.practice(t.topic)}>
                         Cards
+                      </button>
+                      <button
+                        className="small"
+                        title="Practise problems on what you miss here, with the tutor"
+                        onClick={() =>
+                          actions.practiceWithTutor(t.topic, {
+                            about: "What I keep missing here",
+                            focus: itemsOf(t.topic)
+                              .slice(0, 15)
+                              .map((it) => (it.why ? `${it.label} (lost marks because: ${it.why})` : it.label)),
+                          })
+                        }
+                      >
+                        🎯 Practise
                       </button>
                     </span>
                   </div>

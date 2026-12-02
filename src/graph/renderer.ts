@@ -728,7 +728,7 @@ export class GraphRenderer {
       const lit =
         (focus && (a.id === focus || b.id === focus)) || (this.lit && this.lit.source === a.id && this.lit.target === b.id && this.lit.kind === kind);
       ctx.globalAlpha = near.size && !lit ? 0.1 : kind === "parent" ? 0.45 : 0.8;
-      ctx.strokeStyle = lit ? accent : kind === "prerequisite" ? prereq : kind === "idea" ? muted : faint;
+      ctx.strokeStyle = lit ? accent : kind === "prerequisite" ? prereq : kind === "idea" || kind === "chain" ? muted : faint;
       const base = kind === "prerequisite" ? 1.6 : kind === "parent" ? 0.8 : Math.min(3, 0.9 + l.weight * 0.25);
       ctx.lineWidth = Math.max(0.35, base * S.display.lineWidth * zoomFeel) / k;
       ctx.setLineDash(kind === "suggested" ? [4 / k, 4 / k] : kind === "related" ? [1.5 / k, 2.5 / k] : []);
@@ -736,7 +736,7 @@ export class GraphRenderer {
       ctx.moveTo(a.x!, a.y!);
       ctx.lineTo(b.x!, b.y!);
       ctx.stroke();
-      if (kind === "prerequisite" || kind === "idea") {
+      if (kind === "prerequisite" || kind === "idea" || kind === "chain") {
         const dx = b.x! - a.x!;
         const dy = b.y! - a.y!;
         const len = Math.hypot(dx, dy) || 1;
@@ -744,7 +744,7 @@ export class GraphRenderer {
         const uy = dy / len;
         const tipX = b.x! - ux * (b.r * dot + 2 / k);
         const tipY = b.y! - uy * (b.r * dot + 2 / k);
-        const size = ((kind === "idea" ? 5 : 7) * S.display.arrowSize * zoomFeel) / k;
+        const size = ((kind === "idea" || kind === "chain" ? 5 : 7) * S.display.arrowSize * zoomFeel) / k;
         ctx.setLineDash([]);
         ctx.fillStyle = ctx.strokeStyle;
         ctx.beginPath();
@@ -754,7 +754,8 @@ export class GraphRenderer {
         ctx.closePath();
         ctx.fill();
       }
-      if (kind === "idea" && l.label && (nameAlpha > 0.5 || lit)) {
+      const chainLit = kind === "chain" && !!focus?.startsWith("prop:") && (a.id === focus || b.id === focus);
+      if (l.label && ((kind === "idea" && (nameAlpha > 0.5 || lit)) || (kind === "chain" && (lit || chainLit)))) {
         ctx.setLineDash([]);
         ctx.globalAlpha = near.size && !lit ? 0.15 : 0.85;
         ctx.fillStyle = muted;
@@ -788,7 +789,7 @@ export class GraphRenderer {
       ctx.beginPath();
       ctx.arc(n.x!, n.y!, r, 0, Math.PI * 2);
       ctx.fill();
-      if (n.kind === "idea") {
+      if (n.kind === "idea" || n.kind === "prop") {
         ctx.strokeStyle = css("--bg");
         ctx.lineWidth = 1.5 / k;
         ctx.stroke();
@@ -827,9 +828,13 @@ export class GraphRenderer {
     ctx.textBaseline = "top";
     const text = css("--text");
     for (const n of this.nodes) {
-      const always = near.has(n.id) || n.kind === "idea";
+      // A topic in focus doesn't name all its taught ideas; a focused idea
+      // names the ones next to it in its chains.
+      const always = n.kind === "prop" ? near.has(n.id) && !!focus?.startsWith("prop:") : near.has(n.id) || n.kind === "idea";
       const faded = near.size > 0 && !near.has(n.id);
-      const a = faded ? Math.min(0.15, nameAlpha) : always ? 1 : nameAlpha;
+      // Taught ideas have long names: shown on hover, not by zoom.
+      const zoomed = n.kind === "prop" ? 0 : nameAlpha;
+      const a = faded ? Math.min(0.15, zoomed) : always ? 1 : zoomed;
       if (a < 0.02) continue;
       ctx.globalAlpha = a;
       ctx.fillStyle = text;

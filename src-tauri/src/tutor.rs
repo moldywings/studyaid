@@ -19,9 +19,10 @@ use studyaid_core::ai::ledger::UsageRecord;
 use studyaid_core::ai::pricing::{estimate_tokens, Price};
 use studyaid_core::ai::provider::{describe_error, is_retryable, ProviderKind};
 use studyaid_core::ai::tasks::Tier;
+use studyaid_core::knowledge;
 use studyaid_core::tutor::{
-    self, prompts, Answer, Entry, Lesson, LessonInfo, LessonStats, Next, Phase, PlanStep,
-    RequestOptions, SideQuestion, Status,
+    self, prompts, tools, Answer, Entry, Lesson, LessonInfo, LessonStats, Next, OutsideCall,
+    OutsideReply, Phase, PlanStep, RequestOptions, SideQuestion, Status,
 };
 use studyaid_core::Vault;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -39,12 +40,19 @@ const TOO_FAST_TRIES: u32 = 6;
 
 type Shared = Arc<Mutex<Lesson>>;
 
+/// Where a rendered PDF page (or why it failed) is sent back to.
+type RenderReply = tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>;
+
 #[derive(Default)]
 pub struct TutorState {
     /// Open lessons by id.
     lessons: Mutex<HashMap<String, Shared>>,
     /// Lessons being worked on, with their stop flags.
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Pages the window was asked to render, by request id.
+    renders: Mutex<HashMap<String, RenderReply>>,
+    /// Lessons whose ideas are being taken now.
+    extracting: Mutex<std::collections::HashSet<String>>,
 }
 
 impl TutorState {
@@ -77,6 +85,7 @@ pub struct LessonView {
     sources: Vec<String>,
     /// The tutor's words so far in the request on its way.
     draft: String,
+    practice: bool,
 }
 
 fn view(l: &Lesson, running: bool, draft: &str) -> LessonView {
@@ -87,6 +96,11 @@ fn view(l: &Lesson, running: bool, draft: &str) -> LessonView {
                 q.correct = None;
                 q.model_answer.clear();
                 q.why.clear();
+            }
+        }
+        if let Entry::Problem(p) = e {
+            if p.verdict.is_none() {
+                p.solution.clear();
             }
         }
     }
@@ -106,6 +120,7 @@ fn view(l: &Lesson, running: bool, draft: &str) -> LessonView {
         stats: l.stats.clone(),
         sources: l.sources.clone(),
         draft: draft.to_string(),
+        practice: l.practice,
     }
 }
 
@@ -180,13 +195,192 @@ fn tutor_route(ai: &AiSettings, which: &str, default: Tier) -> CmdResult<Route> 
 
 fn options(v: &Vault, s: &Settings) -> RequestOptions {
     let t = &s.ai.tutor;
+    let mut extras = Vec::new();
+    if t.chemistry {
+        extras.push("A \"smiles\" code block draws a molecule from its SMILES string (one molecule per block).");
+    }
+    if t.music {
+        extras
+            .push("An \"abc\" code block shows music written in ABC notation, with a play button.");
+    }
+    if t.tikz {
+        extras.push("A \"tikz\" code block is drawn with LaTeX: write a tikzpicture environment (TikZ, CircuiTikZ and PGFPlots are loaded).");
+    }
     RequestOptions {
         system: v.tutor_prompt(prompts::TUTOR),
+        practice: v.tutor_prompt(prompts::PRACTICE),
+        research: crate::research::available(s),
         max_tokens: t.max_tokens.clamp(1024, 32_000),
         effort: t.effort,
         cache: t.cache,
         quiz_style: t.quiz_style.clone(),
+        extras: extras.join("\n"),
     }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RenderRequest {
+    request: String,
+    path: String,
+    page: usize,
+    region: Option<tutor::visual::Region>,
+}
+
+/// Has the window render a PDF page (or part of it) as a PNG.
+async fn render_page(app: &AppHandle, input: &serde_json::Value) -> Result<Vec<u8>, String> {
+    let path = input["path"].as_str().unwrap_or("").to_string();
+    let page = input["page"]
+        .as_u64()
+        .ok_or("show_image needs page for a PDF.")? as usize;
+    let request = uuid_like();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.state::<TutorState>()
+        .renders
+        .lock()
+        .map_err(err)?
+        .insert(request.clone(), tx);
+    let _ = app.emit(
+        "lesson-render-page",
+        RenderRequest {
+            request: request.clone(),
+            path,
+            page,
+            region: tutor::visual::Region::from_value(&input["region"]),
+        },
+    );
+    let out = match tokio::time::timeout(Duration::from_secs(60), rx).await {
+        Ok(Ok(r)) => r,
+        _ => Err("The page couldn't be rendered (is StudyAid's window open?).".into()),
+    };
+    if let Ok(mut r) = app.state::<TutorState>().renders.lock() {
+        r.remove(&request);
+    }
+    out
+}
+
+fn uuid_like() -> String {
+    format!(
+        "{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    )
+}
+
+/// Carries out tool calls that need the window or the network.
+async fn outside(app: &AppHandle, calls: Vec<OutsideCall>) -> Vec<OutsideReply> {
+    let mut out = Vec::new();
+    for c in calls {
+        let reply = match c.name.as_str() {
+            tools::SHOW_IMAGE => match render_page(app, &c.input).await {
+                Ok(png) => OutsideReply {
+                    id: c.id.clone(),
+                    png: Some(png),
+                    ..Default::default()
+                },
+                Err(e) => OutsideReply {
+                    id: c.id.clone(),
+                    content: e,
+                    is_error: true,
+                    png: None,
+                },
+            },
+            _ => crate::research::run(app, &c).await,
+        };
+        out.push(reply);
+    }
+    out
+}
+
+/// Takes the ideas from the lesson's new teaching into the graph, in the
+/// background, once there's enough of it (or the lesson is over).
+fn maybe_extract(app: &AppHandle, shared: &Shared) {
+    let settings = Settings::load(app);
+    if !settings.ai.tutor.extract_ideas {
+        return;
+    }
+    let (id, note, topic, text, total) = {
+        let Ok(l) = shared.lock() else { return };
+        let (text, total) = l.unextracted();
+        let enough = text.len() >= knowledge::EXTRACT_AFTER_CHARS
+            || (l.phase == Phase::Done && text.trim().len() > 300);
+        if !enough {
+            return;
+        }
+        (l.id.clone(), l.note.clone(), l.topic.clone(), text, total)
+    };
+    let tutor = app.state::<TutorState>();
+    {
+        let Ok(mut busy) = tutor.extracting.lock() else {
+            return;
+        };
+        if !busy.insert(id.clone()) {
+            return;
+        }
+    }
+    let app = app.clone();
+    let shared = shared.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = extract(&app, &topic, &text, &note, "lesson").await;
+        if let Ok(mut busy) = app.state::<TutorState>().extracting.lock() {
+            busy.remove(&id);
+        }
+        match result {
+            Ok(added) => {
+                if let Ok(mut l) = shared.lock() {
+                    l.extracted_chars = total;
+                    if added.propositions + added.chains > 0 {
+                        l.transcript.push(Entry::Activity {
+                            text: format!(
+                                "Added {} idea{} and {} chain{} to your graph",
+                                added.propositions,
+                                if added.propositions == 1 { "" } else { "s" },
+                                added.chains,
+                                if added.chains == 1 { "" } else { "s" }
+                            ),
+                        });
+                    }
+                    save_and_emit(&app, &l, "");
+                }
+                let _ = app.emit("knowledge-updated", &topic);
+            }
+            Err(e) => {
+                let _ = app.emit(
+                    "lesson-error",
+                    format!("Ideas couldn't be taken from the lesson: {e}"),
+                );
+            }
+        }
+    });
+}
+
+/// Takes ideas from some text into the knowledge graph.
+pub(crate) async fn extract(
+    app: &AppHandle,
+    topic: &str,
+    text: &str,
+    source: &str,
+    kind: &str,
+) -> CmdResult<knowledge::Added> {
+    let v = vault(app)?;
+    let req = knowledge::request(&v.knowledge(), topic, text);
+    let state = app.state::<AiState>();
+    let (found, _cost) = ai::run(app, &state, "graph ideas", Tier::Fast, req, None, |r| {
+        knowledge::parse(&r.text)
+    })
+    .await?;
+    v.add_knowledge(
+        topic,
+        found,
+        &knowledge::Source {
+            path: source.to_string(),
+            kind: kind.to_string(),
+            quote: String::new(),
+        },
+    )
+    .map_err(err)
 }
 
 /// The most a request could cost: all its input at the cache-write rate.
@@ -465,8 +659,8 @@ async fn run(app: &AppHandle, shared: &Shared, stop: &AtomicBool) {
             Err(e) => return fail(e),
         };
         let limit = tutor::context_limit(&route.model);
-        // Condense first when the lesson has grown long.
-        let condense = {
+        // Outside calls first; then condense when the lesson has grown long.
+        let condense_ready = {
             let Ok(l) = shared.lock() else { return };
             if stop.load(Ordering::SeqCst) {
                 drop(l);
@@ -475,9 +669,36 @@ async fn run(app: &AppHandle, shared: &Shared, stop: &AtomicBool) {
                 }
                 return;
             }
-            if !l.ready_to_send() {
+            if !l.outside.is_empty() {
+                None
+            } else if !l.ready_to_send() {
+                return;
+            } else {
+                Some(())
+            }
+        };
+        if condense_ready.is_none() {
+            let calls = shared.lock().map(|l| l.outside.clone()).unwrap_or_default();
+            let replies = outside(app, calls).await;
+            let next = {
+                let Ok(mut l) = shared.lock() else { return };
+                if stop.load(Ordering::SeqCst) {
+                    // Keep the calls to carry out when continued.
+                    l.status = Status::Stopped;
+                    return;
+                }
+                let next = l.finish_outside(&v, replies);
+                save_and_emit(app, &l, "");
+                next
+            };
+            if next != Next::Continue {
+                maybe_extract(app, shared);
                 return;
             }
+            continue;
+        }
+        let condense = {
+            let Ok(l) = shared.lock() else { return };
             let after = t
                 .condense_after
                 .clamp(8_000, limit.saturating_sub(16_000).max(8_000));
@@ -560,7 +781,8 @@ async fn run(app: &AppHandle, shared: &Shared, stop: &AtomicBool) {
                 }
             }
         };
-        if next != Next::Continue {
+        if next != Next::Continue && next != Next::Outside {
+            maybe_extract(app, shared);
             return;
         }
     }
@@ -574,18 +796,69 @@ pub fn tutor_start(
     topic: String,
     goal: String,
     sources: Option<Vec<String>>,
+    focus: Option<Vec<String>>,
 ) -> CmdResult<LessonView> {
     let v = vault(&app)?;
-    let l = match sources {
+    let mut l = match sources {
         Some(s) => v.create_lesson_from(&topic, &goal, &s),
         None => v.create_lesson(&topic, &goal),
     }
     .map_err(err)?;
+    if let Some(f) = focus.filter(|f| !f.is_empty()) {
+        l.add_focus(&f);
+        v.save_lesson(&l).map_err(err)?;
+    }
     let shared = open(&app, &l.note)?;
     // A new lesson waits for nothing.
     shared.lock().map_err(err)?.status = Status::Working;
     start(&app, shared.clone())?;
     current_view(&app, &shared)
+}
+
+/// Starts a practice session: problems on `about` (the weakest ideas when
+/// empty), starting from `focus` when given.
+#[tauri::command]
+pub fn tutor_practice(
+    app: AppHandle,
+    topic: String,
+    about: String,
+    focus: Option<Vec<String>>,
+) -> CmdResult<LessonView> {
+    let v = vault(&app)?;
+    let l = v
+        .create_practice(&topic, &about, &focus.unwrap_or_default())
+        .map_err(err)?;
+    let shared = open(&app, &l.note)?;
+    shared.lock().map_err(err)?.status = Status::Working;
+    start(&app, shared.clone())?;
+    current_view(&app, &shared)
+}
+
+#[tauri::command]
+pub fn tutor_hint(app: AppHandle, note: String) -> CmdResult<LessonView> {
+    learner_turn(&app, &note, |l| l.hint())
+}
+
+/// Work handed in on the open problem; `drawing` is a base64 PNG.
+#[tauri::command]
+pub fn tutor_submit_work(
+    app: AppHandle,
+    note: String,
+    work: tutor::Work,
+    drawing: Option<String>,
+) -> CmdResult<LessonView> {
+    let png = match drawing.filter(|d| !d.is_empty()) {
+        Some(d) => Some(
+            studyaid_core::ai::speech::decode_base64(d.trim())
+                .ok_or_else(|| "The drawing couldn't be read.".to_string())?,
+        ),
+        None => None,
+    };
+    if png.as_ref().is_some_and(|p| p.len() > 8_000_000) {
+        return Err("The drawing is too big to send.".into());
+    }
+    let v = vault(&app)?;
+    learner_turn(&app, &note, |l| l.submit_work(&v, work, png.as_deref()))
 }
 
 /// What a topic has to teach from.
@@ -619,7 +892,7 @@ fn learner_turn(
         let mut l = shared.lock().map_err(err)?;
         f(&mut l).map_err(err)?;
         save_and_emit(app, &l, "");
-        l.status == Status::Working && l.ready_to_send()
+        l.status == Status::Working && l.can_go()
     };
     if go {
         start(app, shared.clone())?;
@@ -646,7 +919,7 @@ pub fn tutor_already_know(app: AppHandle, note: String, step: String) -> CmdResu
 #[tauri::command]
 pub fn tutor_resume(app: AppHandle, note: String) -> CmdResult<LessonView> {
     learner_turn(&app, &note, |l| {
-        if l.ready_to_send() && l.status != Status::Question {
+        if l.can_go() && l.status != Status::Question {
             l.status = Status::Working;
         }
         Ok(())
@@ -746,6 +1019,49 @@ pub fn tutor_save_prompt(state: State<AppState>, name: String, text: String) -> 
     crate::with_vault(&state, |v| v.save_tutor_prompt(&name, &text))
 }
 
+/// The window's rendering of a PDF page the tutor asked to show.
+#[tauri::command]
+pub fn tutor_rendered(
+    app: AppHandle,
+    request: String,
+    png: Option<String>,
+    error: Option<String>,
+) -> CmdResult<()> {
+    let tx = app
+        .state::<TutorState>()
+        .renders
+        .lock()
+        .map_err(err)?
+        .remove(&request);
+    if let Some(tx) = tx {
+        let result = match (png, error) {
+            (Some(p), _) => studyaid_core::ai::speech::decode_base64(&p)
+                .ok_or_else(|| "The rendered page couldn't be read.".to_string()),
+            (None, e) => Err(e.unwrap_or_else(|| "The page couldn't be rendered.".into())),
+        };
+        let _ = tx.send(result);
+    }
+    Ok(())
+}
+
+/// A demo failed when it ran in the window.
+#[tauri::command]
+pub fn tutor_demo_problem(
+    app: AppHandle,
+    note: String,
+    id: String,
+    problem: String,
+) -> CmdResult<LessonView> {
+    let shared = open(&app, &note)?;
+    {
+        let mut l = shared.lock().map_err(err)?;
+        if l.demo_problem(&id, &problem) {
+            save_and_emit(&app, &l, "");
+        }
+    }
+    current_view(&app, &shared)
+}
+
 /// Forgets open lessons when the vault changes.
 pub fn forget_all(app: &AppHandle) {
     let tutor = app.state::<TutorState>();
@@ -756,4 +1072,151 @@ pub fn forget_all(app: &AppHandle) {
     }
     let cleared = tutor.lessons.lock().map(|mut l| l.clear());
     drop(cleared);
+}
+
+// ---- Ideas (the knowledge layer of the graph) --------------------------
+
+/// The ideas recorded for a topic (and its subtopics), or all of them.
+#[tauri::command]
+pub fn knowledge_get(
+    state: State<AppState>,
+    topic: Option<String>,
+) -> CmdResult<knowledge::Knowledge> {
+    crate::with_vault(&state, |v| {
+        let mut k = v.knowledge();
+        if let Some(t) = topic.filter(|t| !t.is_empty()) {
+            k.propositions
+                .retain(|p| studyaid_core::links::within(&p.topic, &t));
+            let ids: std::collections::HashSet<String> =
+                k.propositions.iter().map(|p| p.id.clone()).collect();
+            k.chains.retain(|c| c.steps.iter().any(|s| ids.contains(s)));
+        }
+        Ok(k)
+    })
+}
+
+/// Takes the ideas from a topic's notes and PDFs into the graph.
+#[tauri::command]
+pub async fn knowledge_extract_topic(app: AppHandle, topic: String) -> CmdResult<knowledge::Added> {
+    let v = vault(&app)?;
+    let text = v.extract_material(&topic);
+    if text.trim().is_empty() {
+        return Err("This topic has no notes or PDF text to take ideas from yet.".into());
+    }
+    let note = Vault::topic_note(&topic);
+    let added = extract(&app, &topic, &text, &note, "note").await?;
+    let _ = app.emit("knowledge-updated", &topic);
+    Ok(added)
+}
+
+/// Deletes an idea or a chain.
+#[tauri::command]
+pub fn knowledge_delete(app: AppHandle, id: String) -> CmdResult<()> {
+    let v = vault(&app)?;
+    let mut k = v.knowledge();
+    if k.remove(&id) {
+        v.save_knowledge(&k).map_err(err)?;
+    }
+    let _ = app.emit("knowledge-updated", "");
+    Ok(())
+}
+
+/// Forgets the ideas a lesson or note gave, keeping those other sources
+/// support. Returns how many ideas went.
+#[tauri::command]
+pub fn knowledge_forget_source(app: AppHandle, path: String) -> CmdResult<usize> {
+    let v = vault(&app)?;
+    let mut k = v.knowledge();
+    let n = k.remove_source(&path);
+    v.save_knowledge(&k).map_err(err)?;
+    let _ = app.emit("knowledge-updated", "");
+    Ok(n)
+}
+
+// ---- Demos ---------------------------------------------------------------
+
+/// The scheme demos are served from: their own origin, with a policy that
+/// lets their inline code run but loads nothing and reaches nothing.
+pub const DEMO_SCHEME: &str = "studyaid-demo";
+
+const DEMO_POLICY: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:";
+
+/// The page around a demo: reports errors (and that it ran) to the lesson.
+pub fn demo_page(id: &str, html: &str) -> String {
+    let id = serde_json::to_string(id).unwrap_or_default();
+    format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{DEMO_POLICY}"><meta name="viewport" content="width=device-width"><style>html,body{{margin:0;font-family:system-ui,sans-serif;background:#fff;color:#222}}</style><script>
+(function(){{var id={id};var sent=false;function tell(m){{try{{parent.postMessage(Object.assign({{studyaidDemo:id}},m),"*")}}catch(e){{}}}}
+window.addEventListener("error",function(e){{if(!sent){{sent=true;tell({{error:String(e.message||e)+(e.lineno?" (line "+e.lineno+")":"")}})}}}});
+window.addEventListener("unhandledrejection",function(e){{if(!sent){{sent=true;tell({{error:"Unhandled: "+String(e.reason)}})}}}});
+window.addEventListener("load",function(){{setTimeout(function(){{tell({{ok:true,height:document.documentElement.scrollHeight}})}},800)}});}})();
+</script></head><body>{html}</body></html>"#
+    )
+}
+
+/// The page learners' code runs in (also loaded by the browser preview).
+const RUNNER_PAGE: &str = include_str!("../../src/lib/runner.html");
+/// Like a demo's, plus running code given at run time in a worker.
+const RUNNER_POLICY: &str = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'";
+
+pub fn serve_demo(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
+    let path = percent_decode(path);
+    if path.trim_matches('/') == "runner" {
+        return tauri::http::Response::builder()
+            .status(200)
+            .header("Content-Type", "text/html; charset=utf-8")
+            .header("Content-Security-Policy", RUNNER_POLICY)
+            .header("Cache-Control", "no-store")
+            .body(RUNNER_PAGE.as_bytes().to_vec())
+            .unwrap_or_default();
+    }
+    let mut parts = path.trim_start_matches('/').splitn(2, '/');
+    let lesson = parts.next().unwrap_or("").to_string();
+    let demo = parts.next().unwrap_or("").to_string();
+    let html = app
+        .state::<TutorState>()
+        .lessons
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&lesson).cloned())
+        .and_then(|l| {
+            l.lock().ok().and_then(|l| {
+                l.transcript.iter().find_map(|e| match e {
+                    Entry::Demo { id, html, .. } if *id == demo => Some(demo_page(id, html)),
+                    _ => None,
+                })
+            })
+        });
+    let (status, body) = match html {
+        Some(h) => (200, h),
+        None => (
+            404,
+            "<p>This demo isn't available. Open its lesson again.</p>".to_string(),
+        ),
+    };
+    tauri::http::Response::builder()
+        .status(status)
+        .header("Content-Type", "text/html; charset=utf-8")
+        .header("Content-Security-Policy", DEMO_POLICY)
+        .header("Cache-Control", "no-store")
+        .body(body.into_bytes())
+        .unwrap_or_default()
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

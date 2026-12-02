@@ -101,6 +101,12 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
           >
             🎓 Learn
           </button>
+          <button onClick={() => actions.practiceWithTutor(topic)} title="Practise problems with the tutor, weakest ideas first">
+            🎯 Practise
+          </button>
+          <button onClick={() => actions.ideasView(topic)} title="The ideas taught in this topic and how they connect">
+            💡 Ideas
+          </button>
           <button onClick={() => actions.editCard({ topic })}>Add card</button>
           <button onClick={() => actions.newNote(topic)}>New note</button>
           <button onClick={() => actions.importInto(topic)}>Import</button>

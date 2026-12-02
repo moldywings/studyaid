@@ -1,7 +1,8 @@
-// A microphone button that adds what you say to a text box.
+// A microphone button that adds what you say to a text box. Ctrl+D (Cmd+D)
+// starts and stops the one next to the box you're typing in.
 
 import { useEffect, useRef, useState } from "react";
-import { ai } from "../lib/api";
+import { ai, deepgram as deepgramApi } from "../lib/api";
 import { canRecognize, canRecord, startRecognition, startRecording, systemDictationHint } from "../lib/speech";
 import { useDialogs } from "./Dialogs";
 
@@ -12,14 +13,33 @@ function message(e: unknown) {
   return m;
 }
 
+/** Dictate buttons on screen, newest last, for Ctrl+D. */
+const mounted: { el: () => HTMLElement | null; toggle: () => void }[] = [];
+let listening = false;
+
+function onKey(e: KeyboardEvent) {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "d") return;
+  const visible = mounted.filter((m) => m.el()?.isConnected && m.el()!.offsetParent !== null);
+  if (!visible.length) return;
+  e.preventDefault();
+  const focus = document.activeElement;
+  // The one beside the focused box, else the one already going, else the newest.
+  const near = visible.find((m) => focus && m.el()?.parentElement?.contains(focus));
+  const going = visible.find((m) => m.el()?.classList.contains("is-recording") || m.el()?.classList.contains("is-listening"));
+  (near ?? going ?? visible[visible.length - 1]).toggle();
+}
+
 export default function Dictate({
   speech,
+  deepgram = false,
   onText,
   onSpent,
   disabled = false,
 }: {
   /** Whether the AI provider can transcribe. */
   speech: boolean;
+  /** Use Deepgram (the learner's own key) instead. */
+  deepgram?: boolean;
   onText: (text: string) => void;
   onSpent?: () => void;
   disabled?: boolean;
@@ -54,7 +74,7 @@ export default function Dictate({
   }, [state]);
 
   const start = async () => {
-    if (speech && canRecord()) {
+    if ((speech || deepgram) && canRecord()) {
       try {
         rec.current = await startRecording();
         setSeconds(0);
@@ -92,7 +112,7 @@ export default function Dictate({
     setState("transcribing");
     try {
       const clip = await r.stop();
-      const res = await ai.transcribe(clip.wav, clip.seconds);
+      const res = deepgram ? await deepgramApi(clip.wav, clip.seconds) : await ai.transcribe(clip.wav, clip.seconds);
       if (res.text) onText(res.text);
       else d.toast("Nothing was heard. Try again a little closer to the microphone.");
     } catch (e) {
@@ -104,15 +124,32 @@ export default function Dictate({
   };
 
   const busy = state !== "idle";
+  const self = useRef<HTMLSpanElement>(null);
+  const toggle = useRef<() => void>(() => {});
+  toggle.current = () => {
+    if (disabled || state === "transcribing") return;
+    void (busy ? stop() : start());
+  };
+  useEffect(() => {
+    const entry = { el: () => self.current, toggle: () => toggle.current() };
+    mounted.push(entry);
+    if (!listening) {
+      window.addEventListener("keydown", onKey);
+      listening = true;
+    }
+    return () => {
+      mounted.splice(mounted.indexOf(entry), 1);
+    };
+  }, []);
   return (
-    <span className={`dictate${busy ? ` is-${state}` : ""}`}>
+    <span ref={self} className={`dictate${busy ? ` is-${state}` : ""}`}>
       <button
         type="button"
         className="icon-button dictate-button"
         disabled={disabled || state === "transcribing"}
         aria-pressed={state === "recording" || state === "listening"}
         aria-label={busy ? "Stop and add what you said" : "Talk instead of typing"}
-        title={busy ? "Stop and add what you said" : "Talk instead of typing"}
+        title={busy ? "Stop and add what you said (Ctrl+D)" : "Talk instead of typing (Ctrl+D)"}
         onClick={() => void (busy ? stop() : start())}
       >
         {state === "transcribing" ? "…" : busy ? "■" : "🎙"}

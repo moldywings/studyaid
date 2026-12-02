@@ -29,6 +29,7 @@ pub mod sample;
 pub mod search;
 pub mod srs;
 pub mod stats;
+pub mod tutor;
 pub mod vault;
 pub mod weak;
 

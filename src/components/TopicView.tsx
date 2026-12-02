@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { api, tutor } from "../lib/api";
 import { stripExt } from "../lib/paths";
-import type { DeckSummary, ExamSet, TreeNode } from "../lib/types";
+import type { DeckSummary, ExamSet, LessonInfo, TreeNode } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import NoteView from "./NoteView";
 import CardList from "./CardList";
@@ -26,6 +26,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
   const [section, setSection] = useState<"overview" | "cards" | "questions">("overview");
   const [questionCount, setQuestionCount] = useState<number | null>(null);
   const [exams, setExams] = useState<ExamSet[]>([]);
+  const [lessons, setLessons] = useState<LessonInfo[]>([]);
   const node = findNode(tree, topic);
 
   useEffect(() => {
@@ -38,6 +39,10 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
       .listExams()
       .then((all) => setExams(all.filter((e) => e.topic === topic)))
       .catch(() => setExams([]));
+    tutor
+      .list(topic)
+      .then(setLessons)
+      .catch(() => setLessons([]));
   }, [topic, actions.version]);
 
   if (!node) {
@@ -81,6 +86,13 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             title={questionCount ? "Answer this topic's practice questions, checked as you go" : "Add some questions first"}
           >
             Quiz
+          </button>
+          <button
+            className="learn-button"
+            onClick={() => actions.learn(topic)}
+            title="Learn with the tutor: it finds out what you know, then teaches the shortest route to your goal"
+          >
+            🎓 Learn
           </button>
           <button onClick={() => actions.editCard({ topic })}>Add card</button>
           <button onClick={() => actions.newNote(topic)}>New note</button>
@@ -135,7 +147,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             </button>
           )}
 
-          {(subtopics.length > 0 || files.length > 0 || exams.length > 0) && (
+          {(subtopics.length > 0 || files.length > 0 || exams.length > 0 || lessons.length > 0) && (
             <div className="topic-contents">
               {subtopics.length > 0 && (
                 <section>
@@ -152,6 +164,48 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                         </span>
                       </button>
                     ))}
+                  </div>
+                </section>
+              )}
+              {lessons.length > 0 && (
+                <section>
+                  <div className="section-head">
+                    <h3>Lessons</h3>
+                    <button className="small" onClick={() => actions.open(`${topic}/Lessons/Learner profile.md`, { kind: "note" })} title="What the tutor has learned about how you think in this topic">
+                      Learner profile
+                    </button>
+                  </div>
+                  <div className="tile-grid">
+                    {lessons.map((l) => (
+                      <div key={l.id} className="tile lesson-tile">
+                        <button className="tile-main" onClick={() => actions.open(l.note, { kind: "lesson" })}>
+                          <span className="tile-title">🎓 {l.goal}</span>
+                          <span className="muted small">
+                            {l.phase === "done" ? "Finished" : l.phase === "teach" ? "Teaching" : "Getting started"}
+                            {l.steps > 0 ? ` · ${l.stepsDone} of ${l.steps} steps` : ""} · {new Date(l.created).toLocaleDateString()}
+                          </span>
+                        </button>
+                        <button
+                          className="icon-button tile-delete"
+                          aria-label={`Delete the lesson ${l.goal}`}
+                          title="Delete this lesson"
+                          onClick={async () => {
+                            if (!(await d.confirm("Delete this lesson?", "Its note goes to the trash. Your learner profile stays.", { confirm: "Delete", danger: true }))) return;
+                            try {
+                              await tutor.remove(l.note);
+                              setLessons((all) => all.filter((x) => x.id !== l.id));
+                            } catch (e) {
+                              d.toast(String(e instanceof Error ? e.message : e), true);
+                            }
+                          }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                    <button className="tile tile-add" onClick={() => actions.learn(topic)}>
+                      <span className="tile-title">🎓 New lesson</span>
+                    </button>
                   </div>
                 </section>
               )}

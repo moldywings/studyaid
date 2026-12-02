@@ -43,7 +43,7 @@ export function money(n: number) {
   return `$${n.toFixed(2)}`;
 }
 
-function NotReady({ status, onSetup }: { status: AiStatus | null; onSetup: () => void }) {
+export function NotReady({ status, onSetup }: { status: AiStatus | null; onSetup: () => void }) {
   return (
     <div className="ai-not-ready">
       <p>{status?.problem ?? "AI isn't set up yet."}</p>

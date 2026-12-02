@@ -7,6 +7,8 @@ import { DEFAULT_SETTINGS } from "./types";
 import type { ExamGroup, ExamPart, ExamRun, ExamSet, KeyQuestion, QuestionFields, QuestionInput, Response } from "./types";
 import * as Q from "./mockQuestions";
 import * as G from "./mockGraph";
+import { tutorCommands } from "./mockTutor";
+import { DEFAULT_TUTOR } from "./types";
 
 const files = new Map<string, string | Uint8Array>();
 const packs = new Map<string, { info: { format: number; name: string; exported: string; counts: Record<string, number>; order: Record<string, string[]> }; files: [string, string | Uint8Array][] }>();
@@ -223,7 +225,7 @@ function children(dir: string): TreeNode[] {
   for (const d of dirs) {
     if (!d || parent(d) !== dir) continue;
     const name = base(d);
-    if (name === "Cards" || name === "Questions" || name === "Attachments") continue;
+    if (name === "Cards" || name === "Questions" || name === "Attachments" || name === "Lessons") continue;
     if (name === "Exams" && [...dirs].some((x) => Q.examOwner(x) !== null && x.startsWith(`${d}/`))) continue;
     const note = files.has(join(d, `${name}.md`)) ? join(d, `${name}.md`) : undefined;
     const cardCount = [...files.keys()].filter((f) => parent(f) === join(d, "Cards")).length;
@@ -968,7 +970,7 @@ const CLAUDE_PRICES: Record<string, { input: number; output: number }> = {
   "claude-opus-5-5": { input: 4, output: 20 },
 };
 
-let aiSettings: AiSettings = { provider: null, baseUrl: "", fastModel: "", smartModel: "", monthlyCap: 5, dailyLimit: null, prices: {} };
+let aiSettings: AiSettings = { provider: null, baseUrl: "", fastModel: "", smartModel: "", monthlyCap: 5, dailyLimit: null, prices: {}, tutor: { ...DEFAULT_TUTOR } };
 const aiKeys = new Map<ProviderKind, string>();
 let aiSpent = 0;
 let aiPaused: string | null = null;
@@ -1368,8 +1370,10 @@ const aiCommands: Record<string, (a: any) => unknown> = {
   },
 };
 
+const tutor = tutorCommands(fail, (topic) => dirs.has(topic));
+
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  const fn = commands[cmd] ?? aiCommands[cmd];
+  const fn = commands[cmd] ?? aiCommands[cmd] ?? tutor[cmd];
   if (!fn) throw `unknown command ${cmd}`;
   return structuredClone(await fn(args)) as T;
 }

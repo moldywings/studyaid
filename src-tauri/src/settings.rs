@@ -63,9 +63,11 @@ pub struct AiSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TutorSettings {
-    /// The model that probes and teaches; empty means the smart model.
+    /// The model that probes and teaches: "smart" (or empty), "fast" or a
+    /// model's id.
     pub model: String,
-    /// The model for side questions; empty means the fast model.
+    /// The model for side questions and condensing: "fast" (or empty),
+    /// "smart" or a model's id.
     pub side_model: String,
     /// How long providers keep the start of the lesson cached.
     pub cache: CacheRetention,

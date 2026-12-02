@@ -1,0 +1,1068 @@
+// A lesson with the tutor: the conversation on the left, the plan as a map
+// on the right, and a box to answer, steer or ask on the side. The lesson
+// runs in the app's back end; this view shows it and sends the learner's
+// turns.
+
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { api, onEvent, tutor } from "../lib/api";
+import type { AiStatus, Hit, Lesson, LessonAnswer, LessonEntry, LessonQuestion, PlanStep } from "../lib/types";
+import { useDialogs } from "./Dialogs";
+import Markdown from "./Markdown";
+import { NotReady, money } from "./Ai";
+import type { WorkspaceActions } from "./Workspace";
+
+function message(e: unknown) {
+  return e instanceof Error ? e.message : String(e);
+}
+
+const PURPOSE: Record<string, string> = {
+  probe: "Where you are",
+  clarify: "Your goal",
+  predict: "Predict",
+  check: "Check",
+};
+
+const CONFIDENCE: { label: string; value: number }[] = [
+  { label: "Guessing", value: 25 },
+  { label: "Unsure", value: 50 },
+  { label: "Fairly sure", value: 75 },
+  { label: "Certain", value: 100 },
+];
+
+const STATE_LABEL: Record<PlanStep["state"], string> = {
+  todo: "To do",
+  current: "Now",
+  done: "Done",
+  shaky: "Shaky",
+  known: "Already known",
+};
+
+const letter = (i: number) => String.fromCharCode(65 + i);
+
+export default function LessonView({
+  note,
+  actions,
+  status,
+  onSetup,
+  onSpent,
+}: {
+  note: string;
+  actions: WorkspaceActions;
+  status: AiStatus | null;
+  onSetup: () => void;
+  onSpent: () => void;
+}) {
+  const d = useDialogs();
+  const [lesson, setLesson] = useState<Lesson | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [showWhy, setShowWhy] = useState(false);
+  const [showThinking, setShowThinking] = useState(true);
+  const [panel, setPanel] = useState<"map" | "side">("map");
+  const [find, setFind] = useState<string | null>(null);
+  const [findIndex, setFindIndex] = useState(0);
+  const [selection, setSelection] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [asking, setAsking] = useState<{ quote: string; x: number; y: number } | null>(null);
+  const [composer, setComposer] = useState("");
+  const [attached, setAttached] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const stick = useRef(true);
+  const idRef = useRef<string | null>(null);
+
+  const take = useCallback((l: Lesson) => {
+    idRef.current = l.id;
+    setLesson(l);
+    setDraft(l.draft);
+  }, []);
+
+  useEffect(() => {
+    tutor
+      .get(note)
+      .then(take)
+      .catch((e) => setLoadError(message(e)));
+  }, [note, take]);
+
+  useEffect(() => {
+    const offUpdate = onEvent<Lesson>("lesson-updated", (l) => {
+      if (l.id !== idRef.current) return;
+      take(l);
+      if (!l.running) onSpent();
+    });
+    const offDelta = onEvent<{ id: string; text: string }>("lesson-delta", (x) => {
+      if (x.id === idRef.current) setDraft((t) => t + x.text);
+    });
+    return () => {
+      offUpdate();
+      offDelta();
+    };
+  }, [take, onSpent]);
+
+  // Follow the conversation down, unless the learner scrolled up to read.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [lesson, draft]);
+
+  const act = async (fn: () => Promise<Lesson | void>) => {
+    setBusy(true);
+    try {
+      const l = await fn();
+      if (l) take(l);
+    } catch (e) {
+      d.toast(message(e), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const entries = lesson?.transcript ?? [];
+  const matches = useMemo(() => {
+    const q = find?.trim().toLowerCase();
+    if (!q) return [];
+    return entries
+      .map((e, i) => [i, entryText(e).toLowerCase()] as const)
+      .filter(([, t]) => t.includes(q))
+      .map(([i]) => i);
+  }, [entries, find]);
+  const current = matches.length ? matches[((findIndex % matches.length) + matches.length) % matches.length] : -1;
+
+  useEffect(() => {
+    if (current < 0) return;
+    scroller.current?.querySelector(`[data-entry="${current}"]`)?.scrollIntoView({ block: "center" });
+  }, [current]);
+
+  // Shortcuts: Ctrl+Y shows every "why", Ctrl+T the learner's thinking,
+  // Ctrl+F finds in the lesson.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (mod && !e.shiftKey && k === "y") {
+        e.preventDefault();
+        setShowWhy((v) => !v);
+      } else if (mod && !e.shiftKey && k === "t") {
+        e.preventDefault();
+        setShowThinking((v) => !v);
+      } else if (mod && !e.shiftKey && k === "f") {
+        e.preventDefault();
+        setFind((f) => f ?? "");
+        window.setTimeout(() => document.querySelector<HTMLInputElement>(".lesson-find input")?.select(), 0);
+      } else if (e.key === "Escape") {
+        setSelection(null);
+        setAsking(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Selecting text in the lesson offers a side question or a quote.
+  const onMouseUp = () => {
+    window.setTimeout(() => {
+      const sel = document.getSelection();
+      const text = sel?.toString().trim() ?? "";
+      if (!sel || !text || !scroller.current || !sel.anchorNode || !scroller.current.contains(sel.anchorNode)) {
+        setSelection(null);
+        return;
+      }
+      const r = sel.getRangeAt(0).getBoundingClientRect();
+      const box = scroller.current.getBoundingClientRect();
+      setSelection({ text, x: Math.min(Math.max(r.left + r.width / 2 - box.left, 90), box.width - 90), y: r.top - box.top + scroller.current.scrollTop });
+    }, 0);
+  };
+
+  if (loadError) return <div className="empty-state muted">{loadError}</div>;
+  if (!lesson) return <p className="muted lesson-loading">Opening the lesson…</p>;
+
+  const st = lesson.status.kind;
+  const pending = st === "question" ? lastOpenQuestion(entries) : null;
+  const canResume = !lesson.running && (st === "stopped" || st === "failed" || st === "interrupted");
+  const stepLabel = (id: string | null) => (id ? lesson.plan.find((p) => p.id === id)?.label ?? null : null);
+
+  const send = () => {
+    const text = composer.trim();
+    if (!text && !attached.length) return;
+    const files = attached.length
+      ? `\n\n(From my library, read with look: ${attached.map((a) => `"${a}"`).join(", ")})`
+      : "";
+    setComposer("");
+    setAttached([]);
+    stick.current = true;
+    void act(() => tutor.reply(lesson.note, `${text}${files}`.trim()));
+  };
+
+  const quote = (text: string) => {
+    const q = text
+      .split("\n")
+      .map((l) => `> ${l}`)
+      .join("\n");
+    setComposer((c) => `${c ? `${c}\n\n` : ""}${q}\n\n`);
+    setSelection(null);
+    window.setTimeout(() => composerRef.current?.focus(), 0);
+  };
+
+  return (
+    <div className="lesson-view">
+      <header className="lesson-header">
+        <div className="lesson-title">
+          <span className="muted small">
+            Lesson ·{" "}
+            <button className="link small" onClick={() => actions.open(lesson.topic, { kind: "topic" })}>
+              {lesson.topic.split("/").pop()}
+            </button>
+          </span>
+          <h1>{lesson.goal}</h1>
+        </div>
+        <span className={`lesson-phase phase-${lesson.phase}`}>
+          {lesson.phase === "probe" ? "Finding out what you know" : lesson.phase === "teach" ? "Teaching" : "Finished"}
+        </span>
+        <StatsButton lesson={lesson} />
+        {lesson.running && (
+          <button onClick={() => void act(() => tutor.stop(lesson.note))} title="Stop the tutor's turn. Send a message or press Continue to go on.">
+            ■ Stop
+          </button>
+        )}
+      </header>
+
+      <div className="lesson-body">
+        <div className="lesson-main">
+          {find !== null && (
+            <div className="lesson-find">
+              <input
+                value={find}
+                autoFocus
+                placeholder="Find in this lesson"
+                aria-label="Find in this lesson"
+                onChange={(e) => {
+                  setFind(e.target.value);
+                  setFindIndex(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") setFindIndex((i) => i + (e.shiftKey ? -1 : 1));
+                  if (e.key === "Escape") setFind(null);
+                }}
+              />
+              <span className="muted small">{find.trim() ? (matches.length ? `${matches.indexOf(current) + 1} of ${matches.length}` : "No matches") : ""}</span>
+              <button className="icon-button" aria-label="Close find" onClick={() => setFind(null)}>
+                ×
+              </button>
+            </div>
+          )}
+          <div
+            className="lesson-transcript"
+            ref={scroller}
+            onMouseUp={onMouseUp}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+            }}
+          >
+            {entries.map((e, i) => (
+              <div key={i} data-entry={i} className={`lesson-entry-wrap${matches.includes(i) ? " is-match" : ""}${i === current ? " is-current-match" : ""}`}>
+                <EntryView
+                  entry={e}
+                  note={lesson.note}
+                  actions={actions}
+                  pending={pending !== null && e.type === "question" && e.id === pending.id}
+                  showWhy={showWhy}
+                  showThinking={showThinking}
+                  step={e.type === "question" ? stepLabel(e.step) : null}
+                  busy={busy}
+                  onAnswer={(a) => {
+                    stick.current = true;
+                    void act(() => tutor.answer(lesson.note, a));
+                  }}
+                />
+              </div>
+            ))}
+            {lesson.running && (
+              <div className="lesson-tutor is-streaming">
+                {draft.trim() ? <Markdown text={draft} sourcePath={lesson.note} actions={actions} /> : <span className="lesson-thinking">Thinking</span>}
+              </div>
+            )}
+            {canResume && (
+              <div className="lesson-resume">
+                <span>
+                  {st === "failed"
+                    ? "The tutor couldn't go on."
+                    : st === "interrupted"
+                      ? "The tutor was working when StudyAid closed."
+                      : "You stopped the tutor."}
+                </span>
+                <button className="primary" disabled={busy || !status?.ready} onClick={() => void act(() => tutor.resume(lesson.note))}>
+                  {st === "failed" ? "Try again" : "Continue"}
+                </button>
+              </div>
+            )}
+            {st === "done" && (
+              <div className="lesson-done">
+                <p>
+                  <strong>Lesson finished.</strong> Ask a follow-up below to keep going, or start another lesson from the topic page.
+                </p>
+              </div>
+            )}
+            {selection && (
+              <div className="lesson-selection-menu" style={{ left: selection.x, top: selection.y }} onMouseDown={(e) => e.preventDefault()}>
+                <button
+                  onClick={() => {
+                    setAsking({ quote: selection.text, x: selection.x, y: selection.y });
+                    setSelection(null);
+                  }}
+                >
+                  Ask about this
+                </button>
+                <button onClick={() => quote(selection.text)}>Quote</button>
+              </div>
+            )}
+            {asking && (
+              <SideAsk
+                quote={asking.quote}
+                x={asking.x}
+                y={asking.y}
+                disabled={!status?.ready}
+                onClose={() => setAsking(null)}
+                onAsk={async (q) => {
+                  try {
+                    take(await tutor.sideQuestion(lesson.note, asking.quote, q));
+                    setAsking(null);
+                    setPanel("side");
+                    onSpent();
+                  } catch (e) {
+                    d.toast(message(e), true);
+                  }
+                }}
+              />
+            )}
+          </div>
+
+          {!status?.ready && st !== "done" ? (
+            <div className="lesson-composer">
+              <NotReady status={status} onSetup={onSetup} />
+            </div>
+          ) : (
+            <Composer
+              value={composer}
+              onChange={setComposer}
+              inputRef={composerRef}
+              attached={attached}
+              onAttach={(p) => setAttached((a) => (a.includes(p) ? a : [...a, p]))}
+              onDetach={(p) => setAttached((a) => a.filter((x) => x !== p))}
+              placeholder={
+                lesson.running
+                  ? "Steer the tutor: it reads this with its next step"
+                  : pending
+                    ? "Or write to the tutor instead of answering"
+                    : st === "done"
+                      ? "Ask a follow-up"
+                      : "Write to the tutor"
+              }
+              onSend={send}
+              disabled={busy}
+            />
+          )}
+          {lesson.steers.length > 0 && <p className="muted small lesson-steer-note">Your message goes to the tutor with its next step.</p>}
+        </div>
+
+        <aside className="lesson-side">
+          <div className="segmented" role="tablist">
+            <button role="tab" aria-selected={panel === "map"} className={panel === "map" ? "is-active" : ""} onClick={() => setPanel("map")}>
+              Plan
+            </button>
+            <button role="tab" aria-selected={panel === "side"} className={panel === "side" ? "is-active" : ""} onClick={() => setPanel("side")}>
+              Side questions{lesson.sideQuestions.length ? ` (${lesson.sideQuestions.length})` : ""}
+            </button>
+          </div>
+          {panel === "map" ? (
+            <PlanMap
+              plan={lesson.plan}
+              phase={lesson.phase}
+              canSkip={!busy && st !== "done"}
+              onKnow={(id) => void act(() => tutor.alreadyKnow(lesson.note, id))}
+            />
+          ) : lesson.sideQuestions.length === 0 ? (
+            <p className="muted small">Select part of the lesson and choose Ask about this, for a quick answer that doesn't interrupt the lesson.</p>
+          ) : (
+            <ul className="side-questions">
+              {lesson.sideQuestions.map((s, i) => (
+                <li key={i}>
+                  <blockquote>{s.quote.length > 200 ? `${s.quote.slice(0, 200)}…` : s.quote}</blockquote>
+                  <p className="side-q">{s.question}</p>
+                  <Markdown text={s.answer} sourcePath={lesson.note} actions={actions} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="muted small lesson-keys">
+            <kbd>Ctrl</kbd>+<kbd>Y</kbd> {showWhy ? "hide" : "show"} every why · <kbd>Ctrl</kbd>+<kbd>T</kbd> {showThinking ? "hide" : "show"} your thinking ·{" "}
+            <kbd>Ctrl</kbd>+<kbd>F</kbd> find
+          </p>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function entryText(e: LessonEntry): string {
+  if (e.type === "question") return [e.prompt, ...e.options, e.answer?.text ?? "", e.answer?.thinking ?? "", e.why].join(" ");
+  return e.text;
+}
+
+function lastOpenQuestion(entries: LessonEntry[]): LessonQuestion | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e.type === "question" && !e.answer) return e;
+  }
+  return null;
+}
+
+function EntryView({
+  entry,
+  note,
+  actions,
+  pending,
+  showWhy,
+  showThinking,
+  step,
+  busy,
+  onAnswer,
+}: {
+  entry: LessonEntry;
+  note: string;
+  actions: WorkspaceActions;
+  pending: boolean;
+  showWhy: boolean;
+  showThinking: boolean;
+  step: string | null;
+  busy: boolean;
+  onAnswer: (a: LessonAnswer) => void;
+}) {
+  switch (entry.type) {
+    case "tutor":
+      return (
+        <div className="lesson-tutor">
+          <Markdown text={entry.text} sourcePath={note} actions={actions} />
+        </div>
+      );
+    case "learner":
+      return <div className="lesson-learner">{entry.text}</div>;
+    case "activity":
+      return <div className="lesson-activity muted small">{entry.text}</div>;
+    case "divider":
+      return (
+        <div className="lesson-divider">
+          <span>{entry.text}</span>
+        </div>
+      );
+    case "error":
+      return <div className="lesson-error">{entry.text}</div>;
+    case "question":
+      return (
+        <QuestionCard
+          q={entry}
+          note={note}
+          actions={actions}
+          pending={pending}
+          showWhy={showWhy}
+          showThinking={showThinking}
+          step={step}
+          busy={busy}
+          onAnswer={onAnswer}
+        />
+      );
+  }
+}
+
+function QuestionCard({
+  q,
+  note,
+  actions,
+  pending,
+  showWhy,
+  showThinking,
+  step,
+  busy,
+  onAnswer,
+}: {
+  q: LessonQuestion;
+  note: string;
+  actions: WorkspaceActions;
+  pending: boolean;
+  showWhy: boolean;
+  showThinking: boolean;
+  step: string | null;
+  busy: boolean;
+  onAnswer: (a: LessonAnswer) => void;
+}) {
+  const [choice, setChoice] = useState<number | null>(null);
+  const [other, setOther] = useState("");
+  const [text, setText] = useState("");
+  const [confidence, setConfidence] = useState<number | null>(null);
+  const [thinking, setThinking] = useState("");
+  const [thinkOpen, setThinkOpen] = useState(false);
+  const [whyOpen, setWhyOpen] = useState(false);
+  const a = q.answer;
+  const answered = !!a;
+  const skipped = answered && !a.dontKnow && a.choice == null && !a.text;
+  const why = (showWhy || whyOpen) && answered && !!q.why;
+  const choose = q.kind === "choose";
+  const ready =
+    q.kind === "free_recall" ? text.trim() !== "" : choose ? choice !== null || other.trim() !== "" : choice !== null;
+
+  const submit = (dontKnow = false) => {
+    onAnswer({
+      choice: dontKnow ? null : choose && other.trim() ? null : choice,
+      text: dontKnow ? null : q.kind === "free_recall" ? text : choose && other.trim() ? other : null,
+      dontKnow,
+      confidence: dontKnow || choose ? null : confidence,
+      thinking: thinking.trim() || null,
+    });
+  };
+
+  return (
+    <div className={`lesson-question${pending ? " is-pending" : ""}${q.right === true ? " is-right" : q.right === false ? " is-wrong" : ""}`}>
+      <div className="lesson-question-head">
+        <span className={`purpose purpose-${q.purpose}`}>{PURPOSE[q.purpose] ?? "Question"}</span>
+        {step && <span className="muted small">Step: {step}</span>}
+      </div>
+      <Markdown text={q.prompt} sourcePath={note} actions={actions} className="lesson-prompt" />
+      {q.options.length > 0 && (
+        <div className="lesson-options" role={pending ? "radiogroup" : undefined}>
+          {q.options.map((o, i) => {
+            const picked = pending ? choice === i : a?.choice === i;
+            const right = answered && q.correct === i;
+            return (
+              <button
+                key={i}
+                className={`lesson-option${picked ? " is-picked" : ""}${right ? " is-correct" : ""}${answered && picked && q.correct !== null && !right ? " is-incorrect" : ""}`}
+                disabled={!pending || busy}
+                role={pending ? "radio" : undefined}
+                aria-checked={pending ? picked : undefined}
+                onClick={() => {
+                  setChoice(i);
+                  setOther("");
+                }}
+              >
+                <span className="option-letter">{letter(i)}</span>
+                <Markdown text={o} sourcePath={note} className="option-text" />
+              </button>
+            );
+          })}
+          {choose && pending && (
+            <input
+              className="lesson-other"
+              placeholder="Other: write your own"
+              value={other}
+              disabled={busy}
+              onChange={(e) => {
+                setOther(e.target.value);
+                if (e.target.value) setChoice(null);
+              }}
+            />
+          )}
+        </div>
+      )}
+      {pending ? (
+        <>
+          {q.kind === "free_recall" && (
+            <textarea
+              className="lesson-recall"
+              placeholder="Your answer, in your own words"
+              value={text}
+              rows={3}
+              disabled={busy}
+              onChange={(e) => setText(e.target.value)}
+            />
+          )}
+          {thinkOpen && (
+            <textarea
+              className="lesson-thinking-input"
+              placeholder="How you're thinking about it. The tutor reads this to see how you reason."
+              value={thinking}
+              rows={3}
+              autoFocus
+              disabled={busy}
+              onChange={(e) => setThinking(e.target.value)}
+            />
+          )}
+          {!choose && (
+            <div className="lesson-confidence" role="group" aria-label="How sure are you?">
+              <span className="muted small">How sure are you?</span>
+              {CONFIDENCE.map((c) => (
+                <button key={c.value} className={`chip${confidence === c.value ? " is-active" : ""}`} disabled={busy} onClick={() => setConfidence(confidence === c.value ? null : c.value)}>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="lesson-question-buttons">
+            <button className="primary" disabled={!ready || busy} onClick={() => submit()}>
+              Answer
+            </button>
+            {!thinkOpen && (
+              <button disabled={busy} onClick={() => setThinkOpen(true)}>
+                Think out loud
+              </button>
+            )}
+            {!choose && (
+              <button className="link" disabled={busy} onClick={() => submit(true)}>
+                I don't know
+              </button>
+            )}
+          </div>
+        </>
+      ) : answered ? (
+        <div className="lesson-answered">
+          {skipped ? (
+            <span className="muted small">Not answered: you wrote to the tutor instead.</span>
+          ) : a.dontKnow ? (
+            <span className="muted small">You said you don't know.</span>
+          ) : a.text ? (
+            <div className="lesson-their-answer">
+              <span className="muted small">{choose ? "Other:" : "You wrote:"}</span> {a.text}
+            </div>
+          ) : null}
+          {a.confidence != null && !skipped && <span className="muted small"> · {CONFIDENCE.find((c) => c.value === a.confidence)?.label ?? `${a.confidence}%`}</span>}
+          {showThinking && a.thinking && <blockquote className="lesson-their-thinking">{a.thinking}</blockquote>}
+          {q.kind === "free_recall" && q.modelAnswer && (showWhy || whyOpen) && (
+            <div className="lesson-model-answer">
+              <span className="muted small">Model answer:</span> <Markdown text={q.modelAnswer} sourcePath={note} />
+            </div>
+          )}
+          {q.why && (
+            <button className="link small" onClick={() => setWhyOpen((v) => !v)}>
+              {why ? "Hide why" : "Why?"}
+            </button>
+          )}
+          {why && <Markdown text={q.why} sourcePath={note} actions={actions} className="lesson-why" />}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Composer({
+  value,
+  onChange,
+  inputRef,
+  attached,
+  onAttach,
+  onDetach,
+  placeholder,
+  onSend,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  attached: string[];
+  onAttach: (path: string) => void;
+  onDetach: (path: string) => void;
+  placeholder: string;
+  onSend: () => void;
+  disabled: boolean;
+}) {
+  const [picking, setPicking] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<Hit[]>([]);
+
+  useEffect(() => {
+    if (!picking || !query.trim()) {
+      setHits([]);
+      return;
+    }
+    let live = true;
+    const t = window.setTimeout(() => {
+      api
+        .search(query)
+        .then((h) => live && setHits(h.filter((x, i, all) => all.findIndex((y) => y.path === x.path) === i).slice(0, 8)))
+        .catch(() => live && setHits([]));
+    }, 150);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [picking, query]);
+
+  return (
+    <div className="lesson-composer">
+      {attached.length > 0 && (
+        <div className="lesson-attached">
+          {attached.map((p) => (
+            <span key={p} className="chip">
+              📎 {p.split("/").pop()}
+              <button className="icon-button" aria-label={`Remove ${p}`} onClick={() => onDetach(p)}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {picking && (
+        <div className="lesson-picker">
+          <input autoFocus placeholder="Find a note, PDF or file in your library" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setPicking(false)} />
+          {hits.length > 0 && (
+            <ul>
+              {hits.map((h) => (
+                <li key={h.path}>
+                  <button
+                    onClick={() => {
+                      onAttach(h.path);
+                      setPicking(false);
+                      setQuery("");
+                    }}
+                  >
+                    {h.path}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <div className="lesson-composer-row">
+        <button className="icon-button" title="Point the tutor at something in your library" aria-label="Attach from library" onClick={() => setPicking((v) => !v)}>
+          📎
+        </button>
+        <textarea
+          ref={inputRef}
+          rows={2}
+          value={value}
+          placeholder={placeholder}
+          aria-label="Message to the tutor"
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              onSend();
+            }
+          }}
+        />
+        <button className="primary" disabled={disabled || (!value.trim() && !attached.length)} onClick={onSend}>
+          Send
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SideAsk({
+  quote,
+  x,
+  y,
+  disabled,
+  onAsk,
+  onClose,
+}: {
+  quote: string;
+  x: number;
+  y: number;
+  disabled: boolean;
+  onAsk: (q: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ask = async () => {
+    if (!q.trim()) return;
+    setBusy(true);
+    await onAsk(q.trim());
+    setBusy(false);
+  };
+  return (
+    <div className="lesson-side-ask" style={{ left: x, top: y }} role="dialog" aria-label="Ask about this">
+      <blockquote>{quote.length > 160 ? `${quote.slice(0, 160)}…` : quote}</blockquote>
+      <input
+        autoFocus
+        value={q}
+        placeholder="Your question about this"
+        disabled={busy || disabled}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void ask();
+          if (e.key === "Escape") onClose();
+        }}
+      />
+      <div className="dialog-buttons">
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={busy || disabled || !q.trim()} onClick={() => void ask()}>
+          {busy ? "Asking…" : "Ask"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function StatsButton({ lesson }: { lesson: Lesson }) {
+  const [open, setOpen] = useState(false);
+  const s = lesson.stats;
+  const u = s.usage;
+  const input = u.input + u.cacheRead + u.cacheWrite;
+  const cached = input ? Math.round((u.cacheRead / input) * 100) : 0;
+  const full = s.contextLimit ? Math.min(1, s.context / s.contextLimit) : 0;
+  const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
+  return (
+    <span className="lesson-stats-wrap">
+      <button className="lesson-stats-button" onClick={() => setOpen((v) => !v)} aria-expanded={open} title="What this lesson has used">
+        {money(s.costMicros / 1e6)}
+      </button>
+      {open && (
+        <div className="lesson-stats" role="dialog" aria-label="Lesson usage">
+          <dl>
+            <dt>Cost so far</dt>
+            <dd>{money(s.costMicros / 1e6)}</dd>
+            <dt>Requests</dt>
+            <dd>{s.calls}</dd>
+            <dt>Input</dt>
+            <dd>
+              {k(input)} tokens, {cached}% from the cache
+            </dd>
+            <dt>Output</dt>
+            <dd>{k(u.output)} tokens</dd>
+            <dt>Condensed</dt>
+            <dd>{s.condensed ? `${s.condensed} time${s.condensed === 1 ? "" : "s"}` : "Not yet"}</dd>
+          </dl>
+          <div className="small">How full the tutor's memory is</div>
+          <div className="meter" aria-label={`${Math.round(full * 100)}% of the context used`}>
+            <div className="meter-fill" style={{ width: `${Math.max(full * 100, 1)}%` }} />
+          </div>
+          <div className="muted small">
+            {k(s.context)} of {k(s.contextLimit)} tokens. Long lessons are condensed automatically, keeping what matters.
+          </div>
+        </div>
+      )}
+    </span>
+  );
+}
+
+const NODE_W = 128;
+const NODE_H = 46;
+const GAP_X = 14;
+const GAP_Y = 34;
+
+/** The plan as a map: foundations at the bottom, the goal at the top. */
+function PlanMap({
+  plan,
+  phase,
+  canSkip,
+  onKnow,
+}: {
+  plan: PlanStep[];
+  phase: Lesson["phase"];
+  canSkip: boolean;
+  onKnow: (id: string) => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const layout = useMemo(() => layoutPlan(plan), [plan]);
+  if (!plan.length) {
+    return (
+      <p className="muted small">
+        {phase === "probe"
+          ? "The tutor is finding out what you already know. Then it plans the shortest route to your goal, and the plan shows up here."
+          : "No plan yet."}
+      </p>
+    );
+  }
+  const done = plan.filter((p) => p.state === "done" || p.state === "known").length;
+  const step = plan.find((p) => p.id === picked);
+  return (
+    <div className="plan-map">
+      <div className="muted small">
+        {done} of {plan.length} steps done
+      </div>
+      <div className="plan-map-scroll">
+        <div className="plan-map-canvas" style={{ width: layout.width, height: layout.height }}>
+          <svg width={layout.width} height={layout.height} aria-hidden="true">
+            <defs>
+              <marker id="plan-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0,0 L8,4 L0,8 z" className="plan-arrow" />
+              </marker>
+            </defs>
+            {plan.flatMap((p) =>
+              p.needs.map((n) => {
+                const a = layout.pos.get(n);
+                const b = layout.pos.get(p.id);
+                if (!a || !b) return null;
+                return (
+                  <line
+                    key={`${n}-${p.id}`}
+                    x1={a.x + NODE_W / 2}
+                    y1={a.y}
+                    x2={b.x + NODE_W / 2}
+                    y2={b.y + NODE_H}
+                    className="plan-edge"
+                    markerEnd="url(#plan-arrow)"
+                  />
+                );
+              }),
+            )}
+          </svg>
+          {plan.map((p) => {
+            const at = layout.pos.get(p.id)!;
+            return (
+              <button
+                key={p.id}
+                className={`plan-node state-${p.state}${p.foundation ? " is-foundation" : ""}${picked === p.id ? " is-picked" : ""}`}
+                style={{ left: at.x, top: at.y, width: NODE_W, height: NODE_H }}
+                title={`${p.label} (${STATE_LABEL[p.state]})`}
+                onClick={() => setPicked(picked === p.id ? null : p.id)}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {step && (
+        <div className="plan-step-detail">
+          <strong>{step.label}</strong>
+          <div className="muted small">
+            {STATE_LABEL[step.state]}
+            {step.foundation ? " · a foundation" : ""}
+            {step.needs.length ? ` · builds on ${step.needs.map((n) => plan.find((x) => x.id === n)?.label ?? n).join(", ")}` : ""}
+          </div>
+          {canSkip && (step.state === "todo" || step.state === "current" || step.state === "shaky") && (
+            <button
+              className="small"
+              onClick={() => {
+                onKnow(step.id);
+                setPicked(null);
+              }}
+            >
+              I already know this
+            </button>
+          )}
+        </div>
+      )}
+      <div className="plan-legend small">
+        {(["current", "done", "known", "shaky", "todo"] as const).map((s) => (
+          <span key={s}>
+            <i className={`plan-dot state-${s}`} /> {STATE_LABEL[s]}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Rows by depth: a step sits one row above the deepest step it needs. */
+function layoutPlan(plan: PlanStep[]) {
+  const depth = new Map<string, number>();
+  const ids = new Set(plan.map((p) => p.id));
+  const visit = (id: string, seen: Set<string>): number => {
+    if (depth.has(id)) return depth.get(id)!;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const p = plan.find((x) => x.id === id);
+    const needs = (p?.needs ?? []).filter((n) => ids.has(n));
+    const d = needs.length ? Math.max(...needs.map((n) => visit(n, seen))) + 1 : 0;
+    depth.set(id, d);
+    return d;
+  };
+  plan.forEach((p) => visit(p.id, new Set()));
+  const rows: string[][] = [];
+  for (const p of plan) (rows[depth.get(p.id)!] ??= []).push(p.id);
+  const widest = Math.max(1, ...rows.map((r) => r?.length ?? 0));
+  const width = widest * NODE_W + (widest - 1) * GAP_X + 8;
+  const height = rows.length * NODE_H + (rows.length - 1) * GAP_Y + 8;
+  const pos = new Map<string, { x: number; y: number }>();
+  rows.forEach((row, r) => {
+    if (!row) return;
+    const rowWidth = row.length * NODE_W + (row.length - 1) * GAP_X;
+    const left = (width - rowWidth) / 2;
+    row.forEach((id, i) => {
+      // Row 0 (foundations) at the bottom.
+      pos.set(id, { x: left + i * (NODE_W + GAP_X), y: height - 4 - NODE_H - r * (NODE_H + GAP_Y) });
+    });
+  });
+  return { width, height, pos };
+}
+
+/** Asks what to learn in a topic, then starts the lesson. */
+export function StartLessonModal({
+  topic,
+  status,
+  onSetup,
+  onStarted,
+  onClose,
+}: {
+  topic: string;
+  status: AiStatus | null;
+  onSetup: () => void;
+  onStarted: (note: string) => void;
+  onClose: () => void;
+}) {
+  const d = useDialogs();
+  const [goal, setGoal] = useState("");
+  const [busy, setBusy] = useState(false);
+  const name = topic.split("/").pop() ?? topic;
+  const ideas = [`Understand ${name} from the ground up`, `Get ready for an exam on ${name}`, `Fix what I keep getting wrong in ${name}`];
+  const start = async () => {
+    if (!goal.trim()) return;
+    setBusy(true);
+    try {
+      const l = await tutor.start(topic, goal.trim());
+      onStarted(l.note);
+    } catch (e) {
+      d.toast(message(e), true);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal ai-modal start-lesson" role="dialog" aria-label="Learn with the tutor">
+        <div className="modal-header">
+          <h2>Learn {name} with the tutor</h2>
+          <button className="icon-button" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        {!status?.ready ? (
+          <NotReady status={status} onSetup={onSetup} />
+        ) : (
+          <>
+            <p className="muted small">
+              The tutor reads your notes and past answers, asks a few questions to find out what you already know, then
+              teaches the shortest route to your goal, one step at a time.
+            </p>
+            <label className="field">
+              <span>What would you like to be able to do?</span>
+              <textarea
+                autoFocus
+                rows={3}
+                value={goal}
+                placeholder="For example: solve projectile problems without looking at my notes"
+                onChange={(e) => setGoal(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void start();
+                  }
+                }}
+              />
+            </label>
+            <div className="lesson-ideas">
+              {ideas.map((i) => (
+                <button key={i} className="chip" onClick={() => setGoal(i)}>
+                  {i}
+                </button>
+              ))}
+            </div>
+            <p className="muted small">
+              Lessons use your smart model and cost a few cents each. They're saved in this topic, and the tutor keeps a
+              short learner profile here too, which you can read and edit.
+            </p>
+            <div className="dialog-buttons">
+              <button onClick={onClose}>Cancel</button>
+              <button className="primary" disabled={busy || !goal.trim()} onClick={() => void start()}>
+                {busy ? "Starting…" : "Start the lesson"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

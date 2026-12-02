@@ -161,13 +161,19 @@ fn save_and_emit(app: &AppHandle, l: &Lesson, draft: &str) {
 }
 
 /// The route for the tutor: its own model if one is chosen.
-fn tutor_route(ai: &AiSettings, model: &str, tier: Tier) -> CmdResult<Route> {
-    let mut r = ai::route(ai, tier)?;
-    if !model.trim().is_empty() {
-        r.model = model.trim().to_string();
-        r.price = ai::price_for(ai, r.kind, &r.model);
+/// `which` is "fast", "smart", empty (the default tier) or a model's id.
+fn tutor_route(ai: &AiSettings, which: &str, default: Tier) -> CmdResult<Route> {
+    match which.trim() {
+        "" => ai::route(ai, default),
+        "fast" => ai::route(ai, Tier::Fast),
+        "smart" => ai::route(ai, Tier::Smart),
+        model => {
+            let mut r = ai::route(ai, default)?;
+            r.model = model.to_string();
+            r.price = ai::price_for(ai, r.kind, &r.model);
+            Ok(r)
+        }
     }
-    Ok(r)
 }
 
 fn options(v: &Vault, s: &Settings) -> RequestOptions {

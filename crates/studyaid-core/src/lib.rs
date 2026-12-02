@@ -14,6 +14,7 @@ pub mod expr;
 pub mod frontmatter;
 pub mod graph;
 pub mod graph_layout;
+pub mod history;
 pub mod ideas;
 pub mod known_vaults;
 pub mod links;

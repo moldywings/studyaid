@@ -208,6 +208,7 @@ impl Vault {
                 return Err(Error::AlreadyExists(new_rel));
             }
             fs::rename(&from, &to).at(&from)?;
+            self.history_moved(rel, &new_rel)?;
             if is_dir {
                 self.topic_moved(rel, &new_rel)?;
             }

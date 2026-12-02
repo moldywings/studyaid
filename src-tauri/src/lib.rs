@@ -288,6 +288,24 @@ fn write_note(state: State<AppState>, path: String, content: String) -> CmdResul
 }
 
 #[tauri::command]
+fn note_versions(
+    state: State<AppState>,
+    path: String,
+) -> CmdResult<Vec<studyaid_core::history::NoteVersion>> {
+    with_vault(&state, |v| v.note_versions(&path))
+}
+
+#[tauri::command]
+fn read_note_version(state: State<AppState>, path: String, id: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.read_note_version(&path, &id))
+}
+
+#[tauri::command]
+fn restore_note_version(state: State<AppState>, path: String, id: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.restore_note_version(&path, &id))
+}
+
+#[tauri::command]
 fn create_topic(state: State<AppState>, parent: String, name: String) -> CmdResult<String> {
     with_vault(&state, |v| v.create_topic(&parent, &name))
 }
@@ -794,6 +812,9 @@ pub fn run() {
             read_text,
             read_bytes,
             write_note,
+            note_versions,
+            read_note_version,
+            restore_note_version,
             create_topic,
             create_note,
             rename_entry,

@@ -197,6 +197,7 @@ impl Vault {
                 return Err(Error::NotFound(paths::parent(rel).to_string()));
             }
         }
+        self.snapshot_before_write(rel, content)?;
         write_atomic(&p, content.as_bytes())
     }
 
@@ -279,11 +280,16 @@ impl Vault {
             return Err(Error::AlreadyExists(new_rel));
         }
         fs::rename(&from, &to).at(&from)?;
+        self.history_moved(rel, &new_rel)?;
         if is_dir {
             let old_note = to.join(format!("{old_name}.md"));
             let new_note = to.join(format!("{new_name}.md"));
             if old_note.is_file() && !new_note.exists() {
                 fs::rename(&old_note, &new_note).at(&old_note)?;
+                self.history_moved(
+                    &paths::join(&new_rel, &format!("{old_name}.md")),
+                    &paths::join(&new_rel, &format!("{new_name}.md")),
+                )?;
             }
             self.topic_moved(rel.trim_matches('/'), &new_rel)?;
         }
@@ -436,7 +442,11 @@ impl Vault {
         } else {
             None
         };
-        let text = if extension(rel) == "pdf" { self.pdf_text(rel) } else { None };
+        let text = if extension(rel) == "pdf" {
+            self.pdf_text(rel)
+        } else {
+            None
+        };
         write_atomic(&p, data)?;
         if let Some(pages) = text {
             let _ = self.save_pdf_text(rel, pages);
@@ -734,28 +744,48 @@ mod tests {
     fn added_and_replaced_files() {
         let (_d, v) = vault();
         v.create_topic("", "Physics").unwrap();
-        assert_eq!(v.add_file("Physics", "scan.pdf", b"one").unwrap(), "Physics/scan.pdf");
-        assert_eq!(v.add_file("Physics", "scan.pdf", b"two").unwrap(), "Physics/scan (2).pdf");
+        assert_eq!(
+            v.add_file("Physics", "scan.pdf", b"one").unwrap(),
+            "Physics/scan.pdf"
+        );
+        assert_eq!(
+            v.add_file("Physics", "scan.pdf", b"two").unwrap(),
+            "Physics/scan (2).pdf"
+        );
         assert!(v.add_file("", "x.pdf", b"").is_err());
         assert_eq!(
-            v.add_file("Physics/Attachments", "slide 1.png", b"png").unwrap(),
+            v.add_file("Physics/Attachments", "slide 1.png", b"png")
+                .unwrap(),
             "Physics/Attachments/slide 1.png"
         );
         assert!(v.add_file("Nope/Attachments", "x.png", b"").is_err());
         // Attachments don't show as a topic.
-        assert!(v.tree().unwrap()[0].children.iter().all(|n| n.name != "Attachments"));
+        assert!(v.tree().unwrap()[0]
+            .children
+            .iter()
+            .all(|n| n.name != "Attachments"));
         assert!(v.add_file("Physics", "x.md", b"").is_err());
         let old = v.replace_file("Physics/scan.pdf", b"three").unwrap();
         assert_eq!(v.read_bytes("Physics/scan.pdf").unwrap(), b"three");
         assert_eq!(v.read_bytes(&old).unwrap(), b"one");
         assert!(v.replace_file("Physics/Physics.md", b"").is_err());
-        v.save_pdf_text("Physics/scan.pdf", vec!["page one".into()]).unwrap();
-        let copy = v.write_file("Physics/scan.pdf", b"four!", true).unwrap().unwrap();
+        v.save_pdf_text("Physics/scan.pdf", vec!["page one".into()])
+            .unwrap();
+        let copy = v
+            .write_file("Physics/scan.pdf", b"four!", true)
+            .unwrap()
+            .unwrap();
         assert!(copy.starts_with(".studyaid/trash/"));
         assert_eq!(v.read_bytes(&copy).unwrap(), b"three");
         assert_eq!(v.read_bytes("Physics/scan.pdf").unwrap(), b"four!");
-        assert_eq!(v.pdf_text("Physics/scan.pdf").unwrap(), vec!["page one".to_string()]);
-        assert_eq!(v.write_file("Physics/scan.pdf", b"five!!", false).unwrap(), None);
+        assert_eq!(
+            v.pdf_text("Physics/scan.pdf").unwrap(),
+            vec!["page one".to_string()]
+        );
+        assert_eq!(
+            v.write_file("Physics/scan.pdf", b"five!!", false).unwrap(),
+            None
+        );
         assert!(v.write_file("Physics/Physics.md", b"", false).is_err());
         assert!(v.write_file("Physics/new.pdf", b"", false).is_err());
         assert!(v.replace_file("Physics/none.pdf", b"").is_err());

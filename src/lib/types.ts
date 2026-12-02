@@ -530,3 +530,11 @@ export interface ExampleQuestion {
   prompt: string;
   answer: string;
 }
+
+/** A saved earlier version of a note. */
+export interface NoteVersion {
+  id: string;
+  at: string;
+  chars: number;
+  preview: string;
+}

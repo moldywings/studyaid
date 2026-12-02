@@ -11,6 +11,13 @@ import * as G from "./mockGraph";
 const files = new Map<string, string | Uint8Array>();
 const packs = new Map<string, { info: { format: number; name: string; exported: string; counts: Record<string, number>; order: Record<string, string[]> }; files: [string, string | Uint8Array][] }>();
 let lastPack: string | null = null;
+const history = new Map<string, { id: string; at: string; text: string }[]>();
+function snapshot(path: string, text: string) {
+  const list = history.get(path) ?? [];
+  const at = new Date(Math.max(Date.now(), list.length ? Date.parse(list[list.length - 1].at) + 1 : 0));
+  list.push({ id: String(at.getTime()), at: at.toISOString(), text });
+  history.set(path, list.slice(-100));
+}
 const dirs = new Set<string>([""]);
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let vaultOpen = true;
@@ -420,7 +427,28 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   write_note: ({ path, content }: { path: string; content: string }) => {
     if (!path.endsWith(".md")) fail(`${path} is not a note`);
+    const old = files.get(path);
+    if (typeof old === "string" && old !== content && old.trim() && !/\/(Cards|Questions)\//.test(path)) {
+      const list = history.get(path) ?? [];
+      const last = list[list.length - 1];
+      if (!last || Date.now() - Date.parse(last.at) > 10 * 60_000) snapshot(path, old);
+    }
     files.set(path, content);
+  },
+  note_versions: ({ path }: { path: string }) =>
+    [...(history.get(path) ?? [])].reverse().map((v) => ({ id: v.id, at: v.at, chars: v.text.length, preview: (v.text.split("\n").map((l) => l.replace(/^#+/, "").trim()).find((l) => l && l !== "---") ?? "").slice(0, 120) })),
+  read_note_version: ({ path, id }: { path: string; id: string }) => {
+    const v = history.get(path)?.find((x) => x.id === id);
+    if (!v) fail(`${path} version ${id} was not found`);
+    return v.text;
+  },
+  restore_note_version: ({ path, id }: { path: string; id: string }) => {
+    const v = history.get(path)?.find((x) => x.id === id);
+    if (!v) fail(`${path} version ${id} was not found`);
+    const cur = files.get(path);
+    if (typeof cur === "string" && cur !== v.text) snapshot(path, cur);
+    files.set(path, v.text);
+    return v.text;
   },
   create_topic: ({ parent: p, name }: { parent: string; name: string }) => {
     const path = join(p, name.trim());

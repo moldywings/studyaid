@@ -26,6 +26,7 @@ import type {
   ExamPart,
   ExamQuestion,
   ExportResult,
+  NoteVersion,
   PackInfo,
   KeyQuestion,
   ExamRun,
@@ -112,6 +113,9 @@ export const api = {
     return data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
   },
   writeNote: (path: string, content: string) => call<void>("write_note", { path, content }),
+  noteVersions: (path: string) => call<NoteVersion[]>("note_versions", { path }),
+  readNoteVersion: (path: string, id: string) => call<string>("read_note_version", { path, id }),
+  restoreNoteVersion: (path: string, id: string) => call<string>("restore_note_version", { path, id }),
   createTopic: (parent: string, name: string) => call<string>("create_topic", { parent, name }),
   createNote: (topic: string, name: string) => call<string>("create_note", { topic, name }),
   rename: (path: string, newName: string) => call<string>("rename_entry", { path, newName }),

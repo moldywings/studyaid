@@ -38,9 +38,9 @@ const TIMEOUT: Duration = Duration::from_secs(300);
 const UNKNOWN_TEST_PRICE: Price = Price::flat(30.0, 150.0);
 
 pub struct AiState {
-    guard: Mutex<Guard>,
+    pub(crate) guard: Mutex<Guard>,
     started: Instant,
-    http: reqwest::Client,
+    pub(crate) http: reqwest::Client,
 }
 
 impl AiState {
@@ -56,23 +56,23 @@ impl AiState {
         }
     }
 
-    fn now_ms(&self) -> u64 {
+    pub(crate) fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
     }
 }
 
 type CmdResult<T> = Result<T, String>;
 
-fn ledger(app: &AppHandle) -> CmdResult<Ledger> {
+pub(crate) fn ledger(app: &AppHandle) -> CmdResult<Ledger> {
     let dir: PathBuf = app.path().app_data_dir().map_err(|e| e.to_string())?;
     Ok(Ledger::new(dir.join("ai-usage.jsonl")))
 }
 
-fn today() -> chrono::NaiveDate {
+pub(crate) fn today() -> chrono::NaiveDate {
     chrono::Local::now().date_naive()
 }
 
-fn price_for(ai: &AiSettings, kind: ProviderKind, model: &str) -> Option<Price> {
+pub(crate) fn price_for(ai: &AiSettings, kind: ProviderKind, model: &str) -> Option<Price> {
     if kind.is_free() {
         return Some(Price::FREE);
     }
@@ -83,7 +83,7 @@ fn price_for(ai: &AiSettings, kind: ProviderKind, model: &str) -> Option<Price> 
         .or_else(|| builtin_price(model))
 }
 
-fn limits(ai: &AiSettings) -> Limits {
+pub(crate) fn limits(ai: &AiSettings) -> Limits {
     Limits {
         monthly_cap: dollars_to_micros(ai.monthly_cap),
         daily_limit: ai.daily_limit.filter(|d| *d > 0.0).map(dollars_to_micros),
@@ -91,15 +91,15 @@ fn limits(ai: &AiSettings) -> Limits {
 }
 
 /// The provider, model and key a job would use, or why AI isn't ready.
-struct Route {
-    kind: ProviderKind,
-    base_url: String,
-    model: String,
-    key: String,
-    price: Option<Price>,
+pub(crate) struct Route {
+    pub(crate) kind: ProviderKind,
+    pub(crate) base_url: String,
+    pub(crate) model: String,
+    pub(crate) key: String,
+    pub(crate) price: Option<Price>,
 }
 
-fn route(ai: &AiSettings, tier: Tier) -> CmdResult<Route> {
+pub(crate) fn route(ai: &AiSettings, tier: Tier) -> CmdResult<Route> {
     let kind = ai
         .provider
         .ok_or("AI isn't set up yet. Connect a provider in Settings.")?;
@@ -262,7 +262,7 @@ async fn run<T>(
     Err(last_error)
 }
 
-async fn tokio_sleep(d: Duration) {
+pub(crate) async fn tokio_sleep(d: Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }
 

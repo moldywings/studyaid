@@ -25,6 +25,7 @@ pub mod pack;
 pub mod paths;
 pub mod pdftext;
 pub mod questions;
+pub mod sample;
 pub mod search;
 pub mod srs;
 pub mod stats;

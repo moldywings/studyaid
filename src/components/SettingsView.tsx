@@ -13,6 +13,7 @@ export default function SettingsView({
   vault,
   onAiChange,
   onRestored,
+  onTour,
 }: {
   settings: Settings;
   onChange: (s: Settings) => void;
@@ -20,6 +21,8 @@ export default function SettingsView({
   onAiChange: () => void;
   /** After a backup was restored: everything open may be out of date. */
   onRestored: () => void;
+  /** Starts the welcome tour, adding the sample subject first when asked. */
+  onTour: (addSample: boolean) => void;
 }) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
 
@@ -143,6 +146,20 @@ export default function SettingsView({
             <tr><td>Studying: Again, Hard, Good, Easy</td><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td></tr>
           </tbody>
         </table>
+      </section>
+
+      <section>
+        <h2>Getting started</h2>
+        <div className="setting">
+          <div>
+            <div className="setting-name">Welcome tour</div>
+            <div className="setting-desc">A one-minute look at where everything is. Add the sample subject for something to try it all on.</div>
+          </div>
+          <div className="backup-actions">
+            <button onClick={() => onTour(true)}>Add sample and tour</button>
+            <button onClick={() => onTour(false)}>Take the tour</button>
+          </div>
+        </div>
       </section>
 
       <BackupSettings settings={settings} set={set} onRestored={onRestored} />

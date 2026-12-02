@@ -118,6 +118,7 @@ export const api = {
   noteVersions: (path: string) => call<NoteVersion[]>("note_versions", { path }),
   readNoteVersion: (path: string, id: string) => call<string>("read_note_version", { path, id }),
   restoreNoteVersion: (path: string, id: string) => call<string>("restore_note_version", { path, id }),
+  addSampleSubject: () => call<string>("add_sample_subject"),
   studyStats: (days: number) => call<StudyStats>("study_stats", { days }),
   addStudyMinutes: (kind: "notes" | "practice", minutes: number) => call<void>("add_study_minutes", { kind, minutes }),
   listBackups: () => call<{ folder: string; backups: BackupInfo[] }>("list_backups"),

@@ -6,6 +6,7 @@ import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainR
 import { QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
 import { ExamView, WeakAreasView } from "./Exam";
 import StatsView from "./StatsView";
+import Tour, { TourOffer, tourSteps } from "./Tour";
 import { ExamSetView, ExamsHome, ReadExamModal, UploadExamModal } from "./ExamSets";
 import { useDialogs } from "./Dialogs";
 import Sidebar from "./Sidebar";
@@ -105,6 +106,8 @@ export interface WorkspaceActions {
   readExam(set: string): void;
   weakAreas(): void;
   stats(): void;
+  /** Shows the welcome tour, adding the sample subject first when asked. */
+  tour(addSample?: boolean): void;
   /** The graph of topics, or only what's connected to one topic. */
   graph(topic?: string): void;
   /** A topic's prerequisites laid out from foundations to advanced. */
@@ -266,6 +269,8 @@ export default function Workspace({
 }) {
   const d = useDialogs();
   const [tree, setTree] = useState<TreeNode[]>([]);
+  const [tourFor, setTourFor] = useState<{ sample: string | null } | null>(null);
+  const [tourOffer, setTourOffer] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
@@ -290,6 +295,7 @@ export default function Workspace({
   const [chatTopic, setChatTopic] = useState<string | null | undefined>(undefined);
   const [packReq, setPackReq] = useState<{ file: string; parent?: string } | null>(null);
   const nextId = useRef(1);
+  const offerChecked = useRef(false);
   const treeRef = useRef(tree);
   treeRef.current = tree;
 
@@ -298,12 +304,23 @@ export default function Workspace({
       .tree()
       .then((t) => {
         setTree(t);
+        // A brand-new, empty library: offer the sample subject and the tour, once.
+        if (!offerChecked.current) {
+          offerChecked.current = true;
+          let offered = false;
+          try {
+            offered = localStorage.getItem(`studyaid.tourOffered:${vault.path}`) === "1";
+          } catch {
+            /* storage may be unavailable */
+          }
+          if (!t.length && !offered) setTourOffer(true);
+        }
         // Keep search's copy of PDF text up to date, in the background.
         void indexPdfs();
       })
       .catch((e) => d.toast(String(e.message ?? e), true));
     setVersion((v) => v + 1);
-  }, [d]);
+  }, [d, vault.path]);
 
   useEffect(refresh, [refresh]);
 
@@ -466,6 +483,22 @@ export default function Workspace({
     },
     weakAreas() {
       open("", { kind: "weak", newTab: true });
+    },
+    tour(addSample) {
+      void (async () => {
+        let sample: string | null = null;
+        if (addSample) {
+          try {
+            sample = await api.addSampleSubject();
+            refresh();
+          } catch (e) {
+            d.toast(`Couldn't add the sample subject: ${e instanceof Error ? e.message : e}`, true);
+          }
+        } else {
+          sample = treeRef.current.find((n) => n.kind === "topic" && /^Sample Physics( \d+)?$/.test(n.name))?.path ?? null;
+        }
+        setTourFor({ sample });
+      })();
     },
     stats() {
       const existing = tabsRef.current.find((t) => t.kind === "stats");
@@ -886,6 +919,7 @@ export default function Workspace({
               onChange={onSettings}
               vault={vault}
               onAiChange={refreshAi}
+              onTour={(addSample) => actions.tour(addSample)}
               onRestored={() => {
                 // Open notes may show text from before the restore.
                 setTabs((all) => all.filter((t) => t.kind === "settings"));
@@ -907,6 +941,20 @@ export default function Workspace({
       />
       {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
       {linkTopic !== null && <AddLinkModal topic={linkTopic} actions={actions} onClose={() => setLinkTopic(null)} />}
+      {tourOffer && (
+        <TourOffer
+          onAnswer={(yes) => {
+            setTourOffer(false);
+            try {
+              localStorage.setItem(`studyaid.tourOffered:${vault.path}`, "1");
+            } catch {
+              /* storage may be unavailable */
+            }
+            if (yes) actions.tour(true);
+          }}
+        />
+      )}
+      {tourFor && <Tour steps={tourSteps(actions, tourFor.sample)} onDone={() => setTourFor(null)} />}
       {packReq && <InstallPackModal file={packReq.file} initialParent={packReq.parent} tree={tree} actions={actions} onClose={() => setPackReq(null)} />}
       {chatTopic !== undefined && <ImportChatModal topic={chatTopic} tree={tree} actions={actions} onClose={() => setChatTopic(undefined)} />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}

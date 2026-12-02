@@ -565,6 +565,11 @@ fn study_stats(state: State<AppState>, days: u32) -> CmdResult<studyaid_core::st
 }
 
 #[tauri::command]
+fn add_sample_subject(state: State<AppState>) -> CmdResult<String> {
+    with_vault(&state, |v| v.add_sample_subject(today()))
+}
+
+#[tauri::command]
 fn add_study_minutes(state: State<AppState>, kind: String, minutes: u32) -> CmdResult<()> {
     with_vault(&state, |v| v.add_study_minutes(today(), &kind, minutes))
 }
@@ -791,6 +796,7 @@ pub fn run() {
             save_concept_map,
             backups::list_backups,
             study_stats,
+            add_sample_subject,
             add_study_minutes,
             backups::backup_now,
             backups::restore_backup,

@@ -501,6 +501,37 @@ const commands: Record<string, (a: any) => unknown> = {
     studyTime.set(today(), m);
   },
   study_stats: ({ days }: { days: number }) => mockStats(days),
+  add_sample_subject: () => {
+    // A shorter copy of the desktop app's sample subject.
+    let name = "Sample Physics";
+    for (let n = 2; dirs.has(name); n++) name = `Sample Physics ${n}`;
+    commands.create_topic({ parent: "", name });
+    files.set(`${name}/${name}.md`, `# ${name}\n\nThis subject is here to show you around.\n\n- [[Motion]] covers speed and falling objects.\n- [[Forces]] builds on it with Newton's laws.\n`);
+    const motion = commands.create_topic({ parent: name, name: "Motion" }) as string;
+    files.set(
+      `${motion}/Motion.md`,
+      "# Motion\n\n**Speed** is distance over time.\n\n```plot\ntitle: Height of a ball thrown upward\ny = v*x - 4.9x^2\nv = 15 from 5 to 30\nx: 0 to 6\ny: -5 to 50\n```\n\n| Time (s) | Distance (m) |\n| --- | --- |\n| 0 | 0 |\n| 1 | 4 |\n| 2 | 15 |\n| 3 | 33 |\n\n```chart\ntype: line\n```\n",
+    );
+    const forces = commands.create_topic({ parent: name, name: "Forces" }) as string;
+    files.set(`${forces}/Forces.md`, "# Forces\n\nNet force equals mass times acceleration: $F = ma$. See [[Motion]].\n");
+    commands.set_prerequisites({ topic: forces, prerequisites: [motion] });
+    const card = (topic: string, front: string, back: string) => commands.save_card({ input: { topic, front, back } });
+    card(motion, "What is speed?", "Distance travelled divided by the time taken.");
+    card(motion, "How is velocity different from speed?", "Velocity has a direction as well as a size.");
+    card(forces, "State Newton's second law.", "F = ma.");
+    const q = (topic: string, fields: Partial<QuestionInput>) =>
+      commands.save_question({ input: { path: null, topic, source: null, choices: [], answer: "", explanation: "", variables: [], conditions: [], decimals: null, unit: null, ...fields } });
+    q(motion, { kind: "true-false", prompt: "A ball thrown straight up has zero velocity at the top.", answer: "True" });
+    q(motion, {
+      kind: "multiple-choice",
+      prompt: "A car drives round a roundabout at a steady 30 km/h. What changes?",
+      choices: [
+        { text: "Its speed", correct: false },
+        { text: "Its velocity", correct: true },
+      ],
+    });
+    return name;
+  },
   list_backups: () => ({ folder: "(in memory)/backups", backups: [...backups].reverse().map((b) => b.info) }),
   backup_now: () => mockBackup("manual"),
   restore_backup: ({ file }: { file: string }) => {

@@ -180,7 +180,7 @@ export default function NoteView({
             </button>
           )}
           <button
-            className="toggle history-button"
+            className="history-button"
             title="Earlier versions of this note"
             onClick={async () => {
               await flush();

@@ -50,6 +50,16 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **Share topics:** save a topic and everything in it (notes, PDFs, flashcards, questions, exams, links) as one
   `.studypack` file to send to a classmate. They double-click it to add it to their library. Your graded work,
   imported chats and review history stay with you.
+- **Graphs and charts in notes:** write `y = x^2 - 3` in a `plot` block and get a graph you can drag, zoom and
+  trace, with intercepts and intersections marked. Any other letter becomes a slider. A `chart` block draws a bar,
+  line or scatter chart from the table above it. Both stay plain text, so they work in cards, questions and
+  templated problems too.
+- **Backups and version history:** the whole library is backed up every day (or as often as you like) into
+  StudyAid's own folder, and any backup can be restored in one click. Every note keeps earlier versions under
+  History, where you can compare them with the note now and put one back.
+- **Stats and streaks:** time studied, cards reviewed, questions answered and accuracy over time, a calendar of the
+  days you studied, and your streak in the sidebar.
+- **Welcome tour:** a new library offers a small sample subject and a one-minute tour of where everything is.
 - **Chats with other AIs:** studied with ChatGPT? Paste the chat (or its share link) into "Import chat". Your AI
   finds what you struggled with and what you got right, saves the chat as a note, and those points count in your
   weak areas, with cards or practice questions on them a click away.

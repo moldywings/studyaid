@@ -412,6 +412,40 @@ ordinary note, `Topic/Key ideas.md` (a list of `- **Idea**: summary`, then `## H
 `- **A** → **B**: label`), and editing that note changes the map. In the graph, the ideas show as small dots around
 the topic, with labeled arrows between them.
 
+### Graphs and charts
+
+A fenced ` ```plot ` block holds one item per line: functions (`y = …`, `f(x) = …` or a bare expression in x),
+sliders (`a = 1 from -3 to 3 step 0.5`), points (`(1, 2) A`), the view (`x: -6 to 6`, `y: …`), `title:` and
+`grid: off`. Any letter used other than x that isn't given a value gets a slider. Expressions are parsed by our own
+small parser (`src/lib/mathexpr.ts`): implicit multiplication (`2x`, `3sin(x)`, `(x+1)(x-1)`), `|x|`, `n!`,
+`sin^2 x`, odd roots of negatives, pi, e and tau. The graph is drawn on a canvas; intercepts and intersections are
+found by sign changes and bisection. A ` ```chart ` block (`type: bar|line|scatter`, `title:`, `columns:`) draws the
+nearest table above it as SVG. Since both are text, templated questions fill in `{{…}}` inside them like anywhere
+else.
+
+### Version history
+
+Before a note is overwritten, its old text is copied to `.studyaid/history/<note path>/<time>.md`, at most once
+every ten minutes, so the history holds the note as it was before each stretch of editing (the editor saves as you
+type). 100 versions are kept per note. Flashcards and questions keep none. History follows a note or topic when it's
+renamed or moved. Restoring a version first saves the current text as a version, so it can be undone.
+
+### Backups
+
+A backup is a zip of every file in the vault except StudyAid's trash and a `.git` folder, plus `backup.json`. They
+are kept outside the vault, in the app's data folder (`backups/<vault name> <path hash>/`), so a deleted or damaged
+vault folder doesn't take its backups with it. While a vault is open the app checks every ten minutes and backs up
+when the last backup is older than the setting (daily by default) and something changed; the newest 14 automatic
+backups are kept. Restoring backs the library up as it is first, unpacks the backup into `.studyaid/restoring`,
+moves the current files aside, moves the backup's files in, and only then deletes what was set aside.
+
+### Stats
+
+Answers come from the review and attempt logs. Time studied comes from `.studyaid/study-time.json`: each minute the
+window is in front and you've typed, clicked or scrolled in the last two, a minute is added to notes or to practice
+(flashcards, quizzes and exams). A day counts toward the streak with any answer or 5 minutes of study, and today
+doesn't break a streak until it's over.
+
 ### Rendering
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
@@ -442,12 +476,13 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    computer, prerequisite chains (with loops refused), the prerequisite view (major topics only), "Review
    prerequisites" exams (direct or whole chain, with past exam problems), weak-foundation hints, the graph colored by
    how well you know each topic, and maps of a topic's key ideas.
-6. **Graphing and the rest of the first version:** function plots and charts, backups, version history, stats, the
-   welcome tour.
+6. **Graphing and the rest of the first version** (done): function plots with sliders, tracing, intercepts and
+   intersections, charts from note tables, automatic backups with one-click restore, version history for notes,
+   study stats and streaks, the welcome tour with a sample subject, and shared topics (`.studypack` files).
 7. **Tutor:** a tutor that teaches from your own topics and material the way LearnHarness does (probing what you
    know, a profile per topic, predict, teach and check, diagrams), built natively. It replaces the hints-first tutor
    planned earlier and comes after milestone 6.
-8. **Later:** study packs, sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.
+8. **Later:** sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.
 9. **Maybe:** FSRS as an optional scheduler next to SM-2 (a setting, per vault). Each card would gain FSRS
    properties (`stability`, `difficulty`); the review log already holds what's needed to fit FSRS parameters to
    your own history.

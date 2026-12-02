@@ -4842,3 +4842,190 @@ h1 .graded-pill {
     border-top: 1px solid var(--border);
   }
 }
+
+/* ---- Voice input and the certainty slider -------------------------------- */
+
+.with-dictate {
+  position: relative;
+}
+.with-dictate textarea {
+  padding-right: 44px;
+}
+.with-dictate > .dictate {
+  position: absolute;
+  top: 12px;
+  right: 6px;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.dictate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dictate-button {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.dictate.is-recording .dictate-button,
+.dictate.is-listening .dictate-button {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  animation: dictate-pulse 1.4s ease-in-out infinite;
+}
+@keyframes dictate-pulse {
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--danger) 25%, transparent);
+  }
+}
+.dictate-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.with-dictate .dictate-status {
+  position: absolute;
+  right: 40px;
+  top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+}
+.dictate-level {
+  display: inline-block;
+  width: 36px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--danger);
+  transform-origin: left center;
+  transition: transform 0.08s linear;
+}
+.lesson-composer-row > .dictate {
+  align-self: center;
+  position: relative;
+}
+.lesson-composer-row > .dictate .dictate-status {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+}
+
+.sure-slider {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0;
+}
+.sure-slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 160px;
+  max-width: 320px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, hsl(0, 70%, 50%), hsl(40, 80%, 50%) 45%, hsl(125, 60%, 45%));
+  accent-color: var(--sure);
+  outline-offset: 4px;
+}
+.sure-slider.is-unset input[type="range"] {
+  opacity: 0.45;
+}
+.sure-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--sure);
+  border: 2px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+}
+.sure-slider input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--sure);
+  border: 2px solid var(--bg);
+  cursor: pointer;
+}
+.sure-label {
+  min-width: 110px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sure-slider.is-unset .sure-label {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.lesson-sure {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+.lesson-sure i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.lesson-sources {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-alt);
+}
+.lesson-sources-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+.lesson-sources-head > span:first-child {
+  font-weight: 600;
+}
+.lesson-sources ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.lesson-sources label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  cursor: pointer;
+}
+.lesson-source-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lesson-from {
+  margin-top: 4px;
+}

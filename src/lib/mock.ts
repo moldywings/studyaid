@@ -1034,6 +1034,7 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       problem,
       fastPrice,
       smartPrice: p ? aiPrice(aiSettings.smartModel) : null,
+      speech: p === "openai" || p === "gemini",
       providers: PROVIDERS.map((x) => ({
         id: x.id,
         label: x.label,
@@ -1353,6 +1354,11 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     }
     return { reply, steps, costUsd: cost };
   },
+  ai_transcribe: async ({ seconds }: { wav: string; seconds: number }) => {
+    aiReady();
+    await wait(500);
+    return { text: "I think you divide the change in speed by the time it took", costUsd: aiCharge(0.0001 * seconds) };
+  },
   ai_explain: async ({ passage, style }: { passage: string; style: string }) => {
     aiReady();
     await wait(600);
@@ -1370,7 +1376,18 @@ const aiCommands: Record<string, (a: any) => unknown> = {
   },
 };
 
-const tutor = tutorCommands(fail, (topic) => dirs.has(topic));
+const tutor = tutorCommands(fail, (topic) => dirs.has(topic), (topic) =>
+  [...files.keys()]
+    .filter((f) => f.startsWith(`${topic}/`) && !/\/(Cards|Questions|Lessons|Exams|Attachments)\//.test(f.slice(topic.length)))
+    .filter((f) => ["md", "pdf", "txt"].includes(ext(f)))
+    .sort()
+    .map((f) => ({
+      path: f,
+      kind: ext(f) === "md" ? ("note" as const) : ext(f) === "pdf" ? ("pdf" as const) : ("text" as const),
+      pages: ext(f) === "pdf" ? (pdfText.get(f)?.length ?? null) : null,
+      overview: f === `${parent(f)}/${base(parent(f))}.md`,
+    })),
+);
 
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const fn = commands[cmd] ?? aiCommands[cmd] ?? tutor[cmd];

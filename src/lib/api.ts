@@ -54,6 +54,7 @@ import type {
   Lesson,
   LessonAnswer,
   LessonInfo,
+  Material,
   TutorPrompt,
 } from "./types";
 
@@ -276,6 +277,8 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_review_chat", { chat, library, topic, part, of }),
   reviewChat: (chat: string, library: string, topics: string[], topic: string, part: number, of: number) =>
     call<ChatReview & { costUsd: number }>("ai_review_chat", { chat, library, topics, topic, part, of }),
+  /** Speech to text with the provider (base64 WAV). */
+  transcribe: (wav: string, seconds: number) => call<{ text: string; costUsd: number }>("ai_transcribe", { wav, seconds }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
 };
@@ -283,7 +286,9 @@ export const ai = {
 /** The tutor. Lessons run on their own once started; `lesson-updated` and
  *  `lesson-delta` events say what happens. */
 export const tutor = {
-  start: (topic: string, goal: string) => call<Lesson>("tutor_start", { topic, goal }),
+  start: (topic: string, goal: string, sources: string[] | null = null) => call<Lesson>("tutor_start", { topic, goal, sources }),
+  /** What a topic has to teach from. */
+  material: (topic: string) => call<Material[]>("tutor_material", { topic }),
   get: (note: string) => call<Lesson>("tutor_get", { note }),
   list: (topic: string) => call<LessonInfo[]>("tutor_list", { topic }),
   answer: (note: string, answer: LessonAnswer) => call<Lesson>("tutor_answer", { note, answer }),

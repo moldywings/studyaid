@@ -462,3 +462,62 @@ fn titles_and_cycles() {
     ]));
     assert!(has_cycle(&[s("a", &["c"]), s("b", &["a"]), s("c", &["b"])]));
 }
+
+#[test]
+fn lessons_start_from_the_learners_material() {
+    let (t, v) = vault();
+    std::fs::write(t.path().join("Physics/Motion/Textbook.pdf"), b"%PDF-1").unwrap();
+    let pages: Vec<String> = (1..=200)
+        .map(|i| format!("Section {i}\n{}", "Velocity and time. ".repeat(50)))
+        .collect();
+    v.save_pdf_text("Physics/Motion/Textbook.pdf", pages)
+        .unwrap();
+    let mut l = v
+        .create_lesson_from(
+            "Physics/Motion",
+            "speed",
+            &[
+                "Physics/Motion/Textbook.pdf".into(),
+                "Physics/Nope.md".into(),
+            ],
+        )
+        .unwrap();
+    assert_eq!(l.sources, vec!["Physics/Motion/Textbook.pdf".to_string()]);
+    let first = l.messages[0].text();
+    assert!(
+        first.contains("Teach me from my own material first"),
+        "{first}"
+    );
+    assert!(first.contains("Physics/Motion/Textbook.pdf (200 pages)"));
+
+    // The tutor reads the outline, then pages.
+    l.apply(
+        &v,
+        says(
+            vec![
+                call(
+                    "a",
+                    tools::LOOK,
+                    json!({"path": "Physics/Motion/Textbook.pdf"}),
+                ),
+                call(
+                    "b",
+                    tools::LOOK,
+                    json!({"path": "Physics/Motion/Textbook.pdf", "pages": "41-42"}),
+                ),
+            ],
+            Stop::ToolUse,
+        ),
+        today(),
+    );
+    let sent = last_user_text(&l);
+    assert!(sent.contains("p150: Section 150"));
+    assert!(sent.contains("--- Page 42 ---"));
+    assert!(l.transcript.iter().any(
+        |e| matches!(e, Entry::Activity { text } if text == "Read Textbook.pdf, pages 41-42")
+    ));
+
+    // Without a choice, everything in the topic is used.
+    let all = v.create_lesson("Physics/Motion", "x").unwrap();
+    assert!(all.sources.iter().any(|s| s.ends_with("Motion.md")));
+}

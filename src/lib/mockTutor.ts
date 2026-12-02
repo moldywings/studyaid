@@ -2,7 +2,7 @@
 // questions, makes a plan and finishes, so the lesson screen can be tried
 // (and tested) without a model. Nothing here is used by the desktop app.
 
-import type { Lesson, LessonAnswer, LessonEntry, LessonInfo, LessonQuestion, PlanStep, TutorPrompt } from "./types";
+import type { Lesson, LessonAnswer, LessonEntry, LessonInfo, LessonQuestion, Material, PlanStep, TutorPrompt } from "./types";
 
 type Fail = (msg: string) => never;
 
@@ -100,7 +100,13 @@ const SCRIPT: Turn[] = [
   {
     before: (m) => {
       m.lesson.transcript.push({ type: "activity", text: `Looked at your record for ${m.lesson.topic.split("/").pop()}` });
-      m.lesson.transcript.push({ type: "activity", text: `Read ${m.lesson.topic.split("/").pop()}` });
+      const pdf = m.lesson.sources.find((s) => s.endsWith(".pdf"));
+      if (pdf) {
+        m.lesson.transcript.push({ type: "activity", text: `Searched your library for "acceleration"` });
+        m.lesson.transcript.push({ type: "activity", text: `Read ${pdf.split("/").pop()}, pages 1-2` });
+      } else {
+        m.lesson.transcript.push({ type: "activity", text: `Read ${m.lesson.topic.split("/").pop()}` });
+      }
     },
     text: () => "Let's see where you are before we start. Here's a quick one, and tell me how you got there.",
     after: (m) => {
@@ -284,9 +290,10 @@ function info(m: Mock): LessonInfo {
   };
 }
 
-export function tutorCommands(fail: Fail, exists: (topic: string) => boolean): Record<string, (a: any) => unknown> {
+export function tutorCommands(fail: Fail, exists: (topic: string) => boolean, material: (topic: string) => Material[]): Record<string, (a: any) => unknown> {
   return {
-    tutor_start: ({ topic, goal }: { topic: string; goal: string }) => {
+    tutor_material: ({ topic }: { topic: string }) => material(topic),
+    tutor_start: ({ topic, goal, sources }: { topic: string; goal: string; sources?: string[] | null }) => {
       if (!exists(topic)) fail(`${topic} doesn't exist.`);
       if (!goal.trim()) fail("Say what you'd like to learn first.");
       const date = new Date().toISOString().slice(0, 10);
@@ -312,6 +319,7 @@ export function tutorCommands(fail: Fail, exists: (topic: string) => boolean): R
           sideQuestions: [],
           steers: [],
           summary: "",
+          sources: sources ?? material(topic).map((x) => x.path),
           stats: { usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, costMicros: 0, calls: 0, context: 0, contextLimit: 200000, condensed: 0 },
           draft: "",
         },

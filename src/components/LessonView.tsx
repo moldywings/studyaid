@@ -3,12 +3,13 @@
 // runs in the app's back end; this view shows it and sends the learner's
 // turns.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, onEvent, tutor } from "../lib/api";
-import type { AiStatus, Hit, Lesson, LessonAnswer, LessonEntry, LessonQuestion, PlanStep } from "../lib/types";
+import type { AiStatus, Hit, Lesson, Material, LessonAnswer, LessonEntry, LessonQuestion, PlanStep } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import { NotReady, money } from "./Ai";
+import Dictate from "./Dictate";
 import type { WorkspaceActions } from "./Workspace";
 
 function message(e: unknown) {
@@ -22,12 +23,18 @@ const PURPOSE: Record<string, string> = {
   check: "Check",
 };
 
-const CONFIDENCE: { label: string; value: number }[] = [
-  { label: "Guessing", value: 25 },
-  { label: "Unsure", value: 50 },
-  { label: "Fairly sure", value: 75 },
-  { label: "Certain", value: 100 },
-];
+/** A word for how sure, from 0 to 100. */
+function sureWord(v: number) {
+  return v < 20 ? "Guessing" : v < 45 ? "Unsure" : v < 70 ? "Fairly sure" : v < 90 ? "Sure" : "Certain";
+}
+
+/** Red when guessing, through amber, to green when certain. */
+function sureColor(v: number) {
+  return `hsl(${Math.round((v / 100) * 125)}, 70%, 50%)`;
+}
+
+/** Whether the provider can transcribe, and what to call after it spends. */
+const SpeechContext = createContext<{ speech: boolean; onSpent: () => void }>({ speech: false, onSpent: () => {} });
 
 const STATE_LABEL: Record<PlanStep["state"], string> = {
   todo: "To do",
@@ -173,6 +180,7 @@ export default function LessonView({
     }, 0);
   };
 
+  const speechValue = useMemo(() => ({ speech: !!status?.speech, onSpent }), [status?.speech, onSpent]);
   if (loadError) return <div className="empty-state muted">{loadError}</div>;
   if (!lesson) return <p className="muted lesson-loading">Opening the lesson…</p>;
 
@@ -204,6 +212,7 @@ export default function LessonView({
   };
 
   return (
+    <SpeechContext.Provider value={speechValue}>
     <div className="lesson-view">
       <header className="lesson-header">
         <div className="lesson-title">
@@ -214,6 +223,23 @@ export default function LessonView({
             </button>
           </span>
           <h1>{lesson.goal}</h1>
+          {lesson.sources.length > 0 && (
+            <div className="lesson-from muted small" title={lesson.sources.join("\n")}>
+              From your{" "}
+              {[...lesson.sources]
+                .sort((a, b) => Number(b.endsWith(".pdf")) - Number(a.endsWith(".pdf")))
+                .slice(0, 3)
+                .map((x, i) => (
+                  <span key={x}>
+                    {i > 0 && ", "}
+                    <button className="link small" onClick={() => actions.open(x)}>
+                      {x.split("/").pop()?.replace(/\.md$/, "")}
+                    </button>
+                  </span>
+                ))}
+              {lesson.sources.length > 3 && ` and ${lesson.sources.length - 3} more`}
+            </div>
+          )}
         </div>
         <span className={`lesson-phase phase-${lesson.phase}`}>
           {lesson.phase === "probe" ? "Finding out what you know" : lesson.phase === "teach" ? "Teaching" : "Finished"}
@@ -401,6 +427,7 @@ export default function LessonView({
         </aside>
       </div>
     </div>
+    </SpeechContext.Provider>
   );
 }
 
@@ -502,6 +529,7 @@ function QuestionCard({
   const [thinking, setThinking] = useState("");
   const [thinkOpen, setThinkOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
+  const sp = useContext(SpeechContext);
   const a = q.answer;
   const answered = !!a;
   const skipped = answered && !a.dontKnow && a.choice == null && !a.text;
@@ -566,36 +594,33 @@ function QuestionCard({
       {pending ? (
         <>
           {q.kind === "free_recall" && (
-            <textarea
-              className="lesson-recall"
-              placeholder="Your answer, in your own words"
-              value={text}
-              rows={3}
-              disabled={busy}
-              onChange={(e) => setText(e.target.value)}
-            />
-          )}
-          {thinkOpen && (
-            <textarea
-              className="lesson-thinking-input"
-              placeholder="How you're thinking about it. The tutor reads this to see how you reason."
-              value={thinking}
-              rows={3}
-              autoFocus
-              disabled={busy}
-              onChange={(e) => setThinking(e.target.value)}
-            />
-          )}
-          {!choose && (
-            <div className="lesson-confidence" role="group" aria-label="How sure are you?">
-              <span className="muted small">How sure are you?</span>
-              {CONFIDENCE.map((c) => (
-                <button key={c.value} className={`chip${confidence === c.value ? " is-active" : ""}`} disabled={busy} onClick={() => setConfidence(confidence === c.value ? null : c.value)}>
-                  {c.label}
-                </button>
-              ))}
+            <div className="with-dictate">
+              <textarea
+                className="lesson-recall"
+                placeholder="Your answer, in your own words"
+                value={text}
+                rows={3}
+                disabled={busy}
+                onChange={(e) => setText(e.target.value)}
+              />
+              <Dictate speech={sp.speech} onSpent={sp.onSpent} disabled={busy} onText={(t) => setText((x) => join(x, t))} />
             </div>
           )}
+          {thinkOpen && (
+            <div className="with-dictate">
+              <textarea
+                className="lesson-thinking-input"
+                placeholder="How you're thinking about it, typed or spoken. The tutor reads this to see how you reason."
+                value={thinking}
+                rows={3}
+                autoFocus
+                disabled={busy}
+                onChange={(e) => setThinking(e.target.value)}
+              />
+              <Dictate speech={sp.speech} onSpent={sp.onSpent} disabled={busy} onText={(t) => setThinking((x) => join(x, t))} />
+            </div>
+          )}
+          {!choose && <SureSlider value={confidence} onChange={setConfidence} disabled={busy} />}
           <div className="lesson-question-buttons">
             <button className="primary" disabled={!ready || busy} onClick={() => submit()}>
               Answer
@@ -623,7 +648,12 @@ function QuestionCard({
               <span className="muted small">{choose ? "Other:" : "You wrote:"}</span> {a.text}
             </div>
           ) : null}
-          {a.confidence != null && !skipped && <span className="muted small"> · {CONFIDENCE.find((c) => c.value === a.confidence)?.label ?? `${a.confidence}%`}</span>}
+          {a.confidence != null && !skipped && (
+            <span className="small lesson-sure">
+              <i style={{ background: sureColor(a.confidence) }} />
+              {sureWord(a.confidence)} ({a.confidence}%)
+            </span>
+          )}
           {showThinking && a.thinking && <blockquote className="lesson-their-thinking">{a.thinking}</blockquote>}
           {q.kind === "free_recall" && q.modelAnswer && (showWhy || whyOpen) && (
             <div className="lesson-model-answer">
@@ -638,6 +668,44 @@ function QuestionCard({
           {why && <Markdown text={q.why} sourcePath={note} actions={actions} className="lesson-why" />}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Joins dictated text onto what's already typed. */
+function join(a: string, b: string) {
+  if (!a.trim()) return b;
+  return /\s$/.test(a) ? `${a}${b}` : `${a} ${b}`;
+}
+
+/** How sure the learner is, from guessing (red) to certain (green). Unset
+ *  until it's moved. */
+function SureSlider({ value, onChange, disabled }: { value: number | null; onChange: (v: number | null) => void; disabled: boolean }) {
+  const v = value ?? 50;
+  return (
+    <div className={`sure-slider${value === null ? " is-unset" : ""}`}>
+      <span className="muted small">How sure are you?</span>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={5}
+        value={v}
+        disabled={disabled}
+        aria-label="How sure are you?"
+        aria-valuetext={value === null ? "Not set" : `${sureWord(v)}, ${v}%`}
+        style={{ ["--sure" as string]: value === null ? "var(--text-faint)" : sureColor(v), ["--at" as string]: `${v}%` }}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onPointerDown={() => value === null && onChange(v)}
+      />
+      <span className="sure-label small" style={{ color: value === null ? undefined : sureColor(v) }}>
+        {value === null ? "Slide to say" : `${sureWord(v)} · ${v}%`}
+      </span>
+      {value !== null && (
+        <button className="link small" disabled={disabled} onClick={() => onChange(null)}>
+          Clear
+        </button>
+      )}
     </div>
   );
 }
@@ -664,6 +732,7 @@ function Composer({
   disabled: boolean;
 }) {
   const [picking, setPicking] = useState(false);
+  const sp = useContext(SpeechContext);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
 
@@ -725,6 +794,7 @@ function Composer({
         <button className="icon-button" title="Point the tutor at something in your library" aria-label="Attach from library" onClick={() => setPicking((v) => !v)}>
           📎
         </button>
+        <Dictate speech={sp.speech} onSpent={sp.onSpent} disabled={disabled} onText={(t) => onChange(join(value, t))} />
         <textarea
           ref={inputRef}
           rows={2}
@@ -997,13 +1067,25 @@ export function StartLessonModal({
   const d = useDialogs();
   const [goal, setGoal] = useState("");
   const [busy, setBusy] = useState(false);
+  const [material, setMaterial] = useState<Material[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const name = topic.split("/").pop() ?? topic;
+
+  useEffect(() => {
+    tutor
+      .material(topic)
+      .then((m) => {
+        setMaterial(m);
+        setPicked(new Set(m.map((x) => x.path)));
+      })
+      .catch(() => setMaterial([]));
+  }, [topic]);
   const ideas = [`Understand ${name} from the ground up`, `Get ready for an exam on ${name}`, `Fix what I keep getting wrong in ${name}`];
   const start = async () => {
     if (!goal.trim()) return;
     setBusy(true);
     try {
-      const l = await tutor.start(topic, goal.trim());
+      const l = await tutor.start(topic, goal.trim(), material ? material.filter((m) => picked.has(m.path)).map((m) => m.path) : null);
       onStarted(l.note);
     } catch (e) {
       d.toast(message(e), true);
@@ -1050,6 +1132,48 @@ export function StartLessonModal({
                 </button>
               ))}
             </div>
+            {material && material.length > 0 && (
+              <div className="lesson-sources">
+                <div className="lesson-sources-head">
+                  <span>Teach from</span>
+                  <span className="muted small">The tutor starts from these and cites their pages; it only goes beyond them where they don't cover something.</span>
+                </div>
+                <ul>
+                  {material.map((m) => {
+                    const rel = m.path.slice(topic.length + 1);
+                    return (
+                      <li key={m.path}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={picked.has(m.path)}
+                            onChange={(e) =>
+                              setPicked((p) => {
+                                const n = new Set(p);
+                                if (e.target.checked) n.add(m.path);
+                                else n.delete(m.path);
+                                return n;
+                              })
+                            }
+                          />
+                          <span>{m.kind === "pdf" ? "📕" : "📝"}</span>
+                          <span className="lesson-source-name">{m.overview ? `${rel.replace(/\.md$/, "")} (overview)` : rel.replace(/\.md$/, "")}</span>
+                          {m.kind === "pdf" && (
+                            <span className="muted small">{m.pages ? `${m.pages} page${m.pages === 1 ? "" : "s"}` : "text not read yet: open it once"}</span>
+                          )}
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+            {material && material.length === 0 && (
+              <p className="muted small">
+                This topic has no notes or PDFs yet, so the tutor teaches from what it knows. Import your textbook or lecture
+                notes first to have it teach from them.
+              </p>
+            )}
             <p className="muted small">
               Lessons use your smart model and cost a few cents each. They're saved in this topic, and the tutor keeps a
               short learner profile here too, which you can read and edit.

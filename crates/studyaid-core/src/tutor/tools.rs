@@ -33,8 +33,11 @@ pub fn all() -> Vec<Tool> {
     vec![
         tool(
             LOOK,
-            "Read something in the learner's library: a topic (its overview note, what's inside, prerequisites and links), a note, a PDF's text or another file. Use paths exactly as given.",
-            json!({"type": "object", "properties": {"path": {"type": "string", "description": "Library path, like \"Physics/Motion\" or \"Physics/Motion/Lecture 3.pdf\""}}, "required": ["path"], "additionalProperties": false}),
+            "Read something in the learner's library: a topic (its overview note, what's inside, prerequisites and links), a note, a PDF's text or another file. Use paths exactly as given. A long PDF first shows an outline (each page's first line); then read the pages you need with pages.",
+            json!({"type": "object", "properties": {
+                "path": {"type": "string", "description": "Library path, like \"Physics/Motion\" or \"Physics/Motion/Lecture 3.pdf\""},
+                "pages": {"type": "string", "description": "PDFs only: the pages to read, like \"42\", \"40-48\" or \"3, 7-9\" (at most 60). Leave empty for the whole PDF or its outline."}
+            }, "required": ["path"], "additionalProperties": false}),
         ),
         tool(
             SEARCH,

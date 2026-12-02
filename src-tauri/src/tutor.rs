@@ -74,6 +74,7 @@ pub struct LessonView {
     steers: Vec<String>,
     summary: String,
     stats: LessonStats,
+    sources: Vec<String>,
     /// The tutor's words so far in the request on its way.
     draft: String,
 }
@@ -103,6 +104,7 @@ fn view(l: &Lesson, running: bool, draft: &str) -> LessonView {
         steers: l.steers.clone(),
         summary: l.summary.clone(),
         stats: l.stats.clone(),
+        sources: l.sources.clone(),
         draft: draft.to_string(),
     }
 }
@@ -567,14 +569,32 @@ async fn run(app: &AppHandle, shared: &Shared, stop: &AtomicBool) {
 // ---- Commands -----------------------------------------------------------
 
 #[tauri::command]
-pub fn tutor_start(app: AppHandle, topic: String, goal: String) -> CmdResult<LessonView> {
+pub fn tutor_start(
+    app: AppHandle,
+    topic: String,
+    goal: String,
+    sources: Option<Vec<String>>,
+) -> CmdResult<LessonView> {
     let v = vault(&app)?;
-    let l = v.create_lesson(&topic, &goal).map_err(err)?;
+    let l = match sources {
+        Some(s) => v.create_lesson_from(&topic, &goal, &s),
+        None => v.create_lesson(&topic, &goal),
+    }
+    .map_err(err)?;
     let shared = open(&app, &l.note)?;
     // A new lesson waits for nothing.
     shared.lock().map_err(err)?.status = Status::Working;
     start(&app, shared.clone())?;
     current_view(&app, &shared)
+}
+
+/// What a topic has to teach from.
+#[tauri::command]
+pub fn tutor_material(
+    state: State<AppState>,
+    topic: String,
+) -> CmdResult<Vec<studyaid_core::look::Material>> {
+    crate::with_vault(&state, |v| Ok(v.material(&topic)))
 }
 
 #[tauri::command]

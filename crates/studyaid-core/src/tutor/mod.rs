@@ -40,6 +40,8 @@ const STATE_DIR: &str = "lessons";
 pub const KEEP_TAIL_TOKENS: u64 = 20_000;
 /// How many times in a row a cut-off answer is continued.
 const MAX_CONTINUES: u32 = 2;
+/// The most text one look gives the tutor.
+const LOOK_CHARS: usize = 30_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -208,6 +210,9 @@ pub struct Lesson {
     pub side_questions: Vec<SideQuestion>,
     #[serde(default)]
     pub stats: LessonStats,
+    /// The material the learner chose to be taught from.
+    #[serde(default)]
+    pub sources: Vec<String>,
     #[serde(default)]
     continues: u32,
 }
@@ -273,11 +278,31 @@ fn str_field(v: &Value, k: &str) -> String {
 impl Lesson {
     /// A new lesson toward `goal` in `topic`.
     pub fn new(topic: &str, goal: &str) -> Lesson {
+        Lesson::from_material(topic, goal, &[])
+    }
+
+    /// A new lesson taught from `sources` (paths, with a page count for
+    /// PDFs whose text has been read) before anything else.
+    pub fn from_material(topic: &str, goal: &str, sources: &[(String, Option<usize>)]) -> Lesson {
         let at = now();
         let goal = goal.trim().to_string();
-        let first = format!(
-            "Lesson topic: {topic}\nMy goal: {goal}\n\nStart by probing what I already know. Read my record and the topic's material first."
-        );
+        let mut first = format!("Lesson topic: {topic}\nMy goal: {goal}\n\n");
+        if sources.is_empty() {
+            first.push_str("Start by probing what I already know. Read my record and the topic's material first.");
+        } else {
+            first.push_str("Teach me from my own material first. It's what my course uses:\n");
+            for (p, pages) in sources {
+                match pages {
+                    Some(n) => {
+                        let _ = writeln!(first, "- {p} ({n} pages)");
+                    }
+                    None => {
+                        let _ = writeln!(first, "- {p}");
+                    }
+                }
+            }
+            first.push_str("\nFind where my goal is covered in it before planning, and follow its terms, notation, examples and order. Then start by probing what I already know; read my record too.");
+        }
         Lesson {
             id: uuid::Uuid::new_v4().simple().to_string()[..12].to_string(),
             topic: topic.to_string(),
@@ -301,6 +326,7 @@ impl Lesson {
             summary: String::new(),
             side_questions: Vec::new(),
             stats: LessonStats::default(),
+            sources: sources.iter().map(|(p, _)| p.clone()).collect(),
             continues: 0,
         }
     }
@@ -544,8 +570,19 @@ impl Lesson {
         match name {
             tools::LOOK => {
                 let path = str_field(input, "path");
-                let text = v.look(&path).map_err(|e| e.to_string())?;
-                self.activity(format!("Read {}", paths::file_name(&path)));
+                let pages = str_field(input, "pages");
+                let text = v
+                    .look_with(
+                        &path,
+                        Some(pages.as_str()).filter(|p| !p.is_empty()),
+                        LOOK_CHARS,
+                    )
+                    .map_err(|e| e.to_string())?;
+                self.activity(if pages.is_empty() {
+                    format!("Read {}", paths::file_name(&path))
+                } else {
+                    format!("Read {}, pages {pages}", paths::file_name(&path))
+                });
                 Ok(text)
             }
             tools::SEARCH => {
@@ -1150,6 +1187,17 @@ impl Vault {
 
     /// Starts a lesson in `topic` and writes its files. Returns it.
     pub fn create_lesson(&self, topic: &str, goal: &str) -> Result<Lesson> {
+        let all: Vec<String> = self.material(topic).into_iter().map(|m| m.path).collect();
+        self.create_lesson_from(topic, goal, &all)
+    }
+
+    /// Starts a lesson taught from `sources` first (paths in the library).
+    pub fn create_lesson_from(
+        &self,
+        topic: &str,
+        goal: &str,
+        sources: &[String],
+    ) -> Result<Lesson> {
         let topic = topic.trim().trim_matches('/');
         if !self.abs(topic)?.is_dir() || topic.is_empty() {
             return Err(Error::NotFound(topic.to_string()));
@@ -1157,7 +1205,18 @@ impl Vault {
         if goal.trim().is_empty() {
             return Err(Error::Refused("Say what you'd like to learn first.".into()));
         }
-        let mut l = Lesson::new(topic, goal);
+        let sources: Vec<(String, Option<usize>)> = sources
+            .iter()
+            .map(|p| p.trim().trim_matches('/').to_string())
+            .filter(|p| self.exists(p))
+            .map(|p| {
+                let pages = (crate::vault::extension(&p) == "pdf")
+                    .then(|| self.pdf_text(&p).map(|t| t.len()))
+                    .flatten();
+                (p, pages)
+            })
+            .collect();
+        let mut l = Lesson::from_material(topic, goal, &sources);
         let dir = paths::join(topic, LESSONS_DIR);
         fs::create_dir_all(self.abs(&dir)?).at(self.abs(&dir)?)?;
         let stem = format!("{} {}", l.created.format("%Y-%m-%d"), title_for(goal));

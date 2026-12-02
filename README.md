@@ -70,8 +70,10 @@ the same folder in Obsidian, and everything stays readable even without the app.
   before every request, so it is never overshot; there's an optional daily limit and a spending bar.
 - **Tutor (AI):** press **Learn** on a topic and say what you want to be able to do. The tutor reads your notes,
   PDFs and past answers, asks a few questions to find where your understanding is solid and where it runs out, then
-  plans the shortest route to your goal and shows it as a map. It teaches one step at a time: you predict, it
-  explains, and a question checks it landed. Answer with how sure you are, think out loud, or say you don't know;
+  plans the shortest route to your goal and shows it as a map. It teaches from your own material first (you pick
+  which notes and PDFs, a whole textbook included), in its terms and order, citing pages, and only goes beyond it
+  where it doesn't cover something. It teaches one step at a time: you predict, it
+  explains, and a question checks it landed. Answer with how sure you are (a colored slider), think out loud (typed or spoken), or say you don't know;
   steer it at any time, ask a quick side question about a selection, or tell it you already know a step. Its words
   stream in as it writes, it keeps a short learner profile per topic that you can read and edit, and lessons are
   saved as notes in the topic. Long lessons are condensed automatically, the start of each lesson is cached so

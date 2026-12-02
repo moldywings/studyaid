@@ -456,6 +456,19 @@ about 20k tokens are kept word for word and no tool call is separated from its r
 Every request goes through the spending guard like any other; a lesson waits and retries when requests come too
 fast. At most three lessons work at once.
 
+Lessons start from the learner's material. The Learn dialog lists the topic's notes and PDFs (`Vault::material`:
+the topic and its subtopics, without cards, questions, exams, lessons or attachments), all ticked; the chosen ones
+are named in the lesson's first message with their page counts, and the prompt tells the tutor to find where the
+goal is covered there, follow the material's terms and order, cite pages, and say when it goes beyond it. `look`
+takes `pages` for PDFs ("40-48", at most 60 pages, up to 30,000 characters for the tutor); a PDF too long to show
+whole starts with an outline of each page's first line, so a textbook can be navigated.
+
+Voice input records a clip (MediaRecorder), turns it into 16 kHz mono WAV in the window, and sends it to the
+provider: OpenAI's transcription endpoint (`gpt-4o-mini-transcribe`, priced at most $0.006 a minute for the guard)
+or Gemini (audio in an ordinary request, 32 tokens a second). With other providers the web view's own speech
+recognition is used where it exists, and otherwise the app points to the system's dictation (Win+H, Fn twice on a
+Mac). macOS asks for the microphone with the text in `src-tauri/Info.plist`.
+
 The tutor's instructions (tutor, side questions, condensing) are StudyAid's own words. Each can be replaced per
 library in Settings, which saves `.studyaid/tutor/prompts/<name>.md`; Reset deletes it.
 

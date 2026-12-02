@@ -172,6 +172,8 @@ export interface AiStatus {
   fastPrice: Price | null;
   smartPrice: Price | null;
   providers: ProviderInfo[];
+  /** Whether the provider can turn speech into text. */
+  speech: boolean;
 }
 
 export interface ModelInfo {
@@ -688,7 +690,16 @@ export interface Lesson {
   steers: string[];
   summary: string;
   stats: LessonStats;
+  /** What the learner chose to be taught from. */
+  sources: string[];
   draft: string;
+}
+
+export interface Material {
+  path: string;
+  kind: "note" | "pdf" | "text";
+  pages: number | null;
+  overview: boolean;
 }
 
 export interface LessonInfo {

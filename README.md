@@ -33,12 +33,14 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **Exams:** pick topics and a number of questions, answer them all with no timer, and get everything graded at the
   end, with each mistake explained and linked to its topic. Upload your own quizzes and exams with their answer keys
   (PDFs, scans or photos) and take them the same way; past exams are kept in a folder of their own, apart from the
-  ones made from your questions. Upload graded homework or tests too: the problems become questions you can retake,
-  and the ones you lost points on count as weak. With AI, a new exam can include fresh problems written like the
+  ones made from your questions. Upload homework or tests your teacher has already marked: they aren't graded again,
+  your AI just notes which problems you got right and wrong and why. Pick an exam you uploaded earlier as the answer
+  key and the problems are matched to it instead of added twice. With AI, a new exam can include fresh problems written like the
   ones on your past exams, with the numbers and details changed. A weak-areas view shows which topics and questions
-  you miss most.
+  you miss most, grouped by subject and topic, with the reasons you lost marks.
 - **Graph and prerequisites:** a graph of your topics like Obsidian's (<kbd>Ctrl</kbd>+<kbd>G</kbd>): dots float and
-  settle, and you can drag, pan, zoom and hover to see what's connected. Lines show links, prerequisites (arrows) and
+  settle, and you can drag, pan, zoom and hover to see what's connected. Search it, filter it by folder, and tune its
+  look, physics and orientation (free, bottom up from the foundations, or middle out); the layout is saved. Lines show links, prerequisites (arrows) and
   related topics, and dashed lines suggest topics that talk about the same things (worked out on your computer, no
   AI); link them or dismiss them. Color the graph by how well you know each topic, or zoom into one topic to see a
   map of its key ideas (AI). Mark prerequisites (Calculus 1 before Calculus 2); they're saved as a property Obsidian

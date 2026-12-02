@@ -185,6 +185,64 @@ function tabTitle(tab: Tab): string {
   }
 }
 
+const SIDEBAR_WIDTH = 260;
+const ASSISTANT_WIDTH = 360;
+
+/** A thin bar on a panel's edge: drag it to resize the panel, double-click for the normal width. */
+function ResizeHandle({
+  side,
+  width,
+  min,
+  max,
+  normal,
+  onChange,
+  label,
+}: {
+  side: "left" | "right";
+  width: number;
+  min: number;
+  max: number;
+  normal: number;
+  onChange: (w: number) => void;
+  label: string;
+}) {
+  const start = useRef<{ x: number; w: number } | null>(null);
+  const clampW = (w: number) => Math.round(Math.min(Math.min(max, window.innerWidth * 0.6), Math.max(min, w)));
+  return (
+    <div
+      className={`resize-handle is-${side}`}
+      style={side === "left" ? { left: width - 3 } : { right: width - 3 }}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={width}
+      tabIndex={0}
+      title={`${label} (double-click for the normal width)`}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        (e.target as Element).setPointerCapture(e.pointerId);
+        start.current = { x: e.clientX, w: width };
+        document.body.classList.add("is-resizing");
+      }}
+      onPointerMove={(e) => {
+        if (!start.current) return;
+        const dx = e.clientX - start.current.x;
+        onChange(clampW(start.current.w + (side === "left" ? dx : -dx)));
+      }}
+      onPointerUp={() => {
+        start.current = null;
+        document.body.classList.remove("is-resizing");
+      }}
+      onDoubleClick={() => onChange(normal)}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 40 : 10;
+        if (e.key === "ArrowLeft") onChange(clampW(width + (side === "left" ? -step : step)));
+        else if (e.key === "ArrowRight") onChange(clampW(width + (side === "left" ? step : -step)));
+      }}
+    />
+  );
+}
+
 export default function Workspace({
   vault,
   settings,
@@ -213,6 +271,10 @@ export default function Workspace({
   const [uploadReq, setUploadReq] = useState<{ topic: string; graded?: boolean } | null>(null);
   const [readReq, setReadReq] = useState<string | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  // Panel widths: drag their edges to change them. Kept only while the app
+  // is open, so each start begins at the normal sizes.
+  const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_WIDTH);
+  const [assistantWidth, setAssistantWidth] = useState(ASSISTANT_WIDTH);
   const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
   const [linkTopic, setLinkTopic] = useState<string | null>(null);
   const [chatTopic, setChatTopic] = useState<string | null | undefined>(undefined);
@@ -647,7 +709,16 @@ export default function Workspace({
   const body = activeTab;
 
   return (
-    <div className={`workspace${sidebarOpen ? "" : " sidebar-hidden"}${assistantOpen ? " assistant-open" : ""}`}>
+    <div
+      className={`workspace${sidebarOpen ? "" : " sidebar-hidden"}${assistantOpen ? " assistant-open" : ""}`}
+      style={{ "--sidebar-width": `${sidebarWidth}px`, "--assistant-width": `${assistantWidth}px` } as React.CSSProperties}
+    >
+      {sidebarOpen && (
+        <ResizeHandle side="left" width={sidebarWidth} min={180} max={640} normal={SIDEBAR_WIDTH} onChange={setSidebarWidth} label="Drag to resize the sidebar" />
+      )}
+      {assistantOpen && (
+        <ResizeHandle side="right" width={assistantWidth} min={280} max={960} normal={ASSISTANT_WIDTH} onChange={setAssistantWidth} label="Drag to resize the assistant" />
+      )}
       {sidebarOpen && (
         <Sidebar
           vault={vault}

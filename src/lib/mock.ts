@@ -4,7 +4,7 @@
 
 import type { AiSettings, Card, CardInput, DeckSummary, Hit, ModelInfo, ProviderKind, Rating, Schedule, Settings, TreeNode } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
-import type { ExamGroup, ExamPart, ExamRun, ExamSet, QuestionFields, QuestionInput, Response } from "./types";
+import type { ExamGroup, ExamPart, ExamRun, ExamSet, KeyQuestion, QuestionFields, QuestionInput, Response } from "./types";
 import * as Q from "./mockQuestions";
 import * as G from "./mockGraph";
 
@@ -382,6 +382,7 @@ function readExam(path: string): ExamSet {
     key: (examFiles.get(path)?.key ?? []).map((n) => `${path}/${n}`).filter((f) => files.has(f)),
     questions: Q.questionsUnder(qfs, path, false).length,
     graded: note ? /^graded: true$/m.test(files.get(note) as string) : false,
+    keyExam: note ? (/^key-exam: "?(.*?)"?$/m.exec(files.get(note) as string)?.[1] ?? null) : null,
     runs: examRuns().filter((r) => r.exam === path),
   };
 }
@@ -627,9 +628,9 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   grade_answer: ({ path, seed, response }: { path: string; seed: number; response: Response }) =>
     Q.grade(Q.parseQuestion(qfs, path), seed, response),
-  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean; score?: number; exam?: string } }) => {
+  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean; score?: number; exam?: string; why?: string } }) => {
     const q = Q.parseQuestion(qfs, attempt.path);
-    Q.attempts.push({ exam: attempt.exam, score: attempt.score ?? (attempt.correct ? 1 : 0), date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
+    Q.attempts.push({ why: attempt.why || undefined, exam: attempt.exam, score: attempt.score ?? (attempt.correct ? 1 : 0), date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
   },
   exam_questions: ({ topics, count }: { topics: string[]; count: number }) => {
     const seen = new Set<string>();
@@ -643,6 +644,22 @@ const commands: Record<string, (a: any) => unknown> = {
   add_related: ({ topic, other }: { topic: string; other: string }) => G.addRelated(gfs, topic, other),
   remove_related: ({ topic, other }: { topic: string; other: string }) => G.removeRelated(gfs, topic, other),
   dismiss_link: ({ a, b }: { a: string; b: string }) => G.dismiss(a, b),
+  look: ({ path }: { path: string }) => {
+    path = path.replace(/^\/+|\/+$/g, "");
+    const text = (p: string) => {
+      const f = files.get(p);
+      return typeof f === "string" ? f : "";
+    };
+    if (dirs.has(path)) {
+      const name = path.split("/").pop()!;
+      const inside = [...dirs].filter((d) => d.startsWith(`${path}/`) && !d.slice(path.length + 1).includes("/")).map((d) => `- the topic ${d}`);
+      return `The topic ${path}\n\nIts own note (${path}/${name}.md), shown as the topic's overview page:\n${text(`${path}/${name}.md`) || "(empty)"}\n\nInside it:\n${inside.join("\n") || "nothing"}`;
+    }
+    if (!files.has(path)) throw new Error(`${path} was not found`);
+    return path.endsWith(".md") ? `The note ${path}:\n${text(path)}` : `The PDF ${path}.`;
+  },
+  graph_layout: () => G.layout(),
+  save_graph_layout: ({ layout }: { layout: unknown }) => G.saveLayout(layout),
   topic_material: ({ topic }: { topic: string }) =>
     [...files]
       .filter(([f, c]) => f.startsWith(`${topic}/`) && typeof c === "string" && !f.endsWith("Key ideas.md"))
@@ -696,6 +713,14 @@ const commands: Record<string, (a: any) => unknown> = {
     const note = `${path}/${base(path)}.md`;
     const text = ((files.get(note) as string | undefined) ?? `---\ntype: exam\n---\n# ${base(path)}\n`).replace(/^graded: true\n/m, "");
     files.set(note, graded ? text.replace(/^---\n/, "---\ngraded: true\n") : text);
+    return readExam(path);
+  },
+  set_exam_key_exam: ({ path, keyExam }: { path: string; keyExam: string | null }) => {
+    if (keyExam === path) fail("An exam can't be its own answer key.");
+    if (keyExam && !Q.examOwner(keyExam)) fail(`${keyExam} was not found`);
+    const note = `${path}/${base(path)}.md`;
+    const text = ((files.get(note) as string | undefined) ?? `---\ntype: exam\n---\n# ${base(path)}\n`).replace(/^key-exam: .*\n/m, "");
+    files.set(note, keyExam ? text.replace(/^---\n/, `---\nkey-exam: "${keyExam}"\n`) : text);
     return readExam(path);
   },
   set_exam_files: ({ path, paper, key }: { path: string; paper: string[]; key: string[] }) => {
@@ -928,7 +953,7 @@ const aiCommands: Record<string, (a: any) => unknown> = {
   },
   // Pretend reading: "1. Question" lines on the paper, "1. Answer" lines in
   // the key, and "A) choice" lines under a question.
-  ai_read_exam: async ({ topics, paper, key, graded }: { topics: string[]; paper: ExamPart; key: ExamPart | null; graded?: boolean }) => {
+  ai_read_exam: async ({ topics, paper, key, graded, existing }: { topics: string[]; paper: ExamPart; key: ExamPart | null; graded?: boolean; existing?: KeyQuestion[] | null }) => {
     aiReady();
     await wait(900);
     const numbered = (text: string) => {
@@ -967,7 +992,12 @@ const aiCommands: Record<string, (a: any) => unknown> = {
           const m = /\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]/.exec(q.prompt);
           const mine = /\nMine: (.*)/.exec(q.prompt);
           const prompt = q.prompt.replace(/\s*\[\d+(?:\.\d+)?\/\d+(?:\.\d+)?\]/, "").replace(/\nMine: .*/, "");
-          return { ...q, prompt, myAnswer: mine?.[1] ?? "", earned: m ? Number(m[1]) : null, possible: m ? Number(m[2]) : null, feedback: m && Number(m[1]) < Number(m[2]) ? "Preview comment: check your working." : "" };
+          const lost = !!m && Number(m[1]) < Number(m[2]);
+          // With an earlier answer key, a problem whose number it has is that problem.
+          const same = existing?.find((k) => k.number === q.number);
+          const marks = { myAnswer: mine?.[1] ?? "", earned: m ? Number(m[1]) : null, possible: m ? Number(m[2]) : null, feedback: lost ? "Preview comment: check your working." : "", why: lost ? "Preview: the sign was dropped in the second step." : "" };
+          if (same) return { ...blank, number: q.number, topic: q.topic, kind: "short-answer", prompt: "", answer: "", explanation: "", sameAs: same.number, ...marks };
+          return { ...q, prompt, ...marks };
         }),
         costUsd: aiCharge(0.02),
       };
@@ -1078,16 +1108,23 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     return { title: `Preview: ${lines[0]?.slice(0, 40) ?? "study chat"}`, topic: guess, summary: "A preview summary of the chat.", points, costUsd: aiCharge(0.004) };
   },
   // The browser preview knows a few requests, so the panel can be tried out.
-  ai_assistant: async ({ turns, open }: { turns: { speaker: string; text: string }[]; open: string }) => {
+  ai_assistant: async ({ turns, open, looked }: { turns: { speaker: string; text: string }[]; open: string; looked?: string }) => {
     aiReady();
     await wait(500);
     const cost = aiCharge(0.004);
     const ask = turns[turns.length - 1].text.toLowerCase();
-    const openPath = /^(?:The note|The topic page for|The file) (.+?)\/?(?::\n|$)/m.exec(open)?.[1] ?? "";
-    const step = (op: string, f: Record<string, unknown> = {}) => ({ op, path: "", parent: "", name: "", before: "", names: [], text: "", ...f });
+    const openPath = /^(?:The note|The topic page for|The topic|The PDF|The file) (.+?)[/.]?(?::\n|$)/m.exec(open)?.[1] ?? "";
+    const step = (op: string, f: Record<string, unknown> = {}) => ({ op, path: "", parent: "", name: "", before: "", names: [], text: "", answer: "", ...f });
     let reply = "In the browser preview the assistant only knows a few requests: re-organize, quiz me, make flashcards, summarize this note, and delete Calculus. Your connected model handles anything in the desktop app.";
     let steps: ReturnType<typeof step>[] = [];
-    if (/organi[sz]e/.test(ask)) {
+    if (/look at|read|description/.test(ask)) {
+      // Asks to look first, then answers from what it saw.
+      const seen = /^The (?:topic|note) (.+?):?$/m.exec(looked ?? "")?.[1];
+      if (!seen) {
+        reply = "Looking at Biology first.";
+        steps = [step("look", { path: "Biology" })];
+      } else reply = `I looked at ${seen}. (In the desktop app your model answers from its contents.)`;
+    } else if (/organi[sz]e/.test(ask)) {
       reply = "I'll put Mitosis in a new **Cell Division** topic and list Math before Biology.";
       steps = [
         step("create_topic", { parent: "Biology/Cell Biology", name: "Cell Division" }),
@@ -1098,6 +1135,13 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     } else if (/quiz/.test(ask)) {
       reply = "Starting a quiz.";
       steps = [step("quiz", { path: dirs.has(openPath) ? openPath : "Biology/Cell Biology" })];
+    } else if (/add (?:these )?(?:cards|flashcards)|unique/.test(ask)) {
+      reply = "I'll add two cards and a question to Cell Biology.";
+      steps = [
+        step("add_card", { parent: "Biology/Cell Biology", text: "What does ATP stand for?", answer: "Adenosine triphosphate" }),
+        step("add_card", { parent: "Biology/Cell Biology", text: "$(c)'$", answer: "$0$" }),
+        step("add_question", { parent: "Biology/Cell Biology", text: "Which organelle makes ATP?", names: ["Nucleus", "Mitochondrion"], answer: "Mitochondrion" }),
+      ];
     } else if (/flashcard|cards/.test(ask)) {
       reply = "Opening the flashcard writer for this note.";
       steps = [step("make_cards", { path: openPath.endsWith(".md") ? openPath : "Biology/Cell Biology/Mitosis/Mitosis.md" })];

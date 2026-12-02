@@ -728,10 +728,11 @@ pub fn ai_estimate_exam(
     paper: ExamPart,
     key: Option<ExamPart>,
     graded: Option<bool>,
+    existing: Option<Vec<tasks::KeyQuestion>>,
 ) -> CmdResult<Estimate> {
     estimate(
         &app,
-        &tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false)),
+        &tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false), &existing.unwrap_or_default()),
         Tier::Smart,
     )
 }
@@ -739,6 +740,7 @@ pub fn ai_estimate_exam(
 /// Reads an uploaded exam and its answer key into questions to review,
 /// with the stronger model.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn ai_read_exam(
     app: AppHandle,
     state: State<'_, AiState>,
@@ -747,16 +749,18 @@ pub async fn ai_read_exam(
     paper: ExamPart,
     key: Option<ExamPart>,
     graded: Option<bool>,
+    existing: Option<Vec<tasks::KeyQuestion>>,
 ) -> CmdResult<ExamReadResult> {
+    let existing = existing.unwrap_or_default();
     check_pages(
         &[Some(&paper), key.as_ref()]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>(),
     )?;
-    let req = tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false));
+    let req = tasks::exam_request(&owner, &topics, paper, key, graded.unwrap_or(false), &existing);
     let (questions, cost) = run(&app, &state, "read-exam", Tier::Smart, req, None, |r| {
-        tasks::parse_exam_questions(&r.text, &topics)
+        tasks::parse_exam_questions(&r.text, &topics, &existing)
     })
     .await?;
     Ok(ExamReadResult {
@@ -771,10 +775,11 @@ pub fn ai_estimate_assistant(
     turns: Vec<Turn>,
     library: String,
     open: String,
+    looked: Option<String>,
 ) -> CmdResult<Estimate> {
     estimate(
         &app,
-        &assistant::request(&turns, &library, &open),
+        &assistant::request(&turns, &library, &open, looked.as_deref().unwrap_or("")),
         Tier::Smart,
     )
 }
@@ -796,8 +801,9 @@ pub async fn ai_assistant(
     turns: Vec<Turn>,
     library: String,
     open: String,
+    looked: Option<String>,
 ) -> CmdResult<AssistantResult> {
-    let req = assistant::request(&turns, &library, &open);
+    let req = assistant::request(&turns, &library, &open, looked.as_deref().unwrap_or(""));
     let (answer, cost) = run(&app, &state, "assistant", Tier::Smart, req, None, |r| {
         assistant::parse(&r.text)
     })

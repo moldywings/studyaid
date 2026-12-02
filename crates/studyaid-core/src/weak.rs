@@ -14,6 +14,13 @@ use crate::vault::Vault;
 const HALF_LIFE_DAYS: f64 = 30.0;
 /// Topics with fewer answers than this are listed but not ranked as weak.
 pub const MIN_ANSWERS: usize = 3;
+/// Most missed cards and questions listed.
+const MAX_ITEMS: usize = 300;
+
+/// The exam folder of a graded run id (`folder#graded-time`).
+fn paper_of(run: &str) -> String {
+    run.split("#graded-").next().unwrap_or(run).to_string()
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +45,27 @@ pub struct ItemStat {
     pub misses: usize,
     pub last_correct: bool,
     pub last: NaiveDate,
+    /// For graded work: why it lost marks the last time it was missed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// The graded paper it was last missed on, when it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper: Option<String>,
+}
+
+/// A graded paper you uploaded, and how you did on it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperStat {
+    /// The graded paper's exam folder.
+    pub exam: String,
+    /// The topic it's filed under.
+    pub topic: String,
+    pub date: NaiveDate,
+    pub problems: usize,
+    pub missed: usize,
+    /// Share of the marks you got, 0 to 1.
+    pub score: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -48,6 +76,8 @@ pub struct WeakAreas {
     pub topics: Vec<TopicStat>,
     /// The most-missed cards and questions that still exist.
     pub items: Vec<ItemStat>,
+    /// Graded papers, newest first.
+    pub papers: Vec<PaperStat>,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +96,12 @@ struct LogLine {
     /// For a point from an imported chat: what it was about.
     #[serde(default)]
     point: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    exam: Option<String>,
+    #[serde(default)]
+    why: Option<String>,
 }
 
 struct Answer {
@@ -75,7 +111,11 @@ struct Answer {
     topic: String,
     kind: &'static str,
     right: bool,
+    score: f64,
     label: Option<String>,
+    /// For graded work: the paper's run id and why marks were lost.
+    graded: Option<String>,
+    why: Option<String>,
 }
 
 fn read_log(path: &std::path::Path, kind: &'static str, since: NaiveDate, out: &mut Vec<Answer>) {
@@ -101,7 +141,10 @@ fn read_log(path: &std::path::Path, kind: &'static str, since: NaiveDate, out: &
             topic: l.topic,
             kind,
             right,
+            score: l.score.unwrap_or(if right { 1.0 } else { 0.0 }).clamp(0.0, 1.0),
             label: l.point,
+            graded: l.exam.filter(|_| l.mode.as_deref() == Some("graded")),
+            why: l.why.filter(|w| !w.trim().is_empty()),
         });
     }
 }
@@ -162,6 +205,8 @@ impl Vault {
             topic: String,
             kind: &'static str,
             label: Option<String>,
+            why: Option<String>,
+            paper: Option<String>,
         }
         let mut topics: HashMap<String, Acc> = HashMap::new();
         let mut items: HashMap<String, Acc> = HashMap::new();
@@ -178,6 +223,8 @@ impl Vault {
                     topic: a.topic.clone(),
                     kind: a.kind,
                     label: a.label.clone(),
+                    why: None,
+                    paper: None,
                 });
                 e.answers += 1;
                 e.weight += w;
@@ -185,6 +232,8 @@ impl Vault {
                     e.right_weight += w;
                 } else {
                     e.misses += 1;
+                    e.why = a.why.clone();
+                    e.paper = a.graded.as_deref().map(paper_of);
                 }
                 e.last = a.date;
                 e.last_right = a.right;
@@ -251,15 +300,60 @@ impl Vault {
                         misses: a.misses,
                         last_correct: a.last_right,
                         last: a.last,
+                        why: a.why.clone(),
+                        paper: a.paper.clone(),
                     },
                 ))
             })
             .collect();
         item_stats.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
+
+        // Graded papers: each upload's marks are logged as one run.
+        let mut runs: Vec<(String, PaperStat)> = Vec::new();
+        for a in &answers {
+            let Some(run) = &a.graded else { continue };
+            let exam = paper_of(run);
+            if !self.abs(&exam).is_ok_and(|p| p.is_dir()) {
+                continue;
+            }
+            let i = match runs.iter().position(|(r, _)| r == run) {
+                Some(i) => i,
+                None => {
+                    let topic = crate::exams::exam_owner(&exam).unwrap_or_default().to_string();
+                    runs.push((
+                        run.clone(),
+                        PaperStat {
+                            exam: exam.clone(),
+                            topic,
+                            date: a.date,
+                            problems: 0,
+                            missed: 0,
+                            score: 0.0,
+                        },
+                    ));
+                    runs.len() - 1
+                }
+            };
+            let p = &mut runs[i].1;
+            p.problems += 1;
+            p.score += a.score;
+            if !a.right {
+                p.missed += 1;
+            }
+        }
+        let mut papers: Vec<PaperStat> = runs
+            .into_iter()
+            .map(|(_, mut p)| {
+                p.score /= p.problems.max(1) as f64;
+                p
+            })
+            .collect();
+        papers.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.exam.cmp(&b.exam)));
         WeakAreas {
             since,
             topics: topic_stats,
-            items: item_stats.into_iter().take(20).map(|(_, s)| s).collect(),
+            items: item_stats.into_iter().take(MAX_ITEMS).map(|(_, s)| s).collect(),
+            papers,
         }
     }
 }
@@ -324,6 +418,8 @@ mod tests {
                 score: None,
                 mode: "quiz".into(),
                 exam: None,
+                why: None,
+                my_answer: None,
             };
             v.log_attempt(&a, today).unwrap();
         }
@@ -373,5 +469,73 @@ mod tests {
                 .abs()
                 < 1e-9
         );
+    }
+
+    #[test]
+    fn graded_papers_and_reasons() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::create(dir.path()).unwrap();
+        v.create_topic("", "Math").unwrap();
+        v.create_topic("Math", "Calc").unwrap();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let key = v
+            .create_exam("Math/Calc", "Exam 2", crate::exams::ExamGroup::Past, today)
+            .unwrap();
+        let paper = v
+            .create_exam("Math/Calc", "Exam 2 graded", crate::exams::ExamGroup::Mine, today)
+            .unwrap();
+        let paper = v.set_exam_key_exam(&paper.path, Some(&key.path)).unwrap();
+        assert_eq!(paper.key_exam.as_deref(), Some(key.path.as_str()));
+        assert!(v.set_exam_key_exam(&paper.path, Some(&paper.path)).is_err());
+        let q = |prompt: &str| {
+            v.save_question(
+                &QuestionInput {
+                    path: None,
+                    topic: key.path.clone(),
+                    kind: QuestionKind::ShortAnswer,
+                    prompt: prompt.into(),
+                    choices: vec![],
+                    answer: "a".into(),
+                    explanation: String::new(),
+                    variables: vec![],
+                    conditions: vec![],
+                    decimals: None,
+                    unit: None,
+                    source: None,
+                    covers: Some("Math/Calc".into()),
+                    number: None,
+                },
+                today,
+            )
+            .unwrap()
+        };
+        let (q1, q2) = (q("Differentiate"), q("Integrate"));
+        let run = format!("{}#graded-2026-12-01T10:00:00Z", paper.path);
+        for (qq, score, why) in [(&q1, 1.0, None), (&q2, 0.25, Some("Forgot the + C."))] {
+            v.log_attempt(
+                &Attempt {
+                    path: qq.path.clone(),
+                    correct: score >= 1.0,
+                    score: Some(score),
+                    mode: "graded".into(),
+                    exam: Some(run.clone()),
+                    why: why.map(String::from),
+                    my_answer: Some("x^2".into()),
+                },
+                today,
+            )
+            .unwrap();
+        }
+        let log = std::fs::read_to_string(v.app_dir().join("attempts.jsonl")).unwrap();
+        assert!(log.contains("\"why\":\"Forgot the + C.\"") && log.contains("\"myAnswer\":\"x^2\""));
+        let w = v.weak_areas(today, 90, None);
+        assert_eq!(w.papers.len(), 1);
+        let p = &w.papers[0];
+        assert_eq!((p.exam.as_str(), p.topic.as_str(), p.problems, p.missed), (paper.path.as_str(), "Math/Calc", 2, 1));
+        assert!((p.score - 0.625).abs() < 1e-9);
+        let missed = w.items.iter().find(|i| i.path == q2.path).unwrap();
+        assert_eq!(missed.why.as_deref(), Some("Forgot the + C."));
+        assert_eq!(missed.paper.as_deref(), Some(paper.path.as_str()));
+        assert_eq!(missed.topic, "Math/Calc");
     }
 }

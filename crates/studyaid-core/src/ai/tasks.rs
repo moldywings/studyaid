@@ -414,9 +414,31 @@ pub struct ExamQuestion {
     /// For graded work: the grader's comments.
     #[serde(default)]
     pub feedback: String,
+    /// For graded work: why marks were lost, in plain words ("" if none were).
+    #[serde(default)]
+    pub why: String,
+    /// For graded work marked against an earlier exam: the number of the
+    /// question there that this is ("" when it isn't one of them). Such a
+    /// problem isn't copied; its result is recorded against that question.
+    #[serde(default)]
+    pub same_as: String,
     #[serde(flatten)]
     pub question: GeneratedQuestion,
 }
+
+/// A question from an exam uploaded earlier, used as a graded paper's
+/// answer key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyQuestion {
+    pub number: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub answer: String,
+}
+
+/// Key questions are cut to about this many characters in all.
+const KEY_QUESTION_CHARS: usize = 30_000;
 
 /// Text from the exam paper or its answer key. Scanned pages are sent as
 /// pictures; the text says where they go.
@@ -438,10 +460,12 @@ fn exam_schema(graded: bool) -> Value {
         item["properties"]["earned"] = json!({"type": "number"});
         item["properties"]["possible"] = json!({"type": "number"});
         item["properties"]["feedback"] = json!({"type": "string"});
+        item["properties"]["why"] = json!({"type": "string"});
+        item["properties"]["sameAs"] = json!({"type": "string"});
     }
     let required = item["required"].as_array_mut().expect("required is a list");
     if graded {
-        for k in ["feedback", "possible", "earned", "myAnswer"] {
+        for k in ["sameAs", "why", "feedback", "possible", "earned", "myAnswer"] {
             required.insert(0, json!(k));
         }
     }
@@ -452,11 +476,17 @@ fn exam_schema(graded: bool) -> Value {
 
 const GRADED_SYSTEM: &str = r#"
 
-This paper is the student's own work, already graded: their answers and the grader's marks and comments are on it. For each question, also report:
+This paper is the student's own work, already graded by their teacher: their answers, the teacher's marks, score and comments are on it. Don't grade it again. The point is to find out which problems the student got wrong and why, so their weak areas can be found. For each problem, also report:
 - "myAnswer": what the student wrote, briefly (their final answer and the key step), or "" if they left it blank.
-- "earned" and "possible": the marks given and the marks it was worth, as numbers, from the grader's marks (a tick with no number is full marks; a cross is 0). If the paper shows no marks for a question, judge it yourself against the answer: "possible" 1, and "earned" 1, 0.5 or 0. Use -1 for both only if you can't tell at all.
-- "feedback": the grader's comments on that question, copied, or "" if there are none.
-"answer" and "explanation" are still the correct answer and why, from the key or the grader's corrections, not the student's answer."#;
+- "earned" and "possible": the marks the teacher gave and what the problem was worth, as numbers, read from the paper (a tick with no number is full marks; a cross or a correction with no number is 0). A problem with no mark at all counts as right. If the paper shows marks but not per problem, use 1 for "possible", and 1 or 0 for "earned" from the ticks and crosses. Use -1 for both only if you can't tell at all.
+- "feedback": the teacher's comments on that problem, copied, or "".
+- "why": for a problem that lost marks, one or two plain sentences on what went wrong (the mistake or misunderstanding, such as "Forgot the chain rule on the inner function" or "Sign error when moving terms"), from the teacher's marks and comments and the correct answer. "" if it got full marks.
+- "sameAs": "" unless the problems from an earlier exam are listed below (see there).
+"answer" and "explanation" are still the correct answer and why, from the key or the teacher's corrections, not the student's answer."#;
+
+const SAME_AS_SYSTEM: &str = r#"
+
+The answer key is an exam the student uploaded earlier; its problems are listed in <key_questions>, each with its number. For each problem on the graded paper that is one of those (the same problem, even if worded or numbered a little differently), set "sameAs" to that problem's number in <key_questions>, and leave "prompt", "answer" and "explanation" empty and "kind" as "short-answer": it isn't copied again, and its result is recorded against the earlier problem. Only problems that aren't in <key_questions> get "sameAs" "" and the full question."#;
 
 const EXAM_SYSTEM: &str = r#"You turn a student's exam or quiz, and its answer key, into questions for their study app, so they can take it again and have it graded.
 
@@ -480,7 +510,14 @@ Answer with JSON only, in exactly this shape:
 
 /// Reads an uploaded exam and its answer key into questions. `topics` are
 /// the topics a question can be filed under.
-pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option<ExamPart>, graded: bool) -> ChatRequest {
+pub fn exam_request(
+    owner: &str,
+    topics: &[String],
+    paper: ExamPart,
+    key: Option<ExamPart>,
+    graded: bool,
+    existing: &[KeyQuestion],
+) -> ChatRequest {
     let topic_list = if topics.is_empty() {
         format!("- {owner}")
     } else {
@@ -489,12 +526,31 @@ pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option
     let (paper_pics, key_pics) = (paper.images.len(), key.as_ref().map_or(0, |k| k.images.len()));
     let key_text = match &key {
         Some(k) if !k.text.trim().is_empty() || !k.images.is_empty() => k.text.trim().to_string(),
+        _ if graded && !existing.is_empty() => "(The answer key is the earlier exam in <key_questions>.)".to_string(),
         _ => "(No answer key was uploaded. If the paper itself shows answers, use those.)".to_string(),
     };
+    let same_as = graded && !existing.is_empty();
     let mut user = format!(
         "This exam belongs to the topic {owner}. Its topics:\n{topic_list}\n\n<exam_paper>\n{}\n</exam_paper>\n\n<answer_key>\n{key_text}\n</answer_key>\n",
         paper.text.trim(),
     );
+    if same_as {
+        let mut listed = String::new();
+        for q in existing {
+            let line = format!(
+                "[{}] {}\nAnswer: {}\n\n",
+                q.number.trim(),
+                q.prompt.trim(),
+                q.answer.trim()
+            );
+            if listed.len() + line.len() > KEY_QUESTION_CHARS {
+                listed.push_str("[The rest are left out.]\n");
+                break;
+            }
+            listed.push_str(&line);
+        }
+        user.push_str(&format!("\n<key_questions>\n{}</key_questions>\n", listed));
+    }
     if paper_pics + key_pics > 0 {
         user.push_str(&format!(
             "\nScanned pages and photos are attached as pictures, in order: {}. The text says where each one goes (\"paper picture 2\" is the second picture from the paper).\n",
@@ -511,7 +567,9 @@ pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option
     }
     let mut images = paper.images;
     images.extend(key.map(|k| k.images).unwrap_or_default());
-    let system = if graded {
+    let system = if same_as {
+        format!("{EXAM_SYSTEM}{GRADED_SYSTEM}{SAME_AS_SYSTEM}")
+    } else if graded {
         format!("{EXAM_SYSTEM}{GRADED_SYSTEM}")
     } else {
         EXAM_SYSTEM.to_string()
@@ -529,7 +587,7 @@ pub fn exam_request(owner: &str, topics: &[String], paper: ExamPart, key: Option
 /// Reads the model's exam questions. Unlike generated questions, none are
 /// dropped for being imperfect: one that can't be marked automatically
 /// becomes a short-answer question, since the student reviews them all.
-pub fn parse_exam_questions(text: &str, topics: &[String]) -> Result<Vec<ExamQuestion>, String> {
+pub fn parse_exam_questions(text: &str, topics: &[String], existing: &[KeyQuestion]) -> Result<Vec<ExamQuestion>, String> {
     #[derive(Deserialize)]
     struct Answer {
         questions: Vec<ExamQuestion>,
@@ -538,6 +596,24 @@ pub fn parse_exam_questions(text: &str, topics: &[String]) -> Result<Vec<ExamQue
         .map_err(|e| format!("the answer wasn't valid question JSON ({e})"))?;
     let mut out = Vec::new();
     for mut e in answer.questions.into_iter().take(MAX_EXAM_QUESTIONS) {
+        // A problem from the earlier exam keeps only its result.
+        let same = e.same_as.trim().trim_end_matches(['.', ')']).trim().to_string();
+        e.same_as = existing
+            .iter()
+            .find(|k| k.number.trim().eq_ignore_ascii_case(&same))
+            .map(|k| k.number.clone())
+            .unwrap_or_default();
+        e.why = e.why.trim().to_string();
+        if !e.same_as.is_empty() {
+            e.number = e.number.trim().trim_end_matches(['.', ')']).trim().to_string();
+            e.my_answer = e.my_answer.trim().to_string();
+            e.feedback = e.feedback.trim().to_string();
+            check_marks(&mut e);
+            let t = e.topic.trim().trim_matches('/');
+            e.topic = topics.iter().find(|x| x.as_str() == t).cloned().unwrap_or_default();
+            out.push(e);
+            continue;
+        }
         let q = &mut e.question;
         // Exam questions keep the paper's numbers.
         q.variables.clear();
@@ -576,16 +652,7 @@ pub fn parse_exam_questions(text: &str, topics: &[String]) -> Result<Vec<ExamQue
         e.number = e.number.trim().trim_end_matches(['.', ')']).trim().to_string();
         e.my_answer = e.my_answer.trim().to_string();
         e.feedback = e.feedback.trim().to_string();
-        // Marks only when both make sense.
-        match (e.earned, e.possible) {
-            (Some(got), Some(of)) if of > 0.0 && got >= 0.0 && got.is_finite() && of.is_finite() => {
-                e.earned = Some(got.min(of));
-            }
-            _ => {
-                e.earned = None;
-                e.possible = None;
-            }
-        }
+        check_marks(&mut e);
         let t = e.topic.trim().trim_matches('/');
         e.topic = topics.iter().find(|x| x.as_str() == t).cloned().unwrap_or_default();
         out.push(e);
@@ -594,6 +661,19 @@ pub fn parse_exam_questions(text: &str, topics: &[String]) -> Result<Vec<ExamQue
         return Err("no questions were found in the exam".into());
     }
     Ok(out)
+}
+
+/// Keeps marks only when both make sense.
+fn check_marks(e: &mut ExamQuestion) {
+    match (e.earned, e.possible) {
+        (Some(got), Some(of)) if of > 0.0 && got >= 0.0 && got.is_finite() && of.is_finite() => {
+            e.earned = Some(got.min(of));
+        }
+        _ => {
+            e.earned = None;
+            e.possible = None;
+        }
+    }
 }
 
 // ---- New problems modeled on past exams -----------------------------------
@@ -1069,6 +1149,7 @@ mod tests {
             ExamPart { text: "1. What is a cell?\n[page 2 is a picture]".into(), images: vec![pic.clone()] },
             Some(ExamPart { text: "1. The unit of life".into(), images: vec![pic.clone(), pic] }),
             false,
+            &[],
         );
         assert!(req.user.contains("- Biology/Genetics"));
         assert!(req.user.contains("<answer_key>\n1. The unit of life"));
@@ -1080,15 +1161,34 @@ mod tests {
         assert!(schema["properties"]["questions"]["items"]["properties"].get("earned").is_none());
         assert!(!req.system.contains("already graded"));
 
-        let no_key = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None, false);
+        let no_key = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None, false, &[]);
         assert!(no_key.user.contains("No answer key was uploaded"));
         assert!(no_key.user.contains("- Biology"));
 
-        let graded = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None, true);
+        let graded = exam_request("Biology", &[], ExamPart { text: "Q".into(), images: vec![] }, None, true, &[]);
         assert!(graded.system.contains("already graded"));
+        assert!(graded.system.contains("Don't grade it again"));
+        assert!(!graded.system.contains("<key_questions>"));
         let items = &graded.json_schema.unwrap()["properties"]["questions"]["items"];
         assert_eq!(items["properties"]["earned"]["type"], "number");
         assert!(items["required"].as_array().unwrap().contains(&json!("myAnswer")));
+        assert!(items["required"].as_array().unwrap().contains(&json!("why")));
+
+        // Marked against an earlier exam: its problems are listed, not copied.
+        let key = vec![KeyQuestion { number: "2".into(), prompt: "Differentiate $x^2$".into(), answer: "$2x$".into() }];
+        let against = exam_request("Math", &[], ExamPart { text: "Q".into(), images: vec![] }, None, true, &key);
+        assert!(against.user.contains("<key_questions>\n[2] Differentiate $x^2$\nAnswer: $2x$"));
+        assert!(against.user.contains("The answer key is the earlier exam"));
+        assert!(against.system.contains("\"sameAs\" to that problem's number"));
+        let text = r#"{"questions":[
+            {"number":"1","topic":"","sameAs":"2.","myAnswer":"x","earned":0,"possible":2,"feedback":"no","why":"Forgot the power rule.","kind":"short-answer","prompt":"","choices":[],"answer":"","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
+            {"number":"2","topic":"","sameAs":"9","myAnswer":"","earned":1,"possible":1,"feedback":"","why":"","kind":"short-answer","prompt":"New one","choices":[],"answer":"a","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}]}"#;
+        let qs = parse_exam_questions(text, &[], &key).unwrap();
+        assert_eq!(qs.len(), 2);
+        assert_eq!(qs[0].same_as, "2");
+        assert_eq!(qs[0].why, "Forgot the power rule.");
+        assert_eq!(qs[1].same_as, "", "an unknown number is a new problem");
+        assert_eq!(qs[1].question.prompt, "New one");
     }
 
     #[test]
@@ -1133,14 +1233,14 @@ mod tests {
             format!(r#"{{"number":"{n}","topic":"","kind":"short-answer","prompt":"Explain {n}","choices":[],"answer":"x","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":"","myAnswer":" y ","earned":{earned},"possible":{possible},"feedback":" Show work "}}"#)
         };
         let text = format!(r#"{{"questions":[{},{},{},{}]}}"#, q("1", "3", "5"), q("2", "-1", "-1"), q("3", "7", "5"), q("4", "1", "0"));
-        let qs = parse_exam_questions(&text, &[]).unwrap();
+        let qs = parse_exam_questions(&text, &[], &[]).unwrap();
         assert_eq!((qs[0].earned, qs[0].possible), (Some(3.0), Some(5.0)));
         assert_eq!((qs[0].my_answer.as_str(), qs[0].feedback.as_str()), ("y", "Show work"));
         assert_eq!((qs[1].earned, qs[1].possible), (None, None));
         assert_eq!((qs[2].earned, qs[2].possible), (Some(5.0), Some(5.0)), "capped at the marks possible");
         assert_eq!((qs[3].earned, qs[3].possible), (None, None));
         // Ungraded answers have none of these.
-        let plain = parse_exam_questions(r#"{"questions":[{"number":"1","topic":"","kind":"short-answer","prompt":"P","choices":[],"answer":"a","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}]}"#, &[]).unwrap();
+        let plain = parse_exam_questions(r#"{"questions":[{"number":"1","topic":"","kind":"short-answer","prompt":"P","choices":[],"answer":"a","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}]}"#, &[], &[]).unwrap();
         assert_eq!(plain[0].earned, None);
     }
 
@@ -1154,7 +1254,7 @@ mod tests {
           {"number":"3","topic":"","kind":"template","prompt":"Explain osmosis","choices":[],"answer":"water moves","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""},
           {"number":"4","topic":"","kind":"short-answer","prompt":"  ","choices":[],"answer":"","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":""}
         ]}"#;
-        let qs = parse_exam_questions(text, &topics).unwrap();
+        let qs = parse_exam_questions(text, &topics, &[]).unwrap();
         assert_eq!(qs.len(), 4);
         assert_eq!((qs[0].number.as_str(), qs[0].topic.as_str()), ("1", "Biology/Cells"));
         assert_eq!(qs[1].topic, "", "unknown topics are dropped");

@@ -513,6 +513,21 @@ fn graph(state: State<AppState>, with_notes: bool) -> CmdResult<studyaid_core::g
 }
 
 #[tauri::command]
+fn look(state: State<AppState>, path: String) -> CmdResult<String> {
+    with_vault(&state, |v| v.look(&path))
+}
+
+#[tauri::command]
+fn graph_layout(state: State<AppState>) -> CmdResult<serde_json::Value> {
+    with_vault(&state, |v| Ok(v.graph_layout()))
+}
+
+#[tauri::command]
+fn save_graph_layout(state: State<AppState>, layout: serde_json::Value) -> CmdResult<()> {
+    with_vault(&state, |v| v.save_graph_layout(&layout))
+}
+
+#[tauri::command]
 fn topic_links(state: State<AppState>, topic: String) -> CmdResult<studyaid_core::links::TopicLinks> {
     with_vault(&state, |v| v.topic_links(&topic))
 }
@@ -567,6 +582,11 @@ fn save_concept_map(
     map: studyaid_core::ai::concepts::ConceptMap,
 ) -> CmdResult<String> {
     with_vault(&state, |v| v.save_concept_map(&topic, &map))
+}
+
+#[tauri::command]
+fn set_exam_key_exam(state: State<AppState>, path: String, key_exam: Option<String>) -> CmdResult<ExamSet> {
+    with_vault(&state, |v| v.set_exam_key_exam(&path, key_exam.as_deref()))
 }
 
 #[tauri::command]
@@ -632,6 +652,9 @@ pub fn run() {
             add_related,
             remove_related,
             dismiss_link,
+            graph_layout,
+            look,
+            save_graph_layout,
             topic_material,
             concept_map,
             save_concept_map,
@@ -708,6 +731,7 @@ pub fn run() {
             set_exam_group,
             set_exam_files,
             set_exam_graded,
+            set_exam_key_exam,
             exam_runs,
             review_card,
             review_preview,

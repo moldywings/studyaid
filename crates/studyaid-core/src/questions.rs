@@ -1043,6 +1043,11 @@ pub struct Attempt {
     pub mode: String,
     #[serde(default)]
     pub exam: Option<String>,
+    /// For graded work: why it lost marks, and what was written.
+    #[serde(default)]
+    pub why: Option<String>,
+    #[serde(default)]
+    pub my_answer: Option<String>,
 }
 
 impl Vault {
@@ -1180,7 +1185,7 @@ impl Vault {
     /// Records an answer for the weak-areas view and stats.
     pub fn log_attempt(&self, attempt: &Attempt, today: NaiveDate) -> Result<()> {
         let q = self.read_question(&attempt.path)?;
-        let line = serde_json::json!({
+        let mut line = serde_json::json!({
             "at": chrono::Local::now().to_rfc3339(),
             "date": today,
             "question": q.id,
@@ -1192,6 +1197,13 @@ impl Vault {
             "mode": attempt.mode,
             "exam": attempt.exam,
         });
+        let text = |t: &Option<String>| t.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+        if let Some(why) = text(&attempt.why) {
+            line["why"] = why.into();
+        }
+        if let Some(mine) = text(&attempt.my_answer) {
+            line["myAnswer"] = mine.into();
+        }
         let log = self.app_dir().join("attempts.jsonl");
         if let Some(dir) = log.parent() {
             fs::create_dir_all(dir).at(dir)?;
@@ -1694,6 +1706,8 @@ mod tests {
                 score: None,
                 mode: "exam".into(),
                 exam: Some("e1".into()),
+                why: None,
+                my_answer: None,
             },
             today,
         )

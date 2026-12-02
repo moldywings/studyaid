@@ -68,6 +68,15 @@ the same folder in Obsidian, and everything stays readable even without the app.
   select text to have it explained more simply, with an example, or with an analogy, have written answers and photos
   of handwritten working graded, and have an uploaded exam and its key read into questions for you to check. A required monthly cap (default $5) is checked
   before every request, so it is never overshot; there's an optional daily limit and a spending bar.
+- **Tutor (AI):** press **Learn** on a topic and say what you want to be able to do. The tutor reads your notes,
+  PDFs and past answers, asks a few questions to find where your understanding is solid and where it runs out, then
+  plans the shortest route to your goal and shows it as a map. It teaches one step at a time: you predict, it
+  explains, and a question checks it landed. Answer with how sure you are, think out loud, or say you don't know;
+  steer it at any time, ask a quick side question about a selection, or tell it you already know a step. Its words
+  stream in as it writes, it keeps a short learner profile per topic that you can read and edit, and lessons are
+  saved as notes in the topic. Long lessons are condensed automatically, the start of each lesson is cached so
+  turns stay cheap, and every request goes through the same spending cap. Its instructions can be changed in
+  Settings.
 - **Tabs:** right-click a tab to close it, the others, those to the right, or all of them
   (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>).
 - **Assistant:** a chat panel (<kbd>Ctrl</kbd>+<kbd>J</kbd>) that takes requests in your own words, such as

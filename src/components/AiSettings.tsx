@@ -8,6 +8,7 @@ import { openExternal } from "../lib/external";
 import type { AiSettings as AiSettingsT, AiStatus, ModelInfo, Price, ProviderKind } from "../lib/types";
 import { SpendingBar, money } from "./Ai";
 import { useDialogs } from "./Dialogs";
+import TutorSettings from "./TutorSettings";
 
 interface Guide {
   blurb: string;
@@ -360,6 +361,8 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
           </div>
         </>
       )}
+
+      {provider && <TutorSettings draft={draft} save={(next) => void save(next)} />}
 
       <h3>Spending</h3>
       {status.paused && (

@@ -485,11 +485,6 @@ fn build_openai(
             body["prompt_cache_retention"] = json!("24h");
         }
     }
-    if let Some(e) = req.effort {
-        if kind == ProviderKind::OpenAi && openai_reasons(model) {
-            body["reasoning_effort"] = json!(e.id());
-        }
-    }
     if req.stream {
         body["stream"] = json!(true);
         if kind != ProviderKind::Ollama {
@@ -505,9 +500,17 @@ fn build_openai(
 }
 
 /// OpenAI's reasoning models take an effort setting; others reject it.
+/// New model families are reasoning models, so only the older chat models
+/// are left out.
 fn openai_reasons(model: &str) -> bool {
     let m = model.to_lowercase();
-    m.starts_with('o') || m.starts_with("gpt-5")
+    let m = m.rsplit('/').next().unwrap_or(&m);
+    !(m.starts_with("gpt-3")
+        || m.starts_with("gpt-4")
+        || m.starts_with("chatgpt")
+        || m.contains("-chat")
+        || m.contains("audio")
+        || m.contains("realtime"))
 }
 
 fn openai_usage(u: &Value) -> Usage {
@@ -538,6 +541,217 @@ fn parse_arguments(s: &str) -> Value {
         return json!({});
     }
     serde_json::from_str(s).unwrap_or_else(|_| json!({"_unreadable": s}))
+}
+
+// ---- OpenAI Responses API ---------------------------------------------------
+//
+// OpenAI itself gets the Responses API: its reasoning models refuse function
+// tools together with reasoning on Chat Completions. Requests are stateless
+// (`store: false`), so the model's encrypted reasoning comes back as opaque
+// blocks and is sent with the next request, keeping its thinking across
+// tool calls.
+
+fn responses_input(req: &ConvoRequest, reasons: bool) -> Vec<Value> {
+    let mut out = Vec::new();
+    for m in &req.messages {
+        match m.role {
+            Role::Assistant => {
+                let mut text = String::new();
+                let flush = |text: &mut String, out: &mut Vec<Value>| {
+                    if !text.is_empty() {
+                        out.push(json!({"role": "assistant", "content": std::mem::take(text)}));
+                    }
+                };
+                for b in &m.blocks {
+                    match b {
+                        Block::Text { text: t } => text.push_str(t),
+                        Block::ToolUse {
+                            id, name, input, ..
+                        } => {
+                            flush(&mut text, &mut out);
+                            out.push(json!({
+                                "type": "function_call",
+                                "call_id": id,
+                                "name": name,
+                                "arguments": input.to_string(),
+                            }));
+                        }
+                        Block::Opaque {
+                            provider: ProviderKind::OpenAi,
+                            value,
+                        } if reasons && value["type"] == "reasoning" => {
+                            flush(&mut text, &mut out);
+                            out.push(value.clone());
+                        }
+                        _ => {}
+                    }
+                }
+                flush(&mut text, &mut out);
+            }
+            Role::User => {
+                let mut parts = Vec::new();
+                for b in &m.blocks {
+                    match b {
+                        Block::ToolResult { id, content, .. } => out.push(json!({
+                            "type": "function_call_output",
+                            "call_id": id,
+                            "output": content,
+                        })),
+                        Block::Text { text } if !text.is_empty() => {
+                            parts.push(json!({"type": "input_text", "text": text}))
+                        }
+                        Block::Picture(p) => parts.push(json!({
+                            "type": "input_image",
+                            "image_url": format!("data:{};base64,{}", p.media_type, p.data),
+                            "detail": "auto",
+                        })),
+                        _ => {}
+                    }
+                }
+                if !parts.is_empty() {
+                    out.push(json!({"role": "user", "content": parts}));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn build_responses(base: &str, key: &str, model: &str, req: &ConvoRequest) -> HttpRequest {
+    let reasons = openai_reasons(model);
+    let mut body = json!({
+        "model": model,
+        "instructions": req.system,
+        "input": responses_input(req, reasons),
+        "max_output_tokens": req.max_tokens,
+        "store": false,
+    });
+    if !req.tools.is_empty() {
+        body["tools"] = Value::Array(
+            req.tools
+                .iter()
+                .map(|t| json!({"type": "function", "name": t.name, "description": t.description, "parameters": t.schema, "strict": false}))
+                .collect(),
+        );
+    }
+    if req.cache != CacheRetention::None {
+        if let Some(k) = &req.cache_key {
+            body["prompt_cache_key"] = json!(k);
+        }
+        if req.cache == CacheRetention::Long {
+            body["prompt_cache_retention"] = json!("24h");
+        }
+    }
+    if reasons {
+        if let Some(e) = req.effort {
+            body["reasoning"] = json!({"effort": e.id()});
+        }
+        body["include"] = json!(["reasoning.encrypted_content"]);
+    }
+    if req.stream {
+        body["stream"] = json!(true);
+    }
+    HttpRequest {
+        method: "POST",
+        url: format!("{base}/responses"),
+        headers: bearer(key),
+        body: Some(body),
+    }
+}
+
+fn responses_usage(u: &Value) -> Usage {
+    let input = u["input_tokens"].as_u64().unwrap_or(0);
+    let cached = u["input_tokens_details"]["cached_tokens"]
+        .as_u64()
+        .unwrap_or(0)
+        .min(input);
+    Usage {
+        input: input - cached,
+        cache_read: cached,
+        cache_write: 0,
+        output: u["output_tokens"].as_u64().unwrap_or(0),
+    }
+}
+
+/// How a finished (or cut short) response ended, before tool calls are
+/// taken into account.
+fn responses_stop(r: &Value) -> Stop {
+    match r["status"].as_str() {
+        Some("incomplete") => match r["incomplete_details"]["reason"].as_str() {
+            Some("content_filter") => Stop::Refused,
+            _ => Stop::MaxTokens,
+        },
+        _ => Stop::EndTurn,
+    }
+}
+
+/// One output item as blocks. Returns true if it was a refusal.
+fn responses_item(item: &Value, blocks: &mut Vec<Block>, with_text: bool) -> bool {
+    let mut refused = false;
+    match item["type"].as_str().unwrap_or("") {
+        "message" => {
+            for c in item["content"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+                match c["type"].as_str().unwrap_or("") {
+                    "output_text" if with_text => {
+                        let t = c["text"].as_str().unwrap_or_default();
+                        if !t.is_empty() {
+                            blocks.push(Block::Text {
+                                text: t.to_string(),
+                            });
+                        }
+                    }
+                    "refusal" => refused = true,
+                    _ => {}
+                }
+            }
+        }
+        "function_call" => blocks.push(Block::ToolUse {
+            id: item["call_id"].as_str().unwrap_or_default().to_string(),
+            name: item["name"].as_str().unwrap_or_default().to_string(),
+            input: parse_arguments(item["arguments"].as_str().unwrap_or("")),
+            signature: None,
+        }),
+        // Only worth keeping if it can be sent back.
+        "reasoning" if item["encrypted_content"].is_string() => {
+            let mut v = item.clone();
+            if let Some(o) = v.as_object_mut() {
+                o.remove("status");
+            }
+            blocks.push(Block::Opaque {
+                provider: ProviderKind::OpenAi,
+                value: v,
+            });
+        }
+        _ => {}
+    }
+    refused
+}
+
+fn parse_responses(body: &Value) -> Result<ConvoResponse, String> {
+    if let Some(m) = body["error"]["message"].as_str() {
+        return Err(m.to_string());
+    }
+    let output = body["output"]
+        .as_array()
+        .ok_or("The answer had no content.")?;
+    let mut blocks = Vec::new();
+    let mut refused = false;
+    for item in output {
+        refused |= responses_item(item, &mut blocks, true);
+    }
+    let mut stop = if refused {
+        Stop::Refused
+    } else {
+        responses_stop(body)
+    };
+    if stop == Stop::EndTurn && blocks.iter().any(|b| matches!(b, Block::ToolUse { .. })) {
+        stop = Stop::ToolUse;
+    }
+    Ok(ConvoResponse {
+        blocks,
+        usage: responses_usage(&body["usage"]),
+        stop,
+    })
 }
 
 // ---- Gemini -----------------------------------------------------------------
@@ -693,6 +907,7 @@ pub fn build(
     match kind {
         ProviderKind::Anthropic => build_anthropic(&base, key, model, req),
         ProviderKind::Gemini => build_gemini(&base, key, model, req),
+        ProviderKind::OpenAi => build_responses(&base, key, model, req),
         _ => build_openai(kind, &base, key, model, req),
     }
 }
@@ -700,6 +915,7 @@ pub fn build(
 /// Reads a whole (not streamed) answer.
 pub fn parse(kind: ProviderKind, body: &Value) -> Result<ConvoResponse, String> {
     match kind {
+        ProviderKind::OpenAi => parse_responses(body),
         ProviderKind::Anthropic => {
             let content = body["content"]
                 .as_array()
@@ -835,6 +1051,7 @@ impl Stream {
         match self.kind {
             ProviderKind::Anthropic => self.feed_anthropic(&v),
             ProviderKind::Gemini => self.feed_gemini(&v),
+            ProviderKind::OpenAi => self.feed_responses(&v),
             _ => self.feed_openai(&v),
         }
     }
@@ -984,6 +1201,53 @@ impl Stream {
             self.stop = Some(openai_stop(Some(r)));
         }
         out
+    }
+
+    fn feed_responses(&mut self, v: &Value) -> String {
+        let fail = |e: &Value| {
+            e["message"]
+                .as_str()
+                .unwrap_or("The provider reported an error.")
+                .to_string()
+        };
+        match v["type"].as_str().unwrap_or("") {
+            "response.output_text.delta" => {
+                let t = v["delta"].as_str().unwrap_or_default().to_string();
+                self.push_text(&t);
+                return t;
+            }
+            "response.refusal.delta" | "response.refusal.done" => {
+                self.stop = Some(Stop::Refused);
+            }
+            "response.output_item.done" => {
+                // Text has arrived already as deltas; take the rest whole.
+                let mut blocks = std::mem::take(&mut self.blocks);
+                if responses_item(&v["item"], &mut blocks, false) {
+                    self.stop = Some(Stop::Refused);
+                }
+                self.blocks = blocks;
+            }
+            "response.completed" | "response.incomplete" => {
+                let r = &v["response"];
+                self.usage = responses_usage(&r["usage"]);
+                if self.stop != Some(Stop::Refused) {
+                    self.stop = Some(responses_stop(r));
+                }
+            }
+            "response.failed" => {
+                self.error = Some(fail(&v["response"]["error"]));
+            }
+            "error" => {
+                let e = if v["error"].is_object() {
+                    &v["error"]
+                } else {
+                    v
+                };
+                self.error = Some(fail(e));
+            }
+            _ => {}
+        }
+        String::new()
     }
 
     fn feed_gemini(&mut self, v: &Value) -> String {
@@ -1143,7 +1407,8 @@ mod tests {
 
     #[test]
     fn openai_request_splits_tool_results() {
-        let r = build(ProviderKind::OpenAi, "", "k", "gpt-5.1", &req());
+        let r = build(ProviderKind::OpenRouter, "", "k", "openai/gpt-5.1", &req());
+        assert!(r.url.ends_with("/chat/completions"));
         let b = r.body.unwrap();
         let msgs = b["messages"].as_array().unwrap();
         assert_eq!(msgs[0]["role"], "system");
@@ -1155,7 +1420,8 @@ mod tests {
         assert_eq!(msgs[3]["tool_call_id"], "t1");
         assert_eq!(msgs[4]["content"], "Also, go slower.");
         assert_eq!(b["prompt_cache_key"], "lesson-1");
-        assert_eq!(b["reasoning_effort"], "high");
+        // Tools with reasoning effort are refused on Chat Completions.
+        assert!(b.get("reasoning_effort").is_none());
         assert_eq!(b["stream_options"]["include_usage"], true);
         assert_eq!(b["tools"][0]["function"]["parameters"]["type"], "object");
         // Ollama: no cache key, no stream options.
@@ -1209,7 +1475,7 @@ mod tests {
             "choices": [{"message": {"content": null, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "ask", "arguments": "{\"q\":\"y\"}"}}]}, "finish_reason": "tool_calls"}],
             "usage": {"prompt_tokens": 1000, "prompt_tokens_details": {"cached_tokens": 800}, "completion_tokens": 5},
         });
-        let r = parse(ProviderKind::OpenAi, &oai).unwrap();
+        let r = parse(ProviderKind::OpenRouter, &oai).unwrap();
         assert_eq!(r.stop, Stop::ToolUse);
         assert_eq!(
             r.usage,
@@ -1291,6 +1557,165 @@ mod tests {
             r#"data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#,
         );
         assert_eq!(s.finish().unwrap_err(), "Overloaded");
+    }
+
+    #[test]
+    fn openai_uses_the_responses_api() {
+        // The request that failed: tools plus reasoning effort.
+        let r = build(ProviderKind::OpenAi, "", "k", "gpt-6.2-sol", &req());
+        assert_eq!(r.url, "https://api.openai.com/v1/responses");
+        let b = r.body.unwrap();
+        assert!(b.get("messages").is_none());
+        assert!(b.get("reasoning_effort").is_none());
+        assert_eq!(b["instructions"], "Teach.");
+        assert_eq!(b["reasoning"]["effort"], "high");
+        assert_eq!(b["include"][0], "reasoning.encrypted_content");
+        assert_eq!(b["store"], false);
+        assert_eq!(b["max_output_tokens"], 1000);
+        assert_eq!(b["prompt_cache_key"], "lesson-1");
+        assert_eq!(b["prompt_cache_retention"], "24h");
+        assert_eq!(b["stream"], true);
+        assert_eq!(b["tools"][0]["name"], "ask");
+        assert_eq!(b["tools"][0]["parameters"]["required"][0], "q");
+        let input = b["input"].as_array().unwrap();
+        assert_eq!(input[0]["role"], "user");
+        assert_eq!(input[0]["content"][0]["type"], "input_text");
+        assert_eq!(input[1], json!({"role": "assistant", "content": "First:"}));
+        assert_eq!(input[2]["type"], "function_call");
+        assert_eq!(input[2]["call_id"], "t1");
+        assert_eq!(input[2]["arguments"], "{\"q\":\"What is speed?\"}");
+        assert_eq!(input[3]["type"], "function_call_output");
+        assert_eq!(input[3]["call_id"], "t1");
+        assert_eq!(input[3]["output"], "Distance over time");
+        assert_eq!(input[4]["content"][0]["text"], "Also, go slower.");
+        assert_eq!(input.len(), 5);
+
+        // Older chat models get no reasoning settings.
+        let b = build(ProviderKind::OpenAi, "", "k", "gpt-4.1", &req())
+            .body
+            .unwrap();
+        assert!(b.get("reasoning").is_none());
+        assert!(b.get("include").is_none());
+        for m in ["gpt-5.1", "o4-mini", "gpt-6.2-sol", "gpt-7"] {
+            assert!(openai_reasons(m), "{m}");
+        }
+        for m in [
+            "gpt-4o",
+            "gpt-5-chat-latest",
+            "chatgpt-4o-latest",
+            "gpt-3.5-turbo",
+        ] {
+            assert!(!openai_reasons(m), "{m}");
+        }
+    }
+
+    #[test]
+    fn openai_reasoning_goes_back_with_tool_results() {
+        let answer = json!({
+            "status": "completed",
+            "output": [
+                {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "ENC", "status": "completed"},
+                {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Let's start.", "annotations": []}]},
+                {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "ask", "arguments": "{\"q\":\"x\"}", "status": "completed"},
+            ],
+            "usage": {"input_tokens": 1000, "input_tokens_details": {"cached_tokens": 600}, "output_tokens": 50},
+        });
+        let r = parse(ProviderKind::OpenAi, &answer).unwrap();
+        assert_eq!(r.stop, Stop::ToolUse);
+        assert_eq!(r.text(), "Let's start.");
+        assert_eq!(
+            r.usage,
+            Usage {
+                input: 400,
+                cache_read: 600,
+                cache_write: 0,
+                output: 50
+            }
+        );
+        assert!(
+            matches!(&r.blocks[2], Block::ToolUse { id, input, .. } if id == "call_1" && input["q"] == "x")
+        );
+
+        let mut q = req();
+        q.messages = vec![
+            Message::user("Teach me."),
+            Message {
+                role: Role::Assistant,
+                blocks: r.blocks.clone(),
+            },
+            Message {
+                role: Role::User,
+                blocks: vec![Block::ToolResult {
+                    id: "call_1".into(),
+                    name: "ask".into(),
+                    content: "y".into(),
+                    is_error: false,
+                }],
+            },
+        ];
+        let b = build(ProviderKind::OpenAi, "", "k", "gpt-6.2-sol", &q)
+            .body
+            .unwrap();
+        let input = b["input"].as_array().unwrap();
+        assert_eq!(input[1]["type"], "reasoning");
+        assert_eq!(input[1]["encrypted_content"], "ENC");
+        assert!(input[1].get("status").is_none());
+        assert_eq!(input[2]["content"], "Let's start.");
+        assert_eq!(input[3]["call_id"], "call_1");
+        assert_eq!(input[4]["type"], "function_call_output");
+        // Not to a model that can't take it, nor to another provider.
+        let b = build(ProviderKind::OpenAi, "", "k", "gpt-4.1", &q)
+            .body
+            .unwrap();
+        assert_eq!(b["input"][1]["content"], "Let's start.");
+        assert_eq!(openai_messages(&q).len(), 4);
+
+        let cut = json!({"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}, "output": [], "usage": {}});
+        assert_eq!(
+            parse(ProviderKind::OpenAi, &cut).unwrap().stop,
+            Stop::MaxTokens
+        );
+    }
+
+    #[test]
+    fn reads_openai_response_streams() {
+        let mut s = Stream::new(ProviderKind::OpenAi);
+        let lines = [
+            "event: response.created",
+            r#"data: {"type":"response.created","response":{"status":"in_progress","output":[]}}"#,
+            r#"data: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"ENC"}}"#,
+            r#"data: {"type":"response.output_item.added","output_index":1,"item":{"type":"message","content":[]}}"#,
+            r#"data: {"type":"response.output_text.delta","output_index":1,"content_index":0,"delta":"Wha"}"#,
+            r#"data: {"type":"response.output_text.delta","output_index":1,"content_index":0,"delta":"t next?"}"#,
+            r#"data: {"type":"response.output_item.done","output_index":1,"item":{"type":"message","content":[{"type":"output_text","text":"What next?"}]}}"#,
+            r#"data: {"type":"response.function_call_arguments.delta","output_index":2,"delta":"{\"q\""}"#,
+            r#"data: {"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","call_id":"call_9","name":"ask","arguments":"{\"q\":\"why\"}"}}"#,
+            r#"data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":40,"output_tokens":9}}}"#,
+        ];
+        let shown: String = lines.iter().map(|l| s.feed(l)).collect();
+        assert_eq!(shown, "What next?");
+        let r = s.finish().unwrap();
+        assert_eq!(r.stop, Stop::ToolUse);
+        assert_eq!(r.blocks.len(), 3);
+        assert!(matches!(
+            &r.blocks[0],
+            Block::Opaque {
+                provider: ProviderKind::OpenAi,
+                ..
+            }
+        ));
+        assert_eq!(r.text(), "What next?");
+        assert!(
+            matches!(&r.blocks[2], Block::ToolUse { id, input, .. } if id == "call_9" && input["q"] == "why")
+        );
+        assert_eq!(r.usage.output, 9);
+
+        let mut s = Stream::new(ProviderKind::OpenAi);
+        s.feed(r#"data: {"type":"error","code":"server_error","message":"Try again"}"#);
+        assert_eq!(s.finish().unwrap_err(), "Try again");
+        let mut s = Stream::new(ProviderKind::OpenAi);
+        s.feed(r#"data: {"type":"response.failed","response":{"status":"failed","error":{"code":"x","message":"Bad tools"}}}"#);
+        assert_eq!(s.finish().unwrap_err(), "Bad tools");
     }
 
     #[test]

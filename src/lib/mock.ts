@@ -1114,7 +1114,7 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     const cost = aiCharge(0.004);
     const ask = turns[turns.length - 1].text.toLowerCase();
     const openPath = /^(?:The note|The topic page for|The topic|The PDF|The file) (.+?)[/.]?(?::\n|$)/m.exec(open)?.[1] ?? "";
-    const step = (op: string, f: Record<string, unknown> = {}) => ({ op, path: "", parent: "", name: "", before: "", names: [], text: "", ...f });
+    const step = (op: string, f: Record<string, unknown> = {}) => ({ op, path: "", parent: "", name: "", before: "", names: [], text: "", answer: "", ...f });
     let reply = "In the browser preview the assistant only knows a few requests: re-organize, quiz me, make flashcards, summarize this note, and delete Calculus. Your connected model handles anything in the desktop app.";
     let steps: ReturnType<typeof step>[] = [];
     if (/look at|read|description/.test(ask)) {
@@ -1135,6 +1135,13 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     } else if (/quiz/.test(ask)) {
       reply = "Starting a quiz.";
       steps = [step("quiz", { path: dirs.has(openPath) ? openPath : "Biology/Cell Biology" })];
+    } else if (/add (?:these )?(?:cards|flashcards)|unique/.test(ask)) {
+      reply = "I'll add two cards and a question to Cell Biology.";
+      steps = [
+        step("add_card", { parent: "Biology/Cell Biology", text: "What does ATP stand for?", answer: "Adenosine triphosphate" }),
+        step("add_card", { parent: "Biology/Cell Biology", text: "$(c)'$", answer: "$0$" }),
+        step("add_question", { parent: "Biology/Cell Biology", text: "Which organelle makes ATP?", names: ["Nucleus", "Mitochondrion"], answer: "Mitochondrion" }),
+      ];
     } else if (/flashcard|cards/.test(ask)) {
       reply = "Opening the flashcard writer for this note.";
       steps = [step("make_cards", { path: openPath.endsWith(".md") ? openPath : "Biology/Cell Biology/Mitosis/Mitosis.md" })];

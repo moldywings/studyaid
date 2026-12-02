@@ -212,10 +212,14 @@ answers with a short reply and a list of steps from a fixed set:
 - library changes: `create_topic`, `create_note`, `append_note`, `rename`, `move`, `reorder`, `trash`;
 - things to open: `open`, `study`, `quiz`, `exam`, `make_cards`, `make_questions` (the last two open the usual
   card or question writer, so its own confirm and review still apply);
+- new study items: `add_card` (front in `text`, back in `answer`) and `add_question` (multiple choice when `names`
+  lists choices, true/false for a true or false answer, else short answer), each into the topic in `parent`, so the
+  assistant can turn what it has read into cards placed under the right topics. Undo trashes them;
 - `look` at a note, topic or PDF (`look.rs`): the app fetches it and asks again with what it saw in a
   `<looked_at>` block, up to 3 rounds of at most 8 looks. A note comes with its links and where they go; a topic with
-  its own note (the overview page), its prerequisites, related topics, what needs it, and what's inside it; a PDF
-  with its saved text. So the assistant never has to ask you to paste something that's already in your library.
+  its own note (the overview page), its prerequisites, related topics, what needs it, what's inside it and its own
+  flashcards and practice questions (so it doesn't add duplicates); a PDF with its text (read on the spot if it
+  hasn't been yet); or any text file. So the assistant never has to ask you to paste something that's already in your library.
 
 Nothing in the library changes until you approve. The app first tries the steps in order against a model of the
 library (`src/lib/assistant.ts`), so a step that can't work (a missing topic, a name that's taken, a topic moved into

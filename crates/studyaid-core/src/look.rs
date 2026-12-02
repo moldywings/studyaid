@@ -52,7 +52,12 @@ impl Vault {
                 match extension(path).as_str() {
                     "md" => self.look_note(path)?,
                     "pdf" => self.look_pdf(path),
-                    _ => format!("The file {path}. Its contents can't be read as text."),
+                    _ => match fs::read(&abs).ok().and_then(|b| String::from_utf8(b).ok()) {
+                        Some(text) if !text.contains('\0') => {
+                            format!("The file {path}:\n{}", text.trim())
+                        }
+                        _ => format!("The file {path}. Its contents can't be read as text."),
+                    },
                 }
             }
         } else {
@@ -198,6 +203,47 @@ impl Vault {
         } else {
             out.push_str(&format!("\n\nInside it:\n{}", inside.join("\n")));
         }
+        // Its own cards and questions, so the assistant can see what's there.
+        let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let short = |s: String| {
+            if s.chars().count() > 160 {
+                format!("{}…", s.chars().take(160).collect::<String>())
+            } else {
+                s
+            }
+        };
+        if let Ok(cards) = self.list_cards(topic, false) {
+            if !cards.is_empty() {
+                let lines: Vec<String> = cards
+                    .iter()
+                    .take(80)
+                    .map(|c| {
+                        format!(
+                            "- {} → {}",
+                            short(one_line(&c.front)),
+                            short(one_line(&c.back))
+                        )
+                    })
+                    .collect();
+                out.push_str(&format!(
+                    "\n\nIts flashcards (front → back):\n{}",
+                    lines.join("\n")
+                ));
+            }
+        }
+        if let Ok(qs) = self.list_questions(topic, false) {
+            if !qs.is_empty() {
+                let lines: Vec<String> = qs
+                    .iter()
+                    .take(60)
+                    .map(|q| format!("- {}", short(one_line(&q.prompt))))
+                    .collect();
+                out.push_str(&format!(
+                    "\n\nIts practice questions:\n{}",
+                    lines.join("\n")
+                ));
+            }
+        }
         Ok(out)
     }
 }
@@ -225,12 +271,32 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.path().join("Math/Calculus 1/Worksheet.pdf"), b"%PDF").unwrap();
+        fs::write(dir.path().join("Math/Calculus 1/List.txt"), "Chain rule\n").unwrap();
+        v.save_card(
+            &crate::cards::CardInput {
+                path: None,
+                topic: "Math/Calculus 1".into(),
+                front: "$(c)'$".into(),
+                back: "0".into(),
+                source: None,
+            },
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+        )
+        .unwrap();
 
         let t = v.look("Math/Calculus 1").unwrap();
         assert!(t.contains("MAC2281, following Stewart."), "{t}");
         assert!(t.contains("Needs first: Math/Precalculus"), "{t}");
         assert!(t.contains("- the topic Math/Calculus 1/Exam 1"), "{t}");
         assert!(t.contains("- the PDF Math/Calculus 1/Worksheet.pdf"), "{t}");
+        assert!(
+            t.contains("Its flashcards (front → back):\n- $(c)'$ → 0"),
+            "{t}"
+        );
+        assert!(v
+            .look("Math/Calculus 1/List.txt")
+            .unwrap()
+            .contains("Chain rule"));
         assert!(
             t.contains("[[Limits]] goes to Math/Calculus 1/Exam 1/Limits.md"),
             "{t}"

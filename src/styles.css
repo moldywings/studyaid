@@ -3669,3 +3669,27 @@ h1 .graded-pill {
     flex: 1 1 100%;
   }
 }
+
+.assistant-card {
+  margin: 4px 0 2px 22px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.assistant-card-side {
+  padding: 4px 8px;
+}
+.assistant-card-side.is-back {
+  border-top: 1px dashed var(--border);
+  color: var(--text-muted);
+}
+.assistant-card .markdown p {
+  margin: 0;
+}
+.assistant-card ul {
+  margin: 0;
+  padding: 2px 8px 4px 26px;
+}
+.assistant-card li.is-correct {
+  color: var(--success);
+}

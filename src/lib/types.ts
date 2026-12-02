@@ -438,7 +438,9 @@ export type AssistantOp =
   | "exam"
   | "make_cards"
   | "make_questions"
-  | "look";
+  | "look"
+  | "add_card"
+  | "add_question";
 
 /** A step the assistant proposes. Unused fields are empty. */
 export interface AssistantStep {
@@ -449,6 +451,8 @@ export interface AssistantStep {
   before: string;
   names: string[];
   text: string;
+  /** A new card's back, or a new question's answer (for multiple choice, the correct choice from `names`). */
+  answer: string;
 }
 
 export interface AssistantTurn {

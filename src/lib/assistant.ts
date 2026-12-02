@@ -3,10 +3,11 @@
 // and carrying steps out with a record that undoes them.
 
 import { api } from "./api";
+import { readPdfText } from "./searchable";
 import { baseName, extOf, joinPath, parentOf, stripExt } from "./paths";
-import type { AssistantOp, AssistantStep, TreeNode } from "./types";
+import type { AssistantOp, AssistantStep, QuestionFields, TreeNode } from "./types";
 
-const CHANGES: AssistantOp[] = ["create_topic", "create_note", "append_note", "rename", "move", "reorder", "trash"];
+const CHANGES: AssistantOp[] = ["create_topic", "create_note", "append_note", "rename", "move", "reorder", "trash", "add_card", "add_question"];
 
 /** Steps that change the library, which need the student's OK. */
 export const changesLibrary = (s: AssistantStep) => CHANGES.includes(s.op);
@@ -38,6 +39,20 @@ export function outline(tree: TreeNode[]): string {
   return lines.length ? lines.join("\n") : "(The library is empty.)";
 }
 
+/** What the assistant sees of a note, topic, PDF or text file. A PDF whose
+ *  text hasn't been read yet is read here first. */
+export async function lookAt(path: string): Promise<string> {
+  const seen = await api.look(path);
+  if (extOf(path) !== "pdf" || !/hasn't read its text yet/.test(seen)) return seen;
+  try {
+    const pages = await readPdfText(await api.readBytes(path));
+    await api.savePdfText(path, pages);
+    return await api.look(path);
+  } catch {
+    return seen;
+  }
+}
+
 /** What the student has open, with a note's text. */
 export async function describeOpen(kind: string | null, path: string | null): Promise<string> {
   if (!kind || path === null) return "";
@@ -46,10 +61,11 @@ export async function describeOpen(kind: string | null, path: string | null): Pr
     case "topic":
     case "pdf":
       // The same view the assistant gets when it looks at something.
-      return api.look(path).catch(() => (kind === "topic" ? `The topic page for ${path}/` : `The file ${path}`));
+      return lookAt(path).catch(() => (kind === "topic" ? `The topic page for ${path}/` : `The file ${path}`));
     case "image":
+      return `The picture ${path}`;
     case "file":
-      return `The file ${path}`;
+      return lookAt(path).catch(() => `The file ${path}`);
     case "study":
     case "practice":
       return `Reviewing flashcards in ${path || "all topics"}`;
@@ -258,6 +274,19 @@ export function plan(steps: AssistantStep[], tree: TreeNode[]): PlannedStep[] {
         label = `Write ${step.op === "make_cards" ? "flashcards" : "practice questions"} from ${nameOf(path)}`;
         needs(path, "note");
         break;
+      case "add_card":
+        label = `Add a flashcard to ${nameOf(parent)}`;
+        if (!parent) problem = "cards go inside a subject or topic";
+        needs(parent, "topic");
+        if (!problem && !step.answer.trim()) problem = "it has no back";
+        break;
+      case "add_question":
+        label = `Add a practice question to ${nameOf(parent)}`;
+        if (!parent) problem = "questions go inside a subject or topic";
+        needs(parent, "topic");
+        if (!problem && !step.answer.trim()) problem = "it has no answer";
+        if (!problem && step.names.length && !step.names.includes(step.answer)) problem = "its answer isn't one of the choices";
+        break;
     }
     return { step, label, problem };
   });
@@ -300,6 +329,16 @@ async function topicsIn(parent: string): Promise<string[]> {
 
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** A practice question from an add_question step: multiple choice when it
+ *  lists choices, true/false for a true or false answer, else short answer. */
+export function questionFields(s: AssistantStep): QuestionFields {
+  const base = { prompt: s.text.trim(), choices: [], answer: "", explanation: "", variables: [], conditions: [], decimals: null, unit: null };
+  const answer = s.answer.trim();
+  if (s.names.length) return { ...base, kind: "multiple-choice", choices: s.names.map((text) => ({ text, correct: text === answer })) };
+  if (/^(true|false)$/i.test(answer)) return { ...base, kind: "true-false", answer: answer.toLowerCase() };
+  return { ...base, kind: "short-answer", answer };
 }
 
 /** Carries out the library changes in order. Stops at the first failure;
@@ -355,6 +394,16 @@ export async function applyChanges(steps: AssistantStep[]): Promise<ApplyResult>
           const names = s.names.map(baseName).filter((n) => old.includes(n));
           await api.setOrder(s.parent, [...new Set([...names, ...old])]);
           r.undo.push({ kind: "order", parent: s.parent, names: old });
+          break;
+        }
+        case "add_card": {
+          const card = await api.saveCard({ path: null, topic: s.parent, front: s.text.trim(), back: s.answer.trim(), source: null });
+          r.undo.push({ kind: "trash", path: card.path });
+          break;
+        }
+        case "add_question": {
+          const q = await api.saveQuestion({ ...questionFields(s), path: null, topic: s.parent, source: null });
+          r.undo.push({ kind: "trash", path: q.path });
           break;
         }
         case "trash": {

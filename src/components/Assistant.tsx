@@ -4,6 +4,7 @@ import {
   applyChanges,
   changesLibrary,
   describeOpen,
+  lookAt,
   outline,
   plan,
   undoChanges,
@@ -188,7 +189,7 @@ export default function Assistant({
           say({ text: `Looking at ${looks.map((s) => s.path.split("/").pop()).join(", ")}…`, quiet: true });
           for (const s of looks) {
             seen.add(s.path);
-            const body = await api.look(s.path).catch((e) => `Couldn't open ${s.path}: ${message(e)}`);
+            const body = await lookAt(s.path).catch((e) => `Couldn't open ${s.path}: ${message(e)}`);
             looked += `${body}\n\n`;
           }
           continue;
@@ -390,6 +391,27 @@ function Plan({
                 <summary className="muted small">Text</summary>
                 <pre className="assistant-text">{s.step.text.trim()}</pre>
               </details>
+            ) : null}
+            {s.step.op === "add_card" || s.step.op === "add_question" ? (
+              <div className="assistant-card small">
+                <div className="assistant-card-side">
+                  <Markdown text={s.step.text} sourcePath={s.step.parent} />
+                </div>
+                {s.step.names.length > 0 && (
+                  <ul>
+                    {s.step.names.map((c, j) => (
+                      <li key={j} className={c === s.step.answer ? "is-correct" : ""}>
+                        <Markdown text={c} sourcePath={s.step.parent} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {!s.step.names.length && (
+                  <div className="assistant-card-side is-back">
+                    <Markdown text={s.step.answer} sourcePath={s.step.parent} />
+                  </div>
+                )}
+              </div>
             ) : null}
             {s.problem && m.ticked![i] && <div className="small ai-error">Can't do this: {s.problem}.</div>}
           </li>

@@ -55,10 +55,12 @@ pub enum Op {
     MakeCards,
     MakeQuestions,
     Look,
+    AddCard,
+    AddQuestion,
 }
 
 impl Op {
-    pub const ALL: [Op; 14] = [
+    pub const ALL: [Op; 16] = [
         Op::CreateTopic,
         Op::CreateNote,
         Op::AppendNote,
@@ -73,6 +75,8 @@ impl Op {
         Op::MakeCards,
         Op::MakeQuestions,
         Op::Look,
+        Op::AddCard,
+        Op::AddQuestion,
     ];
 
     pub fn id(self) -> &'static str {
@@ -91,6 +95,8 @@ impl Op {
             Op::MakeCards => "make_cards",
             Op::MakeQuestions => "make_questions",
             Op::Look => "look",
+            Op::AddCard => "add_card",
+            Op::AddQuestion => "add_question",
         }
     }
 }
@@ -113,6 +119,9 @@ pub struct Step {
     pub names: Vec<String>,
     #[serde(default)]
     pub text: String,
+    /// A new card's back, or a new question's answer.
+    #[serde(default)]
+    pub answer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,9 +148,10 @@ fn schema() -> Value {
                         "name": {"type": "string"},
                         "before": {"type": "string"},
                         "names": {"type": "array", "items": {"type": "string"}},
-                        "text": {"type": "string"}
+                        "text": {"type": "string"},
+                        "answer": {"type": "string"}
                     },
-                    "required": ["op", "path", "parent", "name", "before", "names", "text"],
+                    "required": ["op", "path", "parent", "name", "before", "names", "text", "answer"],
                     "additionalProperties": false
                 }
             }
@@ -167,19 +177,21 @@ Steps, and the fields each one uses (leave the others empty: "" or []):
 - "study": review the flashcards that are due in the topic at "path" ("" for all topics).
 - "quiz": a quiz on the practice questions in the topic at "path".
 - "exam": set up an exam; "names" lists the paths of the topics it covers.
-- "make_cards" / "make_questions": write flashcards or practice questions from the note at "path"; the app asks the student how many.
-- "look": see what's at "path" before answering: a note's text and where its links go; a topic's own note (its overview page, often with a course or exam description), its prerequisites, related topics, what needs it first and what's inside it; or a PDF's text. Use it whenever answering needs the content of notes, overviews, links or PDFs you haven't seen. Answer with only "look" steps (up to 8, everything you need at once) and a short reply saying what you're looking at; the app sends their contents back in <looked_at> and asks again. You get at most 3 rounds of looking. Never tell the student to paste something that's in their library: look at it.
+- "make_cards" / "make_questions": open the app's flashcard or question writer on the note at "path"; the app asks the student how many. Use these when the student wants cards made from a whole note and hasn't said what goes on them.
+- "add_card": add one flashcard to the topic "parent": "text" is its front, "answer" its back (Markdown, LaTeX between $...$). Use one step per card. Use this when the student tells you what the cards should say, or asks you to turn something you've seen (a note, a PDF, a table) into cards, and put each card in the topic it belongs to.
+- "add_question": add one practice question to the topic "parent": "text" is the question and "answer" its answer. For multiple choice, "names" lists the choices and "answer" is the correct one, copied exactly; otherwise leave "names" empty ("true" or "false" as the answer makes a true/false question, anything else a short answer).
+- "look": see what's at "path" before answering: a note's text and where its links go; a topic's own note (its overview page, often with a course or exam description), its prerequisites, related topics, what needs it first, what's inside it, and its flashcards and practice questions (so you can avoid adding ones it already has); a PDF's text; or a text file. Use it whenever answering needs the content of notes, overviews, links or PDFs you haven't seen. Answer with only "look" steps (up to 8, everything you need at once) and a short reply saying what you're looking at; the app sends their contents back in <looked_at> and asks again. You get at most 3 rounds of looking. Never tell the student to paste something that's in their library: look at it.
 
 Steps run in order, and later steps see the effect of earlier ones: after creating "Biology/Genetics", you can move things into it, and after a rename or move, use the new path. Use the exact paths from the outline. Each topic has its own note ("its note" in the outline, named after the topic), shown as the topic's page; it moves and renames with its topic, so don't move, rename or trash it on its own, but you can add to it.
 
 When re-organizing, keep every note, file and topic: group, move, rename and reorder rather than delete, and keep names the student chose unless asked to change them. Don't invent topics that have nothing to go in them unless asked. "These" or "this" usually means what the student has open, or the subject it belongs to.
 
-The student approves library changes before they happen and can undo them, so propose the whole change at once rather than asking permission first. If the request is unclear or would mean deleting work, ask in the reply and leave "steps" empty. If you can't do something with these steps (for example, changing a PDF), say so plainly.
+The student approves library changes before they happen and can undo them, so propose the whole change at once rather than asking permission first. If the request is unclear or would mean deleting work, ask in the reply and leave "steps" empty. If you can't do something with these steps (for example, changing a PDF or seeing a picture), say so plainly; but you can read every note, PDF and text file and add flashcards and questions anywhere, so never say you can't.
 
 The reply is shown in a chat panel: one to three short sentences in plain language, saying what the steps will do or answering the question. Use Markdown only when it helps, and LaTeX between $...$ for math. Don't list the steps in the reply; the app shows them.
 
 Answer with JSON only, in exactly this shape:
-{"reply": "...", "steps": [{"op": "move", "path": "...", "parent": "...", "name": "", "before": "", "names": [], "text": ""}]}"#;
+{"reply": "...", "steps": [{"op": "move", "path": "...", "parent": "...", "name": "", "before": "", "names": [], "text": "", "answer": ""}]}"#;
 
 /// Cuts text to at most `max` characters (on a character boundary), marking
 /// the cut.
@@ -282,12 +294,21 @@ pub fn parse(text: &str) -> Result<Answer, String> {
             s.parent = clean_path(&s.parent);
             s.before = s.before.trim().to_string();
             s.name = s.name.trim().to_string();
-            s.names = s
-                .names
-                .iter()
-                .map(|n| clean_path(n))
-                .filter(|n| !n.is_empty())
-                .collect();
+            s.names = if s.op == Op::AddQuestion {
+                // Choices, not paths.
+                s.names
+                    .iter()
+                    .map(|n| n.trim().to_string())
+                    .filter(|n| !n.is_empty())
+                    .collect()
+            } else {
+                s.names
+                    .iter()
+                    .map(|n| clean_path(n))
+                    .filter(|n| !n.is_empty())
+                    .collect()
+            };
+            s.answer = s.answer.trim().to_string();
             s
         })
         .filter(|s| match s.op {
@@ -303,6 +324,15 @@ pub fn parse(text: &str) -> Result<Answer, String> {
             | Op::Look => !s.path.is_empty(),
             Op::Reorder | Op::Exam => !s.names.is_empty(),
             Op::Study => true,
+            Op::AddCard => {
+                !s.parent.is_empty() && !s.text.trim().is_empty() && !s.answer.is_empty()
+            }
+            Op::AddQuestion => {
+                !s.parent.is_empty()
+                    && !s.text.trim().is_empty()
+                    && !s.answer.is_empty()
+                    && (s.names.is_empty() || (s.names.len() >= 2 && s.names.contains(&s.answer)))
+            }
         })
         // The same step twice is a slip.
         .filter(|s| seen.insert(serde_json::to_string(s).unwrap_or_default()))
@@ -374,6 +404,22 @@ mod tests {
         let c = cut(&s, 5, "cut");
         assert!(c.starts_with("éé"));
         assert!(c.ends_with("[cut]"));
+    }
+
+    #[test]
+    fn parses_cards_and_questions() {
+        let a = parse(r#"{"reply": "Added.", "steps": [
+            {"op": "add_card", "path": "", "parent": "Math/Derivatives", "name": "", "before": "", "names": [], "text": "$(c)'$", "answer": "0"},
+            {"op": "add_card", "path": "", "parent": "Math/Derivatives", "name": "", "before": "", "names": [], "text": "No back", "answer": ""},
+            {"op": "add_question", "path": "", "parent": "Math", "name": "", "before": "", "names": [" 1 ", "2"], "text": "1+1?", "answer": "2"},
+            {"op": "add_question", "path": "", "parent": "Math", "name": "", "before": "", "names": ["1", "3"], "text": "1+1?", "answer": "2"},
+            {"op": "add_question", "path": "", "parent": "Math", "name": "", "before": "", "names": [], "text": "Is 2 even?", "answer": "true"}
+        ]}"#)
+        .unwrap();
+        assert_eq!(a.steps.len(), 3);
+        assert_eq!(a.steps[0].answer, "0");
+        assert_eq!(a.steps[1].names, vec!["1", "2"]);
+        assert_eq!(a.steps[2].answer, "true");
     }
 
     #[test]

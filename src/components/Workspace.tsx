@@ -19,6 +19,7 @@ import Assistant from "./Assistant";
 import { ScanModal, type ScanRequest } from "./Scan";
 import AddLinkModal from "./AddLink";
 import ImportChatModal from "./ImportChat";
+import { InstallPackModal, sharePack } from "./SharePack";
 import GraphView from "./GraphView";
 import PrereqView from "./PrereqView";
 import { openExternal } from "../lib/external";
@@ -135,6 +136,10 @@ export interface WorkspaceActions {
   addLink(topic: string): void;
   /** A study chat with another AI, read for weak points (no topic: the AI picks). */
   importChat(topic: string | null): void;
+  /** Saves a topic, with everything in it, as one file to share. */
+  sharePack(topic: string): Promise<void>;
+  /** Adds a shared topic from a file (asks for one when none is given). */
+  addSharedTopic(file?: string | null, parent?: string): Promise<void>;
   /** Opens a video's note at a moment (or YouTube, if it isn't in the library). */
   openVideo(id: string, seconds: number): Promise<void>;
   /** Opens or closes the assistant panel. */
@@ -278,6 +283,7 @@ export default function Workspace({
   const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
   const [linkTopic, setLinkTopic] = useState<string | null>(null);
   const [chatTopic, setChatTopic] = useState<string | null | undefined>(undefined);
+  const [packReq, setPackReq] = useState<{ file: string; parent?: string } | null>(null);
   const nextId = useRef(1);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -552,6 +558,18 @@ export default function Workspace({
     importChat(topic) {
       setChatTopic(topic);
     },
+    async sharePack(topic) {
+      try {
+        const msg = await sharePack(topic);
+        if (msg) d.toast(msg);
+      } catch (e) {
+        d.toast(`Couldn't share ${baseName(topic)}: ${e instanceof Error ? e.message : e}`, true);
+      }
+    },
+    async addSharedTopic(file, parent) {
+      const f = file ?? (await dialogs.pickPack());
+      if (f) setPackReq({ file: f, parent });
+    },
     async openVideo(id, seconds) {
       const hits = await api.search(`v=${id}`).catch(() => []);
       for (const h of hits.filter((h) => h.kind === "note")) {
@@ -607,6 +625,26 @@ export default function Workspace({
   };
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+
+  // A shared topic double-clicked in the file manager, before or while the app runs.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void api
+      .pendingPack()
+      .then((f) => f && setPackReq({ file: f }))
+      .catch(() => {});
+    if (inTauri)
+      void import("@tauri-apps/api/event").then(({ listen }) =>
+        listen<string>("pack-opened", () => {
+          void api.pendingPack().then((f) => f && setPackReq({ file: f }));
+        }).then((un) => (gone ? un() : (stop = un))),
+      );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, []);
 
   // The web view's own right-click menu (Back, Refresh, Print...) would
   // reload or leave the app, so it only shows where it helps: on text
@@ -826,6 +864,7 @@ export default function Workspace({
       />
       {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
       {linkTopic !== null && <AddLinkModal topic={linkTopic} actions={actions} onClose={() => setLinkTopic(null)} />}
+      {packReq && <InstallPackModal file={packReq.file} initialParent={packReq.parent} tree={tree} actions={actions} onClose={() => setPackReq(null)} />}
       {chatTopic !== undefined && <ImportChatModal topic={chatTopic} tree={tree} actions={actions} onClose={() => setChatTopic(undefined)} />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
       {generateReq && (

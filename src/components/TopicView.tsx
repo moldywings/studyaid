@@ -92,6 +92,9 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             Import chat
           </button>
           <button onClick={() => actions.newTopic(topic)}>New topic</button>
+          <button onClick={() => void actions.sharePack(topic)} title="Save this topic and everything in it as one file you can send to someone. Graded work and imported chats stay with you.">
+            Share
+          </button>
         </div>
         <div className="segmented" role="tablist">
           <button role="tab" aria-selected={section === "overview"} className={section === "overview" ? "is-active" : ""} onClick={() => setSection("overview")}>

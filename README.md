@@ -47,6 +47,9 @@ the same folder in Obsidian, and everything stays readable even without the app.
   shows too, chain together, and loops are refused. See a topic's chain from foundations to advanced, take a "Review
   prerequisites" exam (direct or the whole chain, past exam problems included), and get a hint when a weak topic's
   prerequisites are weak too.
+- **Share topics:** save a topic and everything in it (notes, PDFs, flashcards, questions, exams, links) as one
+  `.studypack` file to send to a classmate. They double-click it to add it to their library. Your graded work,
+  imported chats and review history stay with you.
 - **Chats with other AIs:** studied with ChatGPT? Paste the chat (or its share link) into "Import chat". Your AI
   finds what you struggled with and what you got right, saves the chat as a note, and those points count in your
   weak areas, with cards or practice questions on them a click away.

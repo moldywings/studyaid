@@ -9,6 +9,8 @@ import * as Q from "./mockQuestions";
 import * as G from "./mockGraph";
 
 const files = new Map<string, string | Uint8Array>();
+const packs = new Map<string, { info: { format: number; name: string; exported: string; counts: Record<string, number>; order: Record<string, string[]> }; files: [string, string | Uint8Array][] }>();
+let lastPack: string | null = null;
 const dirs = new Set<string>([""]);
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let vaultOpen = true;
@@ -728,6 +730,67 @@ const commands: Record<string, (a: any) => unknown> = {
     return readExam(path);
   },
   exam_runs: () => examRuns(),
+  // Shared topics: kept in memory, keyed by the made-up file path.
+  export_pack: ({ topic, dest }: { topic: string; dest: string }) => {
+    const name = base(topic);
+    const counts = { topics: 0, notes: 0, files: 0, cards: 0, questions: 0, exams: 0 };
+    let graded = 0;
+    let chats = 0;
+    const isGraded = (d: string) => d.split("/").includes("Exams") && /^graded: true$/m.test((files.get(`${d}/${base(d)}.md`) as string | undefined) ?? "");
+    const gradedDirs = [...dirs].filter((d) => d.startsWith(`${topic}/`) && isGraded(d));
+    graded = gradedDirs.length;
+    for (const d of dirs) {
+      if (!d.startsWith(`${topic}/`) || gradedDirs.some((g) => d === g || d.startsWith(`${g}/`))) continue;
+      const segs = d.slice(topic.length + 1).split("/");
+      if (base(parent(parent(d))) === "Exams") counts.exams++;
+      else if (!segs.some((x) => ["Cards", "Questions", "Attachments", "Exams", "My exams", "Past exams"].includes(x))) counts.topics++;
+    }
+    const out: [string, string | Uint8Array][] = [];
+    for (const [f, data] of files) {
+      if (!f.startsWith(`${topic}/`) || gradedDirs.some((g) => f.startsWith(`${g}/`))) continue;
+      const rel = f.slice(topic.length + 1);
+      let body = data;
+      if (typeof data === "string" && f.endsWith(".md")) {
+        const dir = base(parent(f));
+        if (dir === "Cards" || dir === "Questions") {
+          if (dir === "Cards") counts.cards++;
+          else counts.questions++;
+          body = data.replace(/^(id|due|interval|ease|reps|lapses|last_reviewed):.*\n/gm, "");
+        } else if (/^chat: /m.test(data) && /^imported: /m.test(data)) {
+          chats++;
+          continue;
+        } else counts.notes++;
+      } else counts.files++;
+      out.push([rel, body]);
+    }
+    const info = { format: 1, name, exported: today(), counts, order: {} };
+    packs.set(dest, { info, files: out });
+    lastPack = dest;
+    return { info, gradedLeftOut: graded, chatsLeftOut: chats, embedsAdded: 0, bytes: out.reduce((n, [, b]) => n + (typeof b === "string" ? b.length : b.length), 0) };
+  },
+  read_pack: ({ file }: { file: string }) => {
+    const pk = packs.get(file);
+    if (!pk) fail(`${base(file)} isn't a StudyAid shared topic, or it's damaged.`);
+    return pk!.info;
+  },
+  install_pack: ({ file, parent: where }: { file: string; parent: string }) => {
+    const pk = packs.get(file);
+    if (!pk) fail(`${base(file)} isn't a StudyAid shared topic, or it's damaged.`);
+    const name = pk!.info.name;
+    let target = where ? `${where}/${name}` : name;
+    for (let n = 2; dirs.has(target); n++) target = where ? `${where}/${name} ${n}` : `${name} ${n}`;
+    const newName = base(target);
+    for (const [rel, body] of pk!.files) {
+      const r = rel === `${name}.md` ? `${newName}.md` : rel;
+      const path = `${target}/${r}`;
+      for (let d = parent(path); d && !dirs.has(d); d = parent(d)) dirs.add(d);
+      files.set(path, typeof body === "string" && /\/(Cards|Questions)\/[^/]+\.md$/.test(path) ? body.replace(/^---\n/, `---\nid: ${Math.random().toString(36).slice(2)}\n`) : body);
+    }
+    dirs.add(target);
+    return target;
+  },
+  pending_pack: () => null,
+  mock_last_pack: () => lastPack,
   review_preview: ({ path }: { path: string }) => {
     const s = parseCard(path).schedule;
     return {

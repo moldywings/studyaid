@@ -337,6 +337,25 @@ to `.studyaid/chats.jsonl` (one line per point, `path` = the note plus `#n`), wh
 answers: a struggle is a miss and a strength a right answer. Importing to the same note again replaces its points.
 The result offers cards or practice questions made from the struggles.
 
+### Shared topics
+
+A topic can be shared as one `.studypack` file ("Share" on its page, or right-click it in the sidebar;
+`pack.rs`). The file is a zip: `pack.json` (name, date, counts, the sidebar order inside) and `files/<Topic>/…`, the
+topic's folder. It holds the material only: notes, PDFs and other files, links, flashcards, practice questions,
+uploaded exams with their keys, prerequisites and key ideas. Pictures and files a note embeds from outside the topic
+are added to its `Attachments`, where links by name still find them. Nothing personal goes in: graded papers
+(exam folders with `graded: true`), imported study chats, and each card's review schedule and id are left out, and
+answers, scores, weak areas and app data in `.studyaid/` were never in the topic's folder. The tutor's learner data
+will stay out the same way.
+
+Adding one (double-click the file, which StudyAid registers, or "Add a shared topic" in the sidebar menus) shows what
+it holds and asks where to put it. A topic of the same name there gets a number ("Calculus 2", its own note renamed
+with it). Every entry is checked first (no paths outside the topic, no hidden files, at most 4 GB unpacked), cards
+and questions get new ids, and a failure removes what was written. A file opened while StudyAid runs is handed to
+the running window (single-instance plugin; on macOS through the Opened event).
+
+Files you add to a topic are always copied into the library, so deleting or moving the originals breaks nothing.
+
 ### Graph and prerequisites
 
 **Prerequisites** are a `prerequisites` property in the topic's own note (`Topic/Topic.md`), a list of wikilinks,

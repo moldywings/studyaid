@@ -341,6 +341,34 @@ export interface WeakAreas {
   papers: PaperStat[];
 }
 
+// ---- Shared topics -------------------------------------------------------
+
+export interface PackCounts {
+  topics: number;
+  notes: number;
+  files: number;
+  cards: number;
+  questions: number;
+  exams: number;
+}
+
+/** What a shared-topic file holds. */
+export interface PackInfo {
+  format: number;
+  name: string;
+  exported: string;
+  counts: PackCounts;
+  order: Record<string, string[]>;
+}
+
+export interface ExportResult {
+  info: PackInfo;
+  gradedLeftOut: number;
+  chatsLeftOut: number;
+  embedsAdded: number;
+  bytes: number;
+}
+
 // ---- Graph and prerequisites ----------------------------------------------
 
 /** "idea" dots are a topic's key ideas, added in the graph view. */

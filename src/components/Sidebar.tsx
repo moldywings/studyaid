@@ -5,6 +5,17 @@ import type { WorkspaceActions } from "./Workspace";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { SpendingBar } from "./Ai";
 
+/** Flashcards in a topic and every topic inside it. */
+const cardTotals = new WeakMap<TreeNode, number>();
+function totalCards(node: TreeNode): number {
+  let n = cardTotals.get(node);
+  if (n === undefined) {
+    n = node.cardCount + node.children.reduce((sum, c) => sum + (c.kind === "topic" ? totalCards(c) : 0), 0);
+    cardTotals.set(node, n);
+  }
+  return n;
+}
+
 const ICONS: Record<TreeNode["kind"], string> = {
   topic: "",
   note: "📝",
@@ -301,6 +312,8 @@ export default function Sidebar({
             { label: "Exam on this topic", onClick: () => actions.exam([node.path]) },
             { label: "Upload an exam…", onClick: () => actions.uploadExam(node.path) },
             { label: "Open in new tab", onClick: () => actions.open(node.path, { newTab: true, kind: "topic" }) },
+            { label: "Share as a file…", onClick: () => void actions.sharePack(node.path) },
+            { label: "Add a shared topic here…", onClick: () => void actions.addSharedTopic(null, node.path) },
             "separator",
             { label: "Rename", onClick: () => actions.rename(node.path) },
             { label: "Move to trash", danger: true, onClick: () => actions.trash(node.path) },
@@ -359,9 +372,16 @@ export default function Sidebar({
             <span className="tree-icon">{ICONS[node.kind]}</span>
           )}
           <span className="tree-label">{label}</span>
-          {isTopic && node.cardCount > 0 && (
-            <span className="tree-badge" title={`${node.cardCount} flashcards`}>
-              {node.cardCount}
+          {isTopic && totalCards(node) > 0 && (
+            <span
+              className="tree-badge"
+              title={
+                totalCards(node) === node.cardCount
+                  ? `${node.cardCount} flashcard${node.cardCount === 1 ? "" : "s"}`
+                  : `${totalCards(node)} flashcards in all, ${node.cardCount} directly in ${node.name}`
+              }
+            >
+              {totalCards(node)}
             </span>
           )}
           {isTopic && (
@@ -419,7 +439,11 @@ export default function Sidebar({
         }}
         onContextMenu={(e) => {
           e.preventDefault();
-          setMenu({ x: e.clientX, y: e.clientY, items: [{ label: "New subject", onClick: () => actions.newTopic("") }] });
+          setMenu({ x: e.clientX, y: e.clientY, items: [
+              { label: "New subject", onClick: () => actions.newTopic("") },
+              { label: "Add a shared topic…", onClick: () => void actions.addSharedTopic() },
+            ],
+          });
         }}
       >
         {tree.length === 0 ? (

@@ -19,6 +19,7 @@ pub mod known_vaults;
 pub mod links;
 pub mod look;
 pub mod order;
+pub mod pack;
 pub mod paths;
 pub mod pdftext;
 pub mod questions;

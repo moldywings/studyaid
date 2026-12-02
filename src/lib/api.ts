@@ -25,6 +25,8 @@ import type {
   ExamGroup,
   ExamPart,
   ExamQuestion,
+  ExportResult,
+  PackInfo,
   KeyQuestion,
   ExamRun,
   ExamSet,
@@ -181,6 +183,14 @@ export const api = {
   setExamKeyExam: (path: string, keyExam: string | null) => call<ExamSet>("set_exam_key_exam", { path, keyExam }),
   examRuns: () => call<ExamRun[]>("exam_runs"),
 
+  /** Writes a topic, with everything in it, to a shared-topic file at `dest`. */
+  exportPack: (topic: string, dest: string) => call<ExportResult>("export_pack", { topic, dest }),
+  readPack: (file: string) => call<PackInfo>("read_pack", { file }),
+  /** Adds a shared topic inside `parent` ("" for its own subject); returns its path. */
+  installPack: (file: string, parent: string) => call<string>("install_pack", { file, parent }),
+  /** A shared topic the app was opened with (double-clicked), once. */
+  pendingPack: () => call<string | null>("pending_pack"),
+
   graph: (withNotes: boolean) => call<Graph>("graph", { withNotes }),
   /** The graph view's saved settings and dot positions for this library (null if none). */
   /** What the assistant sees of a note, topic or PDF. */
@@ -259,6 +269,24 @@ export const dialogs = {
     if (!inTauri) return null;
     const { open } = await import("@tauri-apps/plugin-dialog");
     const r = await open({ directory: true, multiple: false, title });
+    return typeof r === "string" ? r : null;
+  },
+  /** Where to save a shared topic. In the browser preview, a made-up path. */
+  async savePack(name: string): Promise<string | null> {
+    if (!inTauri) return `Downloads/${name}.studypack`;
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const r = await save({ title: "Share this topic as a file", defaultPath: `${name}.studypack`, filters: [{ name: "StudyAid shared topic", extensions: ["studypack"] }] });
+    if (!r) return null;
+    return r.toLowerCase().endsWith(".studypack") ? r : `${r}.studypack`;
+  },
+  /** Picks a shared-topic file. In the browser preview, the last one made. */
+  async pickPack(): Promise<string | null> {
+    if (!inTauri) {
+      const mock = (globalThis as { __studyaidMock?: (cmd: string, args: unknown) => Promise<unknown> }).__studyaidMock;
+      return ((await mock?.("mock_last_pack", {})) as string | null) ?? null;
+    }
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const r = await open({ multiple: false, title: "Add a shared topic", filters: [{ name: "StudyAid shared topic", extensions: ["studypack"] }] });
     return typeof r === "string" ? r : null;
   },
   async pickFiles(title: string, extensions: string[]): Promise<string[]> {

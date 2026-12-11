@@ -709,6 +709,8 @@ const MODELED_SYSTEM: &str = r#"You write new exam problems for a student, close
 
 You get example problems, numbered. For each new problem, take one example as its model: keep the kind of question, its structure, the skill it tests, its difficulty and the style of its wording, but change the specifics (the numbers, functions, substances, objects or scenario) so it is a genuinely new problem, not a copy. Spread the new problems over the examples and their topics; base at most two new problems on the same example. Every problem needs a correct answer and a short explanation that shows the method.
 
+Write each problem as it would appear on an exam: don't mention in the problem, answer or explanation that it is modeled on, adapted from or taken from a past exam or example (the app shows where it came from after it's graded).
+
 Set "number" to the number of the example it's modeled on, and "topic" to that example's topic, copied exactly from the list of topics.
 
 When an example has a graph or chart (a "plot" or "chart" block, or a graph described in words or [brackets]), the new problem draws its own graph with a block, changed to match its new specifics; never describe it in words.

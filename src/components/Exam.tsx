@@ -90,6 +90,21 @@ async function examExamples(picked: string[]): Promise<Example[]> {
   return out;
 }
 
+/** Where a problem came from, shown with the results (not while taking
+ *  the exam): a past paper and its number there, or the past exam a new
+ *  AI problem was modeled on. */
+function origin(q: Question, paper: string | null, takingThatExam: boolean): string | null {
+  if (q.exam) {
+    const no = (q.number ?? "").trim();
+    if (takingThatExam) return paper ? `Question ${paper} on the paper.` : null;
+    return `From ${baseName(q.exam)}${no ? `, question ${no}` : ""}.`;
+  }
+  const m = /\[\[([^\]|]*\/Exams\/(?:My|Past) exams\/[^\]|]*)(?:\|([^\]]*))?\]\]/.exec(q.source ?? "");
+  if (m) return `A new problem modeled on ${m[2] || baseName(paths(m[1]))}.`;
+  return null;
+}
+const paths = (note: string) => note.replace(/\/[^/]*$/, "");
+
 function shuffle<T>(xs: T[]): T[] {
   const a = [...xs];
   for (let i = a.length - 1; i > 0; i--) {
@@ -666,10 +681,7 @@ export function ExamView({
           return (
             <li key={i} className={`exam-question${graded ? (it.grade?.correct ? " is-right" : it.grade?.correct === false ? " is-wrong" : "") : ""}`}>
               <div className="exam-question-head">
-                <span className="exam-number" title={shown.paper ? `Question ${shown.paper} on the paper` : undefined}>
-                  {shown.label}
-                </span>
-                {shown.paper && <span className="muted small">paper {shown.paper}</span>}
+                <span className="exam-number">{shown.label}</span>
                 <span className="pill">{baseName(it.question.topic)}</span>
                 <span className="muted small">{KIND_LABEL[it.question.kind]}</span>
               </div>
@@ -687,6 +699,7 @@ export function ExamView({
               {(canPhoto || it.photos.length > 0) && (
                 <PhotoPicker photos={it.photos} onChange={(p) => update(i, { photos: p })} disabled={graded} />
               )}
+              {graded && origin(it.question, shown.paper, !!set) && <p className="muted small exam-origin">{origin(it.question, shown.paper, !!set)}</p>}
               {graded && it.error && <p className="ai-error">{it.error}</p>}
               {graded && it.grade && (
                 <GradeBox

@@ -2274,6 +2274,9 @@ span.pdf-outline-toggle {
   gap: 8px;
   margin-bottom: 8px;
 }
+.exam-origin {
+  margin: 8px 0 0;
+}
 .exam-number {
   font-weight: 600;
   min-width: 20px;

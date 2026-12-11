@@ -9,6 +9,7 @@ import type { TreeNode } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
 const HEADING = "## Textbook pages";
 
 function walk(nodes: TreeNode[], topics: { path: string; depth: number; name: string }[], pdfs: string[], depth = 0) {
@@ -92,7 +93,7 @@ export function LinkPagesModal({
       const text = await api.readText(note).catch(() => "");
       await api.writeNote(note, addPageLink(text, target));
       actions.refresh();
-      d.toast(`Linked ${pageLabel(target) ?? target} to ${name}. The tutor reads these pages first.`);
+      d.toast(tr("Linked {v0} to {name}. The tutor reads these pages first.", { v0: pageLabel(target) ?? target, name }));
       onClose();
     } catch (e) {
       d.toast(e instanceof Error ? e.message : String(e), true);
@@ -102,27 +103,24 @@ export function LinkPagesModal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal link-pages" role="dialog" aria-label="Link textbook pages">
+      <div className="modal link-pages" role="dialog" aria-label={tr("Link textbook pages")}>
         <div className="modal-header">
-          <h2>Link textbook pages to a topic</h2>
-          <button className="icon-button" aria-label="Close" onClick={onClose}>
+          <h2>{tr("Link textbook pages to a topic")}</h2>
+          <button className="icon-button" aria-label={tr("Close")} onClick={onClose}>
             ×
           </button>
         </div>
         <p className="muted small">
-          Say which pages of a textbook a topic is on. The link goes in the topic's overview and opens the book at
-          those pages, and the tutor reads them first when you learn the topic.
-        </p>
+          {tr("Say which pages of a textbook a topic is on. The link goes in the topic's overview and opens the book at those pages, and the tutor reads them first when you learn the topic.")}</p>
         {tree && pdfs.length === 0 ? (
-          <p className="muted">There are no PDFs in your library yet. Import your textbook first.</p>
+          <p className="muted">{tr("There are no PDFs in your library yet. Import your textbook first.")}</p>
         ) : (
           <div className="link-pages-form">
             <label>
-              <span>Topic</span>
-              <select value={topic} onChange={(e) => setTopic(e.target.value)} aria-label="Topic">
+              <span>{tr("Topic")}</span>
+              <select value={topic} onChange={(e) => setTopic(e.target.value)} aria-label={tr("Topic")}>
                 <option value="" disabled>
-                  Pick a topic
-                </option>
+                  {tr("Pick a topic")}</option>
                 {topics.map((t) => (
                   <option key={t.path} value={t.path}>
                     {"  ".repeat(t.depth)}
@@ -132,8 +130,8 @@ export function LinkPagesModal({
               </select>
             </label>
             <label>
-              <span>Textbook</span>
-              <select value={pdf} onChange={(e) => setPdf(e.target.value)} aria-label="Textbook">
+              <span>{tr("Textbook")}</span>
+              <select value={pdf} onChange={(e) => setPdf(e.target.value)} aria-label={tr("Textbook")}>
                 {pdfs.map((p) => (
                   <option key={p} value={p}>
                     {p}
@@ -143,34 +141,33 @@ export function LinkPagesModal({
             </label>
             <div className="link-pages-range">
               <label>
-                <span>From page</span>
-                <input type="number" min={1} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From page" />
+                <span>{tr("From page")}</span>
+                <input type="number" min={1} value={from} onChange={(e) => setFrom(e.target.value)} aria-label={tr("From page")} />
               </label>
               <label>
-                <span>To page</span>
+                <span>{tr("To page")}</span>
                 <input
                   type="number"
                   min={1}
                   value={to}
                   onChange={(e) => setTo(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void save()}
-                  aria-label="To page"
+                  aria-label={tr("To page")}
                 />
               </label>
             </div>
             {ok && (
               <p className="muted small">
-                Adds <code>[[{target}]]</code> under "Textbook pages" in {topic.split("/").pop()}.
+                {tr("Adds {link} under “Textbook pages” in {topic}.", { link: `[[${target}]]`, topic: topic.split("/").pop() })}
               </p>
             )}
-            {!ok && from && to && b < a && <p className="muted small">The last page comes before the first.</p>}
+            {!ok && from && to && b < a && <p className="muted small">{tr("The last page comes before the first.")}</p>}
           </div>
         )}
         <div className="dialog-buttons">
-          <button onClick={onClose}>Cancel</button>
+          <button onClick={onClose}>{tr("Cancel")}</button>
           <button className="primary" disabled={!ok || busy} onClick={() => void save()}>
-            Link pages
-          </button>
+            {tr("Link pages")}</button>
         </div>
       </div>
     </div>

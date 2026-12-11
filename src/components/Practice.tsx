@@ -14,21 +14,22 @@ import { mediaUrl } from "./LessonVisuals";
 import Markdown from "./Markdown";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr, N_ } from "../i18n";
 const MODE: Record<LessonProblem["mode"], [string, string]> = {
-  recall: ["Recall", "Bring the idea to mind from a new cue"],
-  discrimination: ["Tell apart", "Tell the idea apart from a look-alike"],
-  composition: ["Put together", "Use several ideas together on a new problem"],
+  recall: [N_("Recall"), N_("Bring the idea to mind from a new cue")],
+  discrimination: [N_("Tell apart"), N_("Tell the idea apart from a look-alike")],
+  composition: [N_("Put together"), N_("Use several ideas together on a new problem")],
 };
 const TEMPLATE: Record<string, string> = {
-  reverse: "Work backwards",
-  discriminate: "Look-alikes",
-  probe_premises: "Check the premises",
+  reverse: N_("Work backwards"),
+  discriminate: N_("Look-alikes"),
+  probe_premises: N_("Check the premises"),
 };
 const VERDICT: Record<string, string> = {
-  solved: "Solved",
-  partly: "Partly right",
-  missed: "Missed",
-  gave_up: "Solution shown",
+  solved: N_("Solved"),
+  partly: N_("Partly right"),
+  missed: N_("Missed"),
+  gave_up: N_("Solution shown"),
 };
 
 export interface ProblemProps {
@@ -56,7 +57,7 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
   const pad = useRef<PadHandle | null>(null);
   const [drawn, setDrawn] = useState(false);
   const media = (name: string) => `${parentOf(note)}/Media/${name}`;
-  const [mode, modeHint] = MODE[p.mode] ?? ["Problem", ""];
+  const [mode, modeHint] = (MODE[p.mode] ?? ["Problem", ""]).map((s) => tr(s));
 
   const handIn = (results: string | null = null) => {
     const drawing = p.answerKind === "drawing" && drawn ? (pad.current?.png() ?? null) : null;
@@ -72,7 +73,7 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
         <span className={`practice-mode mode-${p.mode}`} title={modeHint}>
           {mode}
         </span>
-        {TEMPLATE[p.template] && <span className="muted small">{TEMPLATE[p.template]}</span>}
+        {tr(TEMPLATE[p.template]) && <span className="muted small">{tr(TEMPLATE[p.template])}</span>}
         {p.ideas.length > 0 && <span className="muted small practice-ideas">· {p.ideas.join(" · ")}</span>}
         <span className="muted small practice-id">{p.id}</span>
       </div>
@@ -80,9 +81,9 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
 
       {p.work.map((w, i) => (
         <div key={i} className="practice-work">
-          <span className="muted small">{p.work.length > 1 ? `Your try ${i + 1}` : "Your work"}</span>
+          <span className="muted small">{p.work.length > 1 ? tr("Your try {v0}", { v0: i + 1 }) : tr("Your work")}</span>
           {w.text && <p>{w.text}</p>}
-          {w.drawing && <MediaImage path={media(w.drawing)} alt="Your drawing" />}
+          {w.drawing && <MediaImage path={media(w.drawing)} alt={tr("Your drawing")} />}
           {w.code && <pre className="practice-code-shown">{w.code}</pre>}
           {w.results && <p className="muted small">{w.results}</p>}
         </div>
@@ -105,7 +106,7 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
               <textarea
                 className="practice-text"
                 rows={p.answerKind === "drawing" ? 2 : 4}
-                placeholder={p.answerKind === "drawing" ? "Anything to say about your drawing (optional)" : "Your answer and how you got there"}
+                placeholder={p.answerKind === "drawing" ? tr("Anything to say about your drawing (optional)") : tr("Your answer and how you got there")}
                 value={text}
                 disabled={x.busy}
                 onChange={(e) => setText(e.target.value)}
@@ -116,26 +117,24 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
           <div className="lesson-question-buttons">
             {p.answerKind !== "code" && (
               <button className="primary" disabled={!ready || x.busy} onClick={() => handIn()}>
-                Hand in
-              </button>
+                {tr("Hand in")}</button>
             )}
-            <button disabled={x.busy} onClick={x.onHint} title="A nudge from where you are, not the answer">
-              Hint{p.hints ? ` (${p.hints} so far)` : ""}
+            <button disabled={x.busy} onClick={x.onHint} title={tr("A nudge from where you are, not the answer")}>
+              {tr("Hint")}{p.hints ? tr(" ({hints} so far)", { hints: p.hints }) : ""}
             </button>
-            <button className="link" disabled={x.busy} onClick={() => x.onReply("I give up on this one. Show me the solution.")}>
-              Show the solution
-            </button>
+            <button className="link" disabled={x.busy} onClick={() => x.onReply(tr("I give up on this one. Show me the solution."))}>
+              {tr("Show the solution")}</button>
           </div>
         </div>
       )}
 
       {p.verdict && (
         <div className="practice-solution">
-          <div className={`practice-verdict verdict-${p.verdict}`}>{VERDICT[p.verdict] ?? p.verdict}</div>
+          <div className={`practice-verdict verdict-${p.verdict}`}>{tr(VERDICT[p.verdict]) ?? p.verdict}</div>
           {p.feedback && <Markdown text={p.feedback} sourcePath={note} actions={actions} />}
           {p.solution && (
             <>
-              <span className="muted small">Solution</span>
+              <span className="muted small">{tr("Solution")}</span>
               <Markdown text={p.solution} sourcePath={note} actions={actions} className="practice-solution-text" />
             </>
           )}
@@ -143,12 +142,10 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
       )}
       {x.offerNext && (
         <div className="lesson-question-buttons">
-          <button className="primary" disabled={x.busy} onClick={() => x.onReply("Next problem.")}>
-            Next problem →
-          </button>
-          <button className="link" disabled={x.busy} onClick={() => x.onReply("Let's stop here. Sum up how it went.")}>
-            End practice
-          </button>
+          <button className="primary" disabled={x.busy} onClick={() => x.onReply(tr("Next problem."))}>
+            {tr("Next problem →")}</button>
+          <button className="link" disabled={x.busy} onClick={() => x.onReply(tr("Let's stop here. Sum up how it went."))}>
+            {tr("End practice")}</button>
         </div>
       )}
     </div>
@@ -181,9 +178,9 @@ type Stroke = { color: string; width: number; points: [number, number][] };
 const W = 720;
 const H = 440;
 const PENS = [
-  { color: "#1f1f1f", label: "Black" },
-  { color: "#d93a3a", label: "Red" },
-  { color: "#2f6fd6", label: "Blue" },
+  { color: "#1f1f1f", label: N_("Black") },
+  { color: "#d93a3a", label: N_("Red") },
+  { color: "#2f6fd6", label: N_("Blue") },
 ];
 
 export function DrawingPad({
@@ -280,7 +277,7 @@ export function DrawingPad({
         ref={canvas}
         width={W}
         height={H}
-        aria-label="Drawing pad"
+        aria-label={tr("Drawing pad")}
         style={{ touchAction: "none" }}
         onPointerDown={(e) => {
           if (disabled) return;
@@ -308,25 +305,23 @@ export function DrawingPad({
           <button
             key={p.color}
             className={`drawing-pen${pen === p.color ? " is-active" : ""}`}
-            title={p.label}
-            aria-label={`${p.label} pen`}
+            title={tr(p.label)}
+            aria-label={tr("{color} pen", { color: tr(p.label) })}
             aria-pressed={pen === p.color}
             onClick={() => setPen(p.color)}
           >
             <i style={{ background: p.color }} />
           </button>
         ))}
-        <select value={width} onChange={(e) => setWidth(Number(e.target.value))} aria-label="Pen size">
-          <option value={2}>Thin</option>
-          <option value={3}>Medium</option>
-          <option value={6}>Thick</option>
+        <select value={width} onChange={(e) => setWidth(Number(e.target.value))} aria-label={tr("Pen size")}>
+          <option value={2}>{tr("Thin")}</option>
+          <option value={3}>{tr("Medium")}</option>
+          <option value={6}>{tr("Thick")}</option>
         </select>
         <button className="small" disabled={!strokes.length} onClick={() => setStrokes((s) => s.slice(0, -1))}>
-          Undo
-        </button>
+          {tr("Undo")}</button>
         <button className="small" disabled={!strokes.length} onClick={() => setStrokes([])}>
-          Clear
-        </button>
+          {tr("Clear")}</button>
       </div>
     </div>
   );
@@ -355,7 +350,7 @@ function useRunner() {
     <iframe
       ref={frame}
       className="code-runner"
-      title="Code runner"
+      title={tr("Code runner")}
       sandbox="allow-scripts"
       aria-hidden
       {...(inTauri ? { src: src ?? "about:blank" } : { srcDoc: runnerPage })}
@@ -384,7 +379,7 @@ function useRunner() {
       };
       const t = window.setTimeout(() => {
         window.removeEventListener("message", onMessage);
-        reject(new Error("The code runner didn't answer."));
+        reject(new Error(tr("The code runner didn't answer.")));
       }, 8000);
       window.addEventListener("message", onMessage);
       void ready.current.then(() => win()?.postMessage({ studyaidRun: id, code, tests }, "*"));
@@ -440,7 +435,7 @@ export function CodeBox({
         spellCheck={false}
         value={code}
         rows={Math.min(22, Math.max(8, code.split("\n").length + 2))}
-        aria-label="Your code (JavaScript)"
+        aria-label={tr("Your code (JavaScript)")}
         disabled={busy}
         onChange={(e) => onCode(e.target.value)}
         onKeyDown={(e) => {
@@ -457,8 +452,8 @@ export function CodeBox({
         }}
       />
       <div className="lesson-question-buttons">
-        <button disabled={running || busy} onClick={() => void test()} title="Ctrl+Enter">
-          {running ? "Running…" : "▶ Run the tests"}
+        <button disabled={running || busy} onClick={() => void test()} title={tr("Ctrl+Enter")}>
+          {running ? tr("Running…") : tr("▶ Run the tests")}
         </button>
         <button
           className="primary"
@@ -468,9 +463,8 @@ export function CodeBox({
             onHandIn(summary(r));
           }}
         >
-          Hand in
-        </button>
-        <span className="muted small">JavaScript, run on your computer in a sealed-off box with no internet.</span>
+          {tr("Hand in")}</button>
+        <span className="muted small">{tr("JavaScript, run on your computer in a sealed-off box with no internet.")}</span>
       </div>
       {result && (
         <div className="code-results">
@@ -479,7 +473,7 @@ export function CodeBox({
             {result.results.map((r, i) => (
               <li key={i} className={r.pass ? "is-pass" : "is-fail"}>
                 <span>{r.pass ? "✓" : "✗"}</span> {r.name}
-                {!r.pass && <span className="muted small">{r.error ? ` (error: ${r.error})` : ` (got ${r.got}, expected ${JSON.stringify(tests[i]?.expected)})`}</span>}
+                {!r.pass && <span className="muted small">{r.error ? tr(" (error: {error})", { error: r.error }) : tr(" (got {got}, expected {v1})", { got: r.got, v1: JSON.stringify(tests[i]?.expected) })}</span>}
               </li>
             ))}
           </ul>
@@ -515,7 +509,7 @@ export function StartPracticeModal({
   const name = topic.split("/").pop() ?? topic;
   const [about, setAbout] = useState(initialAbout ?? "");
   const [busy, setBusy] = useState(false);
-  const chips = [`My weakest ideas in ${name}`, `A mix of everything in ${name}`, `Harder problems that put the ideas of ${name} together`];
+  const chips = [tr("My weakest ideas in {name}", { name }), tr("A mix of everything in {name}", { name }), tr("Harder problems that put the ideas of {name} together", { name })];
   const start = async () => {
     setBusy(true);
     try {
@@ -528,10 +522,10 @@ export function StartPracticeModal({
   };
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal ai-modal start-lesson start-practice" role="dialog" aria-label="Practise with the tutor">
+      <div className="modal ai-modal start-lesson start-practice" role="dialog" aria-label={tr("Practise with the tutor")}>
         <div className="modal-header">
-          <h2>Practise {name}</h2>
-          <button className="icon-button" aria-label="Close" onClick={onClose}>
+          <h2>{tr("Practise {name}", { name })}</h2>
+          <button className="icon-button" aria-label={tr("Close")} onClick={onClose}>
             ×
           </button>
         </div>
@@ -540,16 +534,14 @@ export function StartPracticeModal({
         ) : (
           <>
             <p className="muted small">
-              The tutor sets problems one at a time, weakest ideas first: recalling an idea from a new cue, telling it apart from a look-alike, then putting several
-              together. Ask for a hint any time; the solution shows when you're done with each one.
-            </p>
+              {tr("The tutor sets problems one at a time, weakest ideas first: recalling an idea from a new cue, telling it apart from a look-alike, then putting several together. Ask for a hint any time; the solution shows when you're done with each one.")}</p>
             <label className="field">
-              <span>What would you like to practise?</span>
+              <span>{tr("What would you like to practise?")}</span>
               <textarea
                 autoFocus
                 rows={2}
                 value={about}
-                placeholder={`Leave empty for your weakest ideas in ${name}`}
+                placeholder={tr("Leave empty for your weakest ideas in {name}", { name })}
                 onChange={(e) => setAbout(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -561,12 +553,12 @@ export function StartPracticeModal({
             </label>
             {focus && focus.length > 0 && (
               <div className="lesson-focus">
-                <span className="muted small">Working on {focus.length === 1 ? "this" : `these ${focus.length}`}:</span>
+                <span className="muted small">{tr("Working on")}{" "}{focus.length === 1 ? "this" : `these ${focus.length}`}:</span>
                 <ul>
                   {focus.slice(0, 12).map((f) => (
                     <li key={f}>{f}</li>
                   ))}
-                  {focus.length > 12 && <li className="muted">and {focus.length - 12} more</li>}
+                  {focus.length > 12 && <li className="muted">{tr("and {v0} more", { v0: focus.length - 12 })}</li>}
                 </ul>
               </div>
             )}
@@ -577,11 +569,11 @@ export function StartPracticeModal({
                 </button>
               ))}
             </div>
-            <p className="muted small">Sessions use your smart model and are saved in this topic's Lessons folder.</p>
+            <p className="muted small">{tr("Sessions use your smart model and are saved in this topic's Lessons folder.")}</p>
             <div className="dialog-buttons">
-              <button onClick={onClose}>Cancel</button>
+              <button onClick={onClose}>{tr("Cancel")}</button>
               <button className="primary" disabled={busy} onClick={() => void start()}>
-                {busy ? "Starting…" : "Start practising"}
+                {busy ? tr("Starting…") : tr("Start practising")}
               </button>
             </div>
           </>

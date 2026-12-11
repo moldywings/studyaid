@@ -7,6 +7,7 @@ import { addTranscript, normalizeUrl, saveLink, type Saved } from "../lib/web";
 import { parsePastedTranscript, youtubeId } from "../lib/youtube";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
 export default function AddLinkModal({ topic, actions, onClose }: { topic: string; actions: WorkspaceActions; onClose: () => void }) {
   const [url, setUrl] = useState("");
   const [step, setStep] = useState<string | null>(null);
@@ -25,7 +26,7 @@ export default function AddLinkModal({ topic, actions, onClose }: { topic: strin
 
   const save = async () => {
     setError(null);
-    setStep("Loading…");
+    setStep(tr("Loading…"));
     try {
       const done = await saveLink(topic, url, (s) => alive.current && setStep(s));
       actions.refresh();
@@ -67,34 +68,30 @@ export default function AddLinkModal({ topic, actions, onClose }: { topic: strin
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !step && onClose()}>
-      <div className="modal add-link-modal" role="dialog" aria-label="Add a web page or video">
+      <div className="modal add-link-modal" role="dialog" aria-label={tr("Add a web page or video")}>
         <div className="modal-header">
-          <h2>{saved ? "Add the transcript" : `Add a web page or video to ${baseName(topic)}`}</h2>
+          <h2>{saved ? tr("Add the transcript") : tr("Add a web page or video to {v0}", { v0: baseName(topic) })}</h2>
         </div>
         {saved ? (
           <>
             <p className="muted small">
-              The video is saved, but YouTube didn't share captions for it. If it has a transcript, open it on YouTube, choose{" "}
-              <b>…more</b> then <b>Show transcript</b> under the video, select the whole transcript, copy it and paste it here.
-            </p>
-            <textarea rows={8} value={pasted} placeholder={"0:00\nWelcome back…\n0:07\nToday we're looking at…"} onChange={(e) => setPasted(e.target.value)} />
-            <p className="muted small">{pasted.trim() ? `${cues.length} line${cues.length === 1 ? "" : "s"} with times found.` : " "}</p>
+              {tr("The video is saved, but YouTube didn't share captions for it. If it has a transcript, open it on YouTube, choose")}{" "}
+              <b>{tr("…more")}</b> {" "}{tr("then")}{" "}<b>{tr("Show transcript")}</b> {" "}{tr("under the video, select the whole transcript, copy it and paste it here.")}</p>
+            <textarea rows={8} value={pasted} placeholder={tr("0:00\nWelcome back…\n0:07\nToday we're looking at…")} onChange={(e) => setPasted(e.target.value)} />
+            <p className="muted small">{pasted.trim() ? tr("{length} line{v1} with times found.", { length: cues.length, v1: cues.length === 1 ? "" : "s" }) : " "}</p>
             {error && <p className="ai-error">{error}</p>}
             <div className="dialog-buttons">
-              <button onClick={onClose}>Skip</button>
+              <button onClick={onClose}>{tr("Skip")}</button>
               <button className="primary" disabled={!cues.length} onClick={addPasted}>
-                Add transcript
-              </button>
+                {tr("Add transcript")}</button>
             </div>
           </>
         ) : (
           <>
             <p className="muted small">
-              A page is saved as a note with its text and pictures, so you can read it, search it and make cards from it without internet. A
-              YouTube video is saved with its transcript, with a link to each moment. A link to a PDF saves the PDF.
-            </p>
+              {tr("A page is saved as a note with its text and pictures, so you can read it, search it and make cards from it without internet. A YouTube video is saved with its transcript, with a link to each moment. A link to a PDF saves the PDF.")}</p>
             <label className="field">
-              <span>Web address</span>
+              <span>{tr("Web address")}</span>
               <input
                 autoFocus
                 value={url}
@@ -108,10 +105,9 @@ export default function AddLinkModal({ topic, actions, onClose }: { topic: strin
             {error && <p className="ai-error">{error}</p>}
             <div className="dialog-buttons">
               <button onClick={onClose} disabled={!!step}>
-                Cancel
-              </button>
+                {tr("Cancel")}</button>
               <button className="primary" disabled={!url.trim() || !!step} onClick={save}>
-                {video ? "Save video" : "Save page"}
+                {video ? tr("Save video") : tr("Save page")}
               </button>
             </div>
           </>

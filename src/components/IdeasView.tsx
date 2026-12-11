@@ -9,6 +9,7 @@ import type { Knowledge, KnowledgeSource, Proposition } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
 const KIND = { lesson: "lesson", note: "note", pdf: "PDF" } as const;
 
 function SourceLink({ s, actions }: { s: KnowledgeSource; actions: WorkspaceActions }) {
@@ -66,8 +67,8 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
       actions.aiSpent();
       d.toast(
         r.propositions || r.chains
-          ? `Added ${r.propositions} idea${r.propositions === 1 ? "" : "s"}${r.merged ? ` (${r.merged} matched ones you had)` : ""} and ${r.chains} chain${r.chains === 1 ? "" : "s"}.`
-          : "No new ideas found; everything there is already here.",
+          ? tr("Added {propositions} idea{v1}{v2} and {chains} chain{v4}.", { propositions: r.propositions, v1: r.propositions === 1 ? "" : "s", v2: r.merged ? ` (${r.merged} matched ones you had)` : "", chains: r.chains, v4: r.chains === 1 ? "" : "s" })
+          : tr("No new ideas found; everything there is already here."),
       );
       setReload((x) => x + 1);
     } catch (e) {
@@ -78,15 +79,15 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
   };
 
   const remove = async (p: Proposition) => {
-    if (!(await d.confirm("Delete this idea?", `“${p.text}” will be taken out of the graph and any chains it's in.`, { confirm: "Delete", danger: true }))) return;
+    if (!(await d.confirm(tr("Delete this idea?"), tr("“{text}” will be taken out of the graph and any chains it's in.", { text: p.text }), { confirm: tr("Delete"), danger: true }))) return;
     knowledge.remove(p.id).then(() => setReload((x) => x + 1), fail);
   };
 
   const forget = async (path: string) => {
-    if (!(await d.confirm("Forget ideas from this source?", `Ideas only found in ${baseName(path)} are deleted; ideas also found elsewhere stay.`, { confirm: "Forget", danger: true })))
+    if (!(await d.confirm(tr("Forget ideas from this source?"), tr("Ideas only found in {v0} are deleted; ideas also found elsewhere stay.", { v0: baseName(path) }), { confirm: tr("Forget"), danger: true })))
       return;
     knowledge.forgetSource(path).then((n) => {
-      d.toast(`Deleted ${n} idea${n === 1 ? "" : "s"}.`);
+      d.toast(tr("Deleted {n} idea{v1}.", { n, v1: n === 1 ? "" : "s" }));
       setReload((x) => x + 1);
     }, fail);
   };
@@ -110,7 +111,7 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
     const sources = [...new Set(list.flatMap((p) => p.sources.map((s) => s.path)))];
     actions.generateCards({
       topic,
-      label: `${list.length} idea${list.length === 1 ? "" : "s"} taught in ${baseName(topic)}`,
+      label: tr("{length} idea{v1} taught in {v2}", { length: list.length, v1: list.length === 1 ? "" : "s", v2: baseName(topic) }),
       source: sources.length === 1 ? sources[0] : undefined,
       material:
         "These are ideas I was taught. For each idea, write two or three cards that cue it from different directions, so I learn the idea and not one wording: " +
@@ -125,37 +126,33 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
       <div className="view-header">
         <div>
           <div className="breadcrumb muted small">{topic.split("/").slice(0, -1).join(" › ")}</div>
-          <h1>💡 Ideas in {baseName(topic)}</h1>
+          <h1>{tr("💡 Ideas in {v0}", { v0: baseName(topic) })}</h1>
         </div>
         <div className="view-actions">
-          <button disabled={busy || !actions.ai.ready} title={actions.ai.problem ?? "Read this topic's notes and linked PDF pages for the ideas in them"} onClick={() => void extract()}>
-            {busy ? "Reading…" : "✦ Take ideas from this topic's notes"}
+          <button disabled={busy || !actions.ai.ready} title={actions.ai.problem ?? tr("Read this topic's notes and linked PDF pages for the ideas in them")} onClick={() => void extract()}>
+            {busy ? tr("Reading…") : tr("✦ Take ideas from this topic's notes")}
           </button>
-          <button onClick={() => actions.graph(topic)}>Show in graph</button>
-          <button disabled={!k?.propositions.length} onClick={cueCards} title="Flashcards that cue each idea several ways (the ticked ones, or all)">
-            🃏 Cue cards
-          </button>
-          <button disabled={!picked.size} onClick={practise} title="Practise problems on the ideas you ticked">
-            🎯 Practise these
-          </button>
-          <button className="primary" disabled={!picked.size} onClick={learn} title="Start a lesson that covers the ideas you ticked">
-            🎓 Learn these{picked.size ? ` (${picked.size})` : ""}
+          <button onClick={() => actions.graph(topic)}>{tr("Show in graph")}</button>
+          <button disabled={!k?.propositions.length} onClick={cueCards} title={tr("Flashcards that cue each idea several ways (the ticked ones, or all)")}>
+            {tr("🃏 Cue cards")}</button>
+          <button disabled={!picked.size} onClick={practise} title={tr("Practise problems on the ideas you ticked")}>
+            {tr("🎯 Practise these")}</button>
+          <button className="primary" disabled={!picked.size} onClick={learn} title={tr("Start a lesson that covers the ideas you ticked")}>
+            {tr("🎓 Learn these")}{picked.size ? ` (${picked.size})` : ""}
           </button>
         </div>
       </div>
       <p className="muted small">
-        Short statements taken from your lessons and notes, merged when two say the same thing. Tick some to start a lesson on them. They also show as small ringed
-        dots in the graph when “Ideas taught in lessons” is on.
-      </p>
+        {tr("Short statements taken from your lessons and notes, merged when two say the same thing. Tick some to start a lesson on them. They also show as small ringed dots in the graph when “Ideas taught in lessons” is on.")}</p>
       {!k ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{tr("Loading…")}</p>
       ) : !k.propositions.length ? (
         <div className="empty-state">
-          <p className="muted">No ideas here yet. They're added as the tutor teaches, or you can take them from this topic's notes now.</p>
+          <p className="muted">{tr("No ideas here yet. They're added as the tutor teaches, or you can take them from this topic's notes now.")}</p>
         </div>
       ) : (
         <>
-          <input className="ideas-search" type="search" placeholder={`Search ${k.propositions.length} ideas`} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="ideas-search" type="search" placeholder={tr("Search {length} ideas", { length: k.propositions.length })} value={query} onChange={(e) => setQuery(e.target.value)} />
           <ul className="ideas-list">
             {shown.map((p) => (
               <li key={p.id} className={picked.has(p.id) ? "is-picked" : ""}>
@@ -169,16 +166,15 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
                     <SourceLink key={i} s={s} actions={actions} />
                   ))}
                   <button className="link small danger-link" onClick={() => void remove(p)}>
-                    Delete
-                  </button>
+                    {tr("Delete")}</button>
                 </div>
               </li>
             ))}
           </ul>
           {k.chains.length > 0 && (
             <>
-              <h3>Chains</h3>
-              <p className="muted small">Ideas that lead from one to the next, as they were taught.</p>
+              <h3>{tr("Chains")}</h3>
+              <p className="muted small">{tr("Ideas that lead from one to the next, as they were taught.")}</p>
               <table className="ideas-chains">
                 <tbody>
                   {k.chains.map((c) => (
@@ -188,7 +184,7 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
                         {c.steps.map((s, i) => (
                           <span key={i}>
                             {i > 0 && <span className="ideas-arrow"> → </span>}
-                            {byId.get(s)?.text ?? <span className="muted">(deleted idea)</span>}
+                            {byId.get(s)?.text ?? <span className="muted">{tr("(deleted idea)")}</span>}
                           </span>
                         ))}
                       </td>
@@ -205,14 +201,13 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
           )}
           {sources.length > 0 && (
             <>
-              <h3>Where they came from</h3>
+              <h3>{tr("Where they came from")}</h3>
               <ul className="ideas-sources">
                 {sources.map((s) => (
                   <li key={s.path}>
-                    <SourceLink s={s} actions={actions} /> <span className="muted small">{s.count} ideas</span>{" "}
+                    <SourceLink s={s} actions={actions} /> <span className="muted small">{tr("{count} ideas", { count: s.count })}</span>{" "}
                     <button className="link small danger-link" onClick={() => void forget(s.path)}>
-                      Forget ideas from this source
-                    </button>
+                      {tr("Forget ideas from this source")}</button>
                   </li>
                 ))}
               </ul>

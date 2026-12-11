@@ -6,10 +6,11 @@ import { ai, deepgram as deepgramApi } from "../lib/api";
 import { canRecognize, canRecord, startRecognition, startRecording, systemDictationHint } from "../lib/speech";
 import { useDialogs } from "./Dialogs";
 
+import { tr } from "../i18n";
 function message(e: unknown) {
   const m = e instanceof Error ? e.message : String(e);
-  if (/NotAllowed|Permission|denied/i.test(m)) return "StudyAid wasn't allowed to use the microphone. Allow it in your system's privacy settings and try again.";
-  if (/NotFound|no audio|device/i.test(m)) return "No microphone was found.";
+  if (/NotAllowed|Permission|denied/i.test(m)) return tr("StudyAid wasn't allowed to use the microphone. Allow it in your system's privacy settings and try again.");
+  if (/NotFound|no audio|device/i.test(m)) return tr("No microphone was found.");
   return m;
 }
 
@@ -98,7 +99,7 @@ export default function Dictate({
       );
       return;
     }
-    d.toast(`Voice input needs OpenAI or Gemini as your AI provider. ${systemDictationHint()}`);
+    d.toast(tr("Voice input needs OpenAI or Gemini as your AI provider. {v0}", { v0: systemDictationHint() }));
   };
 
   const stop = async () => {
@@ -114,7 +115,7 @@ export default function Dictate({
       const clip = await r.stop();
       const res = deepgram ? await deepgramApi(clip.wav, clip.seconds) : await ai.transcribe(clip.wav, clip.seconds);
       if (res.text) onText(res.text);
-      else d.toast("Nothing was heard. Try again a little closer to the microphone.");
+      else d.toast(tr("Nothing was heard. Try again a little closer to the microphone."));
     } catch (e) {
       d.toast(message(e), true);
     } finally {
@@ -148,8 +149,8 @@ export default function Dictate({
         className="icon-button dictate-button"
         disabled={disabled || state === "transcribing"}
         aria-pressed={state === "recording" || state === "listening"}
-        aria-label={busy ? "Stop and add what you said" : "Talk instead of typing"}
-        title={busy ? "Stop and add what you said (Ctrl+D)" : "Talk instead of typing (Ctrl+D)"}
+        aria-label={busy ? tr("Stop and add what you said") : tr("Talk instead of typing")}
+        title={busy ? tr("Stop and add what you said (Ctrl+D)") : tr("Talk instead of typing (Ctrl+D)")}
         onClick={() => void (busy ? stop() : start())}
       >
         {state === "transcribing" ? "…" : busy ? "■" : "🎙"}
@@ -160,8 +161,8 @@ export default function Dictate({
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
         </span>
       )}
-      {state === "listening" && <span className="dictate-status small muted">{interim || "Listening…"}</span>}
-      {state === "transcribing" && <span className="dictate-status small muted">Writing it down…</span>}
+      {state === "listening" && <span className="dictate-status small muted">{interim || tr("Listening…")}</span>}
+      {state === "transcribing" && <span className="dictate-status small muted">{tr("Writing it down…")}</span>}
     </span>
   );
 }

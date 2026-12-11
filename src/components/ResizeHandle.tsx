@@ -1,5 +1,6 @@
 import { useRef } from "react";
 
+import { tr } from "../i18n";
 /** A thin bar on a panel's edge: drag it to resize the panel, double-click for the normal width. */
 export default function ResizeHandle({
   side,
@@ -29,7 +30,7 @@ export default function ResizeHandle({
       aria-label={label}
       aria-valuenow={width}
       tabIndex={0}
-      title={`${label} (double-click for the normal width)`}
+      title={tr("{label} (double-click for the normal width)", { label })}
       onPointerDown={(e) => {
         e.preventDefault();
         (e.target as Element).setPointerCapture(e.pointerId);

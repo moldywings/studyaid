@@ -10,6 +10,7 @@ import type { WorkspaceActions } from "./Workspace";
 import { TopicLinksBar } from "./PrereqView";
 import { LinkPagesModal } from "./LinkPages";
 
+import { tr } from "../i18n";
 function hasPdf(nodes: TreeNode[]): boolean {
   return nodes.some((n) => n.kind === "pdf" || hasPdf(n.children));
 }
@@ -52,7 +53,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
   }, [topic, actions.version]);
 
   if (!node) {
-    return <div className="empty-state muted">This topic no longer exists.</div>;
+    return <div className="empty-state muted">{tr("This topic no longer exists.")}</div>;
   }
 
   const subtopics = node.children.filter((c) => c.kind === "topic");
@@ -77,85 +78,75 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
         <h1>{node.name}</h1>
         <TopicLinksBar topic={topic} tree={tree} actions={actions} />
         <div className="topic-action-groups">
-          <section className="action-group" aria-label="Flashcards">
-            <h3 className="action-group-title">Flashcards</h3>
+          <section className="action-group" aria-label={tr("Flashcards")}>
+            <h3 className="action-group-title">{tr("Flashcards")}</h3>
             <div className="topic-actions">
               {toStudy > 0 || !summary?.total ? (
-                <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title="Review the flashcards that are due. Once you're done you can practise all of them.">
-                  {toStudy > 0 ? `Study (${summary!.due} due, ${summary!.new} new)` : "Study"}
+                <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title={tr("Review the flashcards that are due. Once you're done you can practise all of them.")}>
+                  {toStudy > 0 ? tr("Study ({due} due, {new} new)", { due: summary!.due, new: summary!.new }) : tr("Study")}
                 </button>
               ) : (
-                <button className="primary" onClick={() => actions.practice(topic)} title="Nothing is due, so go through every card in this topic. Your study schedule isn't changed.">
-                  {`Practice all (${summary.total})`}
+                <button className="primary" onClick={() => actions.practice(topic)} title={tr("Nothing is due, so go through every card in this topic. Your study schedule isn't changed.")}>
+                  {tr("Practice all ({total})", { total: summary.total })}
                 </button>
               )}
-              <button onClick={() => actions.editCard({ topic })}>Add card</button>
+              <button onClick={() => actions.editCard({ topic })}>{tr("Add card")}</button>
             </div>
           </section>
-          <section className="action-group" aria-label="Questions">
-            <h3 className="action-group-title">Questions</h3>
+          <section className="action-group" aria-label={tr("Questions")}>
+            <h3 className="action-group-title">{tr("Questions")}</h3>
             <div className="topic-actions">
               <button
                 disabled={!questionCount}
                 onClick={() => actions.quiz(topic)}
-                title={questionCount ? "Answer this topic's practice questions, checked as you go" : "Add some questions first"}
+                title={questionCount ? tr("Answer this topic's practice questions, checked as you go") : tr("Add some questions first")}
               >
-                Quiz
-              </button>
-              <button onClick={() => actions.exam([topic])} title="An exam from this topic's questions and past papers, graded when you finish">
-                Exam
-              </button>
+                {tr("Quiz")}</button>
+              <button onClick={() => actions.exam([topic])} title={tr("An exam from this topic's questions and past papers, graded when you finish")}>
+                {tr("Exam")}</button>
             </div>
           </section>
-          <section className="action-group" aria-label="Tutor">
-            <h3 className="action-group-title">Tutor</h3>
+          <section className="action-group" aria-label={tr("Tutor")}>
+            <h3 className="action-group-title">{tr("Tutor")}</h3>
             <div className="topic-actions">
               <button
                 className="learn-button"
                 onClick={() => actions.learn(topic)}
-                title="Learn with the tutor: it finds out what you know, then teaches the shortest route to your goal"
+                title={tr("Learn with the tutor: it finds out what you know, then teaches the shortest route to your goal")}
               >
-                🎓 Learn
-              </button>
-              <button onClick={() => actions.practiceWithTutor(topic)} title="Practise problems with the tutor, weakest ideas first">
-                🎯 Practise
-              </button>
-              <button onClick={() => actions.ideasView(topic)} title="The ideas taught in this topic and how they connect">
-                💡 Ideas
-              </button>
+                {tr("🎓 Learn")}</button>
+              <button onClick={() => actions.practiceWithTutor(topic)} title={tr("Practise problems with the tutor, weakest ideas first")}>
+                {tr("🎯 Practise")}</button>
+              <button onClick={() => actions.ideasView(topic)} title={tr("The ideas taught in this topic and how they connect")}>
+                {tr("💡 Ideas")}</button>
             </div>
           </section>
-          <section className="action-group" aria-label="Add material">
-            <h3 className="action-group-title">Add material</h3>
+          <section className="action-group" aria-label={tr("Add material")}>
+            <h3 className="action-group-title">{tr("Add material")}</h3>
             <div className="topic-actions">
-              <button onClick={() => actions.newNote(topic)}>New note</button>
-              <button onClick={() => actions.importInto(topic)} title="Import PDFs, photos, slides or Word files into this topic">
-                Import
-              </button>
-              <button onClick={() => actions.addLink(topic)} title="Save a web page, PDF link or YouTube video into this topic">
-                Add link
-              </button>
-              <button onClick={() => actions.importChat(topic)} title="Import a study chat with ChatGPT or another AI, to find your weak points">
-                Import chat
-              </button>
+              <button onClick={() => actions.newNote(topic)}>{tr("New note")}</button>
+              <button onClick={() => actions.importInto(topic)} title={tr("Import PDFs, photos, slides or Word files into this topic")}>
+                {tr("Import")}</button>
+              <button onClick={() => actions.addLink(topic)} title={tr("Save a web page, PDF link or YouTube video into this topic")}>
+                {tr("Add link")}</button>
+              <button onClick={() => actions.importChat(topic)} title={tr("Import a study chat with ChatGPT or another AI, to find your weak points")}>
+                {tr("Import chat")}</button>
             </div>
           </section>
-          <section className="action-group" aria-label="Topic">
-            <h3 className="action-group-title">Topic</h3>
+          <section className="action-group" aria-label={tr("Topic")}>
+            <h3 className="action-group-title">{tr("Topic")}</h3>
             <div className="topic-actions">
-              <button onClick={() => actions.newTopic(topic)}>New subtopic</button>
-              <button onClick={() => void actions.sharePack(topic)} title="Save this topic and everything in it as one file you can send to someone. Graded work and imported chats stay with you.">
-                Share
-              </button>
+              <button onClick={() => actions.newTopic(topic)}>{tr("New subtopic")}</button>
+              <button onClick={() => void actions.sharePack(topic)} title={tr("Save this topic and everything in it as one file you can send to someone. Graded work and imported chats stay with you.")}>
+                {tr("Share")}</button>
             </div>
           </section>
         </div>
         <div className="segmented" role="tablist">
           <button role="tab" aria-selected={section === "overview"} className={section === "overview" ? "is-active" : ""} onClick={() => setSection("overview")}>
-            Overview
-          </button>
+            {tr("Overview")}</button>
           <button role="tab" aria-selected={section === "cards"} className={section === "cards" ? "is-active" : ""} onClick={() => setSection("cards")}>
-            Flashcards{summary ? ` (${summary.total})` : ""}
+            {tr("Flashcards")}{summary ? ` (${summary.total})` : ""}
           </button>
           <button
             role="tab"
@@ -163,7 +154,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             className={section === "questions" ? "is-active" : ""}
             onClick={() => setSection("questions")}
           >
-            Questions{questionCount !== null ? ` (${questionCount})` : ""}
+            {tr("Questions")}{questionCount !== null ? ` (${questionCount})` : ""}
           </button>
         </div>
       </header>
@@ -185,24 +176,22 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                 }
               }}
             >
-              Write an overview note for this topic
-            </button>
+              {tr("Write an overview note for this topic")}</button>
           )}
 
           {(subtopics.length > 0 || files.length > 0 || exams.length > 0 || lessons.length > 0) && (
             <div className="topic-contents">
               {subtopics.length > 0 && (
                 <section>
-                  <h3>Topics</h3>
+                  <h3>{tr("Topics")}</h3>
                   <div className="tile-grid">
                     {subtopics.map((s) => (
                       <button key={s.path} className="tile" onClick={() => actions.open(s.path, { kind: "topic" })}>
                         <span className="tile-title">{s.name}</span>
                         <span className="muted small">
                           {s.children.filter((c) => c.kind === "topic").length > 0 &&
-                            `${s.children.filter((c) => c.kind === "topic").length} topics · `}
-                          {s.children.filter((c) => c.kind !== "topic").length} items
-                          {s.cardCount > 0 && ` · ${s.cardCount} cards`}
+                            tr("{length} topics · ", { length: s.children.filter((c) => c.kind === "topic").length })}
+                          {tr("{length} items", { length: s.children.filter((c) => c.kind !== "topic").length })}{s.cardCount > 0 && tr(" · {cardCount} cards", { cardCount: s.cardCount })}
                         </span>
                       </button>
                     ))}
@@ -212,10 +201,9 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
               {lessons.length > 0 && (
                 <section>
                   <div className="section-head">
-                    <h3>Lessons</h3>
-                    <button className="small" onClick={() => actions.open(`${topic}/Lessons/Learner profile.md`, { kind: "note" })} title="What the tutor has learned about how you think in this topic">
-                      Learner profile
-                    </button>
+                    <h3>{tr("Lessons")}</h3>
+                    <button className="small" onClick={() => actions.open(`${topic}/Lessons/Learner profile.md`, { kind: "note" })} title={tr("What the tutor has learned about how you think in this topic")}>
+                      {tr("Learner profile")}</button>
                   </div>
                   <div className="tile-grid">
                     {lessons.map((l) => (
@@ -223,16 +211,16 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                         <button className="tile-main" onClick={() => actions.open(l.note, { kind: "lesson" })}>
                           <span className="tile-title">🎓 {l.goal}</span>
                           <span className="muted small">
-                            {l.phase === "done" ? "Finished" : l.phase === "teach" ? "Teaching" : "Getting started"}
-                            {l.steps > 0 ? ` · ${l.stepsDone} of ${l.steps} steps` : ""} · {new Date(l.created).toLocaleDateString()}
+                            {l.phase === "done" ? tr("Finished") : l.phase === "teach" ? tr("Teaching") : tr("Getting started")}
+                            {l.steps > 0 ? tr(" · {stepsDone} of {steps} steps", { stepsDone: l.stepsDone, steps: l.steps }) : ""} · {new Date(l.created).toLocaleDateString()}
                           </span>
                         </button>
                         <button
                           className="icon-button tile-delete"
-                          aria-label={`Delete the lesson ${l.goal}`}
-                          title="Delete this lesson"
+                          aria-label={tr("Delete the lesson {goal}", { goal: l.goal })}
+                          title={tr("Delete this lesson")}
                           onClick={async () => {
-                            if (!(await d.confirm("Delete this lesson?", "Its note goes to the trash. Your learner profile stays.", { confirm: "Delete", danger: true }))) return;
+                            if (!(await d.confirm(tr("Delete this lesson?"), tr("Its note goes to the trash. Your learner profile stays."), { confirm: tr("Delete"), danger: true }))) return;
                             try {
                               await tutor.remove(l.note);
                               setLessons((all) => all.filter((x) => x.id !== l.id));
@@ -246,26 +234,25 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                       </div>
                     ))}
                     <button className="tile tile-add" onClick={() => actions.learn(topic)}>
-                      <span className="tile-title">🎓 New lesson</span>
+                      <span className="tile-title">{tr("🎓 New lesson")}</span>
                     </button>
                   </div>
                 </section>
               )}
               {exams.length > 0 && (
                 <section>
-                  <h3>Exams</h3>
+                  <h3>{tr("Exams")}</h3>
                   <div className="tile-grid">
                     {exams.map((e) => (
                       <button key={e.path} className="tile" onClick={() => actions.open(e.path, { kind: "examset" })}>
                         <span className="tile-title">📝 {e.name}</span>
                         <span className="muted small">
-                          {e.group === "past" ? "Past exam" : "Your exam"} · {e.questions} questions
-                          {e.runs[0] ? ` · last ${Math.round((e.runs[0].score / Math.max(1, e.runs[0].total)) * 100)}%` : ""}
+                          {e.group === "past" ? tr("Past exam") : tr("Your exam")} {" "}{tr("· {questions} questions", { questions: e.questions })}{e.runs[0] ? tr(" · last {v0}%", { v0: Math.round((e.runs[0].score / Math.max(1, e.runs[0].total)) * 100) }) : ""}
                         </span>
                       </button>
                     ))}
                     <button className="tile tile-add" onClick={() => actions.uploadExam(topic)}>
-                      <span className="tile-title">⇪ Upload an exam</span>
+                      <span className="tile-title">{tr("⇪ Upload an exam")}</span>
                     </button>
                   </div>
                 </section>
@@ -273,23 +260,21 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
               {(files.length > 0 || anyPdf) && (
                 <section>
                   <div className="section-head">
-                    <h3>Material</h3>
+                    <h3>{tr("Material")}</h3>
                     {files.some((f) => f.kind === "image") && (
                       <button className="small" onClick={() => actions.photosToPdf(topic)}>
-                        Photos to a searchable PDF
-                      </button>
+                        {tr("Photos to a searchable PDF")}</button>
                     )}
                     {anyPdf && (
                       <button
                         className="small link-pages-button"
                         onClick={() => setLinking(true)}
-                        title="Say which pages of a textbook this topic is on. The tutor reads them first."
+                        title={tr("Say which pages of a textbook this topic is on. The tutor reads them first.")}
                       >
-                        📖 Link textbook pages
-                      </button>
+                        {tr("📖 Link textbook pages")}</button>
                     )}
                   </div>
-                  {files.length === 0 && <p className="muted small">No notes or PDFs in this topic yet.</p>}
+                  {files.length === 0 && <p className="muted small">{tr("No notes or PDFs in this topic yet.")}</p>}
                   <ul className="file-list">
                     {files.map((f) => (
                       <li key={f.path}>

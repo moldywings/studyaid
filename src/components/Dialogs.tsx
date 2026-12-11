@@ -3,6 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { tr } from "../i18n";
 type Request =
   | { kind: "prompt"; title: string; label?: string; initial?: string; confirm?: string; resolve: (v: string | null) => void }
   | { kind: "confirm"; title: string; message: string; confirm?: string; danger?: boolean; resolve: (v: boolean) => void };
@@ -23,7 +24,7 @@ const Ctx = createContext<DialogApi | null>(null);
 
 export function useDialogs(): DialogApi {
   const c = useContext(Ctx);
-  if (!c) throw new Error("DialogProvider missing");
+  if (!c) throw new Error(tr("DialogProvider missing"));
   return c;
 }
 
@@ -104,15 +105,14 @@ function DialogView({ req, close }: { req: Request; close: () => void }) {
         )}
         <div className="dialog-buttons">
           <button type="button" onClick={() => finish(false)}>
-            Cancel
-          </button>
+            {tr("Cancel")}</button>
           <button
             ref={okButton}
             type="submit"
             className={req.kind === "confirm" && req.danger ? "danger" : "primary"}
             disabled={req.kind === "prompt" && !value.trim()}
           >
-            {req.confirm ?? "OK"}
+            {req.confirm ?? tr("OK")}
           </button>
         </div>
       </form>

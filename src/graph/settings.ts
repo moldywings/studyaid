@@ -9,6 +9,8 @@
 // knobs are finer, on a log scale. Whatever is read from disk goes through
 // `cleanSettings`, so a missing, old or hand-edited file can't break the view.
 
+import { tr } from "../i18n";
+
 export type Orientation = "free" | "vertical" | "radial";
 export type GroupBy = "subject" | "topic" | "none";
 /** Which lines decide a dot's level when the graph is oriented. */
@@ -212,7 +214,7 @@ export function showValue(section: keyof GraphSettings, key: string, v: number):
   if (section === "display") return `${v}×`;
   if (section === "groups" && key === "strength") return `${Math.round(v * 100)}%`;
   if (section === "groups" && key === "labelSize") return `${v}px`;
-  if (section === "physics" && key === "groupPull" && v === 0) return "off";
+  if (section === "physics" && key === "groupPull" && v === 0) return tr("off");
   if (v >= 100) return String(Math.round(v));
   if (v >= 10) return String(Math.round(v * 10) / 10);
   return String(Number(v.toPrecision(2)));

@@ -28,11 +28,12 @@ import {
   type GraphSettings,
   type Knob,
 } from "../graph/settings";
-import { money } from "./Ai";
+import { isTiny, money } from "./Ai";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr, N_ } from "../i18n";
 /** Colors for subjects and groups, readable on dark and light backgrounds. */
 const PALETTE = ["#7f9cf5", "#4fc1a6", "#e6a756", "#e07aa0", "#a58bf0", "#58b4d8", "#c4c25a", "#ec8a68", "#8fc16b", "#d58ad8"];
 
@@ -146,7 +147,7 @@ function withKnowledge(g: Graph, k: Knowledge | null): Graph {
 function Slider({ label, knob, value, onChange, show, disabled }: { label: string; knob: Knob; value: number; onChange: (v: number) => void; show: string; disabled?: boolean }) {
   return (
     <label className={`graph-slider${disabled ? " is-disabled" : ""}`}>
-      <span>{label}</span>
+      <span>{tr(label)}</span>
       <output>{show}</output>
       <input
         type="range"
@@ -155,7 +156,7 @@ function Slider({ label, knob, value, onChange, show, disabled }: { label: strin
         step={1}
         value={toPosition(knob, value)}
         disabled={disabled}
-        aria-label={label}
+        aria-label={tr(label)}
         onChange={(e) => onChange(fromPosition(knob, Number(e.target.value)))}
       />
     </label>
@@ -171,9 +172,8 @@ function Section({ id, title, prefs, toggle, onReset, children }: { id: string; 
           <span className="graph-caret">{open ? "▾" : "▸"}</span> {title}
         </button>
         {open && onReset && (
-          <button className="link small graph-reset" onClick={onReset} title={`Put the ${title.toLowerCase()} settings back to how they started`}>
-            Reset
-          </button>
+          <button className="link small graph-reset" onClick={onReset} title={tr("Put the {v0} settings back to how they started", { v0: title.toLowerCase() })}>
+            {tr("Reset")}</button>
         )}
       </h4>
       {open && <div className="graph-section-body">{children}</div>}
@@ -198,7 +198,7 @@ function FolderTree({ folders, ticked, onTick, depth = 0 }: { folders: Folder[];
           <li key={f.id}>
             <div className="graph-folder-row" style={{ paddingLeft: depth * 14 }}>
               {f.children.length ? (
-                <button className="graph-caret-button" aria-label={isOpen ? `Close ${f.name}` : `Open ${f.name}`} onClick={() => setOpen(isOpen ? open.filter((x) => x !== f.id) : [...open, f.id])}>
+                <button className="graph-caret-button" aria-label={isOpen ? tr("Close {name}", { name: f.name }) : tr("Open {name}", { name: f.name })} onClick={() => setOpen(isOpen ? open.filter((x) => x !== f.id) : [...open, f.id])}>
                   {isOpen ? "▾" : "▸"}
                 </button>
               ) : (
@@ -318,16 +318,16 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     api
       .topicMaterial(local)
       .then(async (material) => {
-        if (!material.trim()) return !cancelled && setIdeasCost("There's no material in this topic to read yet.");
+        if (!material.trim()) return !cancelled && setIdeasCost(tr("There's no material in this topic to read yet."));
         const e = await ai.estimateConcepts(baseName(local), material);
         if (cancelled) return;
         const over = e.remainingUsd !== null && e.maxCostUsd > e.remainingUsd;
         setIdeasCost(
           over
-            ? `Could cost up to ${money(e.maxCostUsd)}, more than the ${money(Math.max(0, e.remainingUsd ?? 0))} left in your spending limit.`
-            : money(e.maxCostUsd).startsWith("under")
-              ? `Costs ${money(e.maxCostUsd)}.`
-              : `Could cost up to ${money(e.maxCostUsd)}.`,
+            ? tr("Could cost up to {cost}, more than the {left} left in your spending limit.", { cost: money(e.maxCostUsd), left: money(Math.max(0, e.remainingUsd ?? 0)) })
+            : isTiny(e.maxCostUsd)
+              ? tr("Costs {cost}.", { cost: money(e.maxCostUsd) })
+              : tr("Could cost up to {cost}.", { cost: money(e.maxCostUsd) }),
         );
       })
       .catch((e) => !cancelled && setIdeasCost(String(e?.message ?? e)));
@@ -341,17 +341,17 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     setMapping(true);
     try {
       const material = await api.topicMaterial(local);
-      if (!material.trim()) throw new Error("There's no material in this topic to read yet.");
+      if (!material.trim()) throw new Error(tr("There's no material in this topic to read yet."));
       const e = await ai.estimateConcepts(baseName(local), material);
       if (e.remainingUsd !== null && e.maxCostUsd > e.remainingUsd)
-        throw new Error(`That could take you past your spending limit (${money(Math.max(0, e.remainingUsd))} left), so it wasn't sent.`);
+        throw new Error(tr("That could take you past your spending limit ({v0} left), so it wasn't sent.", { v0: money(Math.max(0, e.remainingUsd)) }));
       const r = await ai.concepts(baseName(local), material);
       const map = { ideas: r.ideas, links: r.links };
       await api.saveConceptMap(local, map);
       setIdeas(map);
       setShowIdeas(true);
       actions.refresh();
-      d.toast(`Saved ${map.ideas.length} key ideas as a note in ${baseName(local)}`);
+      d.toast(tr("Saved {length} key ideas as a note in {v1}", { length: map.ideas.length, v1: baseName(local) }));
     } catch (e) {
       d.toast(String((e as Error)?.message ?? e), true);
     } finally {
@@ -623,7 +623,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   const deleteProp = async (id: string) => {
     const p = propOf(id);
     if (!p) return;
-    if (!(await d.confirm("Delete this idea?", `“${p.text}” will be taken out of the graph and any chains it's in.`, { confirm: "Delete", danger: true }))) return;
+    if (!(await d.confirm(tr("Delete this idea?"), tr("“{text}” will be taken out of the graph and any chains it's in.", { text: p.text }), { confirm: tr("Delete"), danger: true }))) return;
     try {
       await knowledge.remove(p.id);
       setCard(null);
@@ -655,27 +655,27 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     const items: MenuEntry[] = [];
     if (n.kind === "prop") {
       items.push(
-        { label: picks.includes(n.id) ? "Take out of lesson picks" : "Add to lesson picks", onClick: () => togglePick(n.id) },
-        { label: "All ideas in this topic", onClick: () => openNode(n) },
+        { label: picks.includes(n.id) ? tr("Take out of lesson picks") : tr("Add to lesson picks"), onClick: () => togglePick(n.id) },
+        { label: tr("All ideas in this topic"), onClick: () => openNode(n) },
         "separator",
-        { label: "Delete this idea…", onClick: () => void deleteProp(n.id) },
+        { label: tr("Delete this idea…"), onClick: () => void deleteProp(n.id) },
       );
       return setMenu({ x, y, items });
     }
-    if (n.kind !== "idea") items.push({ label: "Open", onClick: () => openNode(n) });
+    if (n.kind !== "idea") items.push({ label: tr("Open"), onClick: () => openNode(n) });
     if (n.kind === "topic") {
       items.push(
-        { label: "Show only what's connected to it", onClick: () => setLocal(n.id) },
+        { label: tr("Show only what's connected to it"), onClick: () => setLocal(n.id) },
         {
-          label: "Zoom into its key ideas",
+          label: tr("Zoom into its key ideas"),
           onClick: () => {
             setLocal(n.id);
             setShowIdeas(true);
           },
         },
-        { label: "Prerequisite view", onClick: () => actions.prereqView(n.id) },
+        { label: tr("Prerequisite view"), onClick: () => actions.prereqView(n.id) },
         "separator",
-        { label: "Review prerequisites…", onClick: () => actions.reviewPrereqs(n.id) },
+        { label: tr("Review prerequisites…"), onClick: () => actions.reviewPrereqs(n.id) },
       );
     }
     setMenu({ x, y, items });
@@ -702,8 +702,8 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
           x: at.x,
           y: at.y,
           items: [
-            { label: "Fit everything in view", onClick: () => rendererRef.current?.fit() },
-            { label: "Lay the graph out again", onClick: relayout },
+            { label: tr("Fit everything in view"), onClick: () => rendererRef.current?.fit() },
+            { label: tr("Lay the graph out again"), onClick: relayout },
           ],
         });
     },
@@ -722,7 +722,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   const accept = async (e: GraphEdge) => {
     try {
       await api.addRelated(e.source, e.target);
-      d.toast(`Linked ${baseName(e.source)} and ${baseName(e.target)}`);
+      d.toast(tr("Linked {v0} and {v1}", { v0: baseName(e.source), v1: baseName(e.target) }));
       setHoverEdge(null);
       actions.refresh();
     } catch (err) {
@@ -746,52 +746,48 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
 
   const kindLabel = (n: GraphNode) =>
     n.kind === "idea"
-      ? `Key idea in ${baseName(n.parent ?? "")}`
+      ? tr("Key idea in {name}", { name: baseName(n.parent ?? "") })
       : n.kind === "prop"
-        ? `Idea taught in ${baseName(n.parent ?? "")}`
-        : n.kind === "topic" ? (n.parent ? `Topic in ${n.parent}` : "Subject") : `${n.kind === "note" ? "Note" : "File"} in ${parentOf(n.id)}`;
+        ? tr("Idea taught in {name}", { name: baseName(n.parent ?? "") })
+        : n.kind === "topic" ? (n.parent ? tr("Topic in {name}", { name: n.parent }) : tr("Subject")) : n.kind === "note" ? tr("Note in {name}", { name: parentOf(n.id) }) : tr("File in {name}", { name: parentOf(n.id) });
 
   return (
     <div className="graph-view">
       <div className="graph-canvas" ref={wrapRef}>
-        <canvas ref={canvasRef} aria-label="Topic graph" />
+        <canvas ref={canvasRef} aria-label={tr("Topic graph")} />
         {error && <p className="graph-message ai-error">{error}</p>}
-        {graph && !graph.nodes.length && <p className="graph-message muted">Add a subject and some topics, and they show up here.</p>}
+        {graph && !graph.nodes.length && <p className="graph-message muted">{tr("Add a subject and some topics, and they show up here.")}</p>}
         <div className="graph-zoom">
-          <button className="icon-button" title="Zoom in" onClick={() => rendererRef.current?.zoomBy(1.3)}>
+          <button className="icon-button" title={tr("Zoom in")} onClick={() => rendererRef.current?.zoomBy(1.3)}>
             +
           </button>
-          <button className="icon-button" title="Zoom out" onClick={() => rendererRef.current?.zoomBy(1 / 1.3)}>
+          <button className="icon-button" title={tr("Zoom out")} onClick={() => rendererRef.current?.zoomBy(1 / 1.3)}>
             −
           </button>
-          <button className="icon-button" title="Fit everything in view" onClick={() => rendererRef.current?.fit()}>
+          <button className="icon-button" title={tr("Fit everything in view")} onClick={() => rendererRef.current?.fit()}>
             ⤢
           </button>
           {!prefs.panel && (
-            <button className="icon-button" title="Show the graph settings" onClick={() => setPrefs({ panel: true })}>
+            <button className="icon-button" title={tr("Show the graph settings")} onClick={() => setPrefs({ panel: true })}>
               ⚙
             </button>
           )}
         </div>
         <div className="graph-legend muted small">
           <span>
-            <i className="lg-line" /> link
-          </span>
+            <i className="lg-line" /> {" "}{tr("link")}</span>
           <span>
-            <i className="lg-line lg-related" /> related
-          </span>
+            <i className="lg-line lg-related" /> {" "}{tr("related")}</span>
           <span>
-            <i className="lg-line lg-prereq" /> needed first
-          </span>
+            <i className="lg-line lg-prereq" /> {" "}{tr("needed first")}</span>
           {prefs.suggested && (
             <span>
-              <i className="lg-line lg-suggested" /> suggested
-            </span>
+              <i className="lg-line lg-suggested" /> {" "}{tr("suggested")}</span>
           )}
         </div>
         {card && cardNode && (
           <div className="graph-card" style={{ left: card.x, top: card.y }} role="dialog" aria-label={cardNode.name}>
-            <button className="icon-button graph-card-close" title="Close" onClick={() => setCard(null)}>
+            <button className="icon-button graph-card-close" title={tr("Close")} onClick={() => setCard(null)}>
               ×
             </button>
             <b>{cardNode.name}</b>
@@ -805,7 +801,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                     <>
                       {p.text !== cardNode.name && <p className="small">{p.text}</p>}
                       <div className="graph-card-sources small">
-                        From{" "}
+                        {tr("From")}{" "}
                         {p.sources.map((s, i) => (
                           <span key={i}>
                             {i > 0 && ", "}
@@ -824,7 +820,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                 const k = knownness(weak, cardNode.id);
                 return (
                   <div className="muted small">
-                    {k ? `${Math.round(k.accuracy * 100)}% right over ${k.answers} answer${k.answers === 1 ? "" : "s"}` : "No answers yet"}
+                    {k ? tr("{v0}% right over {answers} answer{v2}", { v0: Math.round(k.accuracy * 100), answers: k.answers, v2: k.answers === 1 ? "" : "s" }) : tr("No answers yet")}
                   </div>
                 );
               })()}
@@ -832,27 +828,23 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               {cardNode.kind === "prop" && (
                 <>
                   <button className="small primary" onClick={() => togglePick(cardNode.id)}>
-                    {picks.includes(cardNode.id) ? "Picked ✓" : "Add to lesson picks"}
+                    {picks.includes(cardNode.id) ? tr("Picked ✓") : tr("Add to lesson picks")}
                   </button>
                   <button className="small" onClick={() => openNode(cardNode)}>
-                    All ideas here
-                  </button>
+                    {tr("All ideas here")}</button>
                   <button className="small danger" onClick={() => void deleteProp(cardNode.id)}>
-                    Delete
-                  </button>
+                    {tr("Delete")}</button>
                 </>
               )}
               {cardNode.kind !== "idea" && cardNode.kind !== "prop" && (
                 <button className="small primary" onClick={() => openNode(cardNode)}>
-                  Open
-                </button>
+                  {tr("Open")}</button>
               )}
               {cardNode.kind === "topic" && (
                 <>
                   {local !== cardNode.id && (
                     <button className="small" onClick={() => setLocal(cardNode.id)}>
-                      What's connected
-                    </button>
+                      {tr("What's connected")}</button>
                   )}
                   <button
                     className="small"
@@ -861,11 +853,9 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                       setShowIdeas(true);
                     }}
                   >
-                    Key ideas
-                  </button>
+                    {tr("Key ideas")}</button>
                   <button className="small" onClick={() => actions.prereqView(cardNode.id)}>
-                    Prerequisites
-                  </button>
+                    {tr("Prerequisites")}</button>
                 </>
               )}
             </div>
@@ -873,12 +863,12 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
         )}
         {pickedProps.length > 0 && (
           <div className="graph-picks">
-            <b>Lesson picks</b>
+            <b>{tr("Lesson picks")}</b>
             <ul>
               {pickedProps.map((p) => (
                 <li key={p.id}>
                   <span>{short(p.text, 70)}</span>
-                  <button className="pill-x" title="Take out" onClick={() => togglePick(PROP + p.id)}>
+                  <button className="pill-x" title={tr("Take out")} onClick={() => togglePick(PROP + p.id)}>
                     ×
                   </button>
                 </li>
@@ -886,14 +876,11 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
             </ul>
             <div className="graph-card-buttons">
               <button className="small primary" onClick={learnPicks}>
-                🎓 Start a lesson on these
-              </button>
+                {tr("🎓 Start a lesson on these")}</button>
               <button className="small" onClick={practisePicks}>
-                🎯 Practise these
-              </button>
+                {tr("🎯 Practise these")}</button>
               <button className="small" onClick={() => setPicks([])}>
-                Clear
-              </button>
+                {tr("Clear")}</button>
             </div>
           </div>
         )}
@@ -915,8 +902,8 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               <input
                 ref={searchRef}
                 type="search"
-                placeholder="Search the graph"
-                aria-label="Search the graph"
+                placeholder={tr("Search the graph")}
+                aria-label={tr("Search the graph")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -940,17 +927,17 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                         <li key={n.id}>
                           <button className={i === walk ? "is-active" : ""} onClick={() => choose(n.id)} onMouseEnter={() => setWalk(i)}>
                             <span>{n.name}</span>
-                            <span className="muted small">{n.parent ? baseName(n.parent) : "Subject"}</span>
+                            <span className="muted small">{n.parent ? baseName(n.parent) : tr("Subject")}</span>
                           </button>
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="muted small graph-no-match">Nothing here is called “{query.trim()}”.</p>
+                    <p className="muted small graph-no-match">{tr("Nothing here is called “{v0}”.", { v0: query.trim() })}</p>
                   )}
                   {hiddenMatches > 0 && (
                     <p className="muted small">
-                      {hiddenMatches} more {hiddenMatches === 1 ? "match is" : "matches are"} hidden by the filters.{" "}
+                      {tr("{hiddenMatches} more", { hiddenMatches })}{" "}{hiddenMatches === 1 ? "match is" : "matches are"} {" "}{tr("hidden by the filters.")}{" "}
                       <button
                         className="link small"
                         onClick={() => {
@@ -958,119 +945,102 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                           setPrefs({ folders: [], orphans: true });
                         }}
                       >
-                        Show everything
-                      </button>
+                        {tr("Show everything")}</button>
                     </p>
                   )}
                 </div>
               )}
             </div>
-            <button className="icon-button" title="Hide the graph settings" onClick={() => setPrefs({ panel: false })}>
+            <button className="icon-button" title={tr("Hide the graph settings")} onClick={() => setPrefs({ panel: false })}>
               ×
             </button>
           </div>
           {local ? (
             <div className="graph-local">
               <p>
-                Showing what's connected to <b>{baseName(local)}</b>
+                {tr("Showing what's connected to")}{" "}<b>{baseName(local)}</b>
               </p>
               <label className="field inline">
-                <span>Steps away</span>
+                <span>{tr("Steps away")}</span>
                 <select value={prefs.depth} onChange={(e) => setPrefs({ depth: Number(e.target.value) })}>
                   {[1, 2, 3].map((n) => (
                     <option key={n}>{n}</option>
                   ))}
                 </select>
               </label>
-              <button onClick={() => setLocal("")}>Show everything</button>
+              <button onClick={() => setLocal("")}>{tr("Show everything")}</button>
             </div>
           ) : (
             selected &&
             graph?.nodes.some((n) => n.id === selected && n.kind === "topic") && (
               <div className="graph-local">
-                <button onClick={() => setLocal(selected)}>Show only what's connected to {baseName(selected)}</button>
+                <button onClick={() => setLocal(selected)}>{tr("Show only what's connected to {v0}", { v0: baseName(selected) })}</button>
               </div>
             )
           )}
           {local && isTopicId(local) && (
             <section className="graph-ideas">
-              <h4>Key ideas in {baseName(local)}</h4>
+              <h4>{tr("Key ideas in {v0}", { v0: baseName(local) })}</h4>
               {ideas ? (
                 <>
                   <label className="checkbox">
-                    <input type="checkbox" checked={showIdeas} onChange={(e) => setShowIdeas(e.target.checked)} /> Show its {ideas.ideas.length} key ideas
-                  </label>
+                    <input type="checkbox" checked={showIdeas} onChange={(e) => setShowIdeas(e.target.checked)} /> {" "}{tr("Show its {length} key ideas", { length: ideas.ideas.length })}</label>
                   {selectedIdea ? (
                     <p className="small graph-idea">
                       <b>{selectedIdea.name}</b>
                       {selectedIdea.summary ? `: ${selectedIdea.summary}` : ""}
                     </p>
                   ) : (
-                    showIdeas && <p className="muted small">Click an idea to read what it is.</p>
+                    showIdeas && <p className="muted small">{tr("Click an idea to read what it is.")}</p>
                   )}
                   <div className="graph-suggestion-buttons">
                     <button className="small" onClick={() => actions.open(`${local}/Key ideas.md`, { kind: "note", newTab: true })}>
-                      Open the note
-                    </button>
-                    <button className="small" disabled={mapping || !actions.ai.ready} onClick={mapIdeas} title="Read the topic again and make a new map">
-                      ✦ Map again
-                    </button>
+                      {tr("Open the note")}</button>
+                    <button className="small" disabled={mapping || !actions.ai.ready} onClick={mapIdeas} title={tr("Read the topic again and make a new map")}>
+                      {tr("✦ Map again")}</button>
                   </div>
                 </>
               ) : (
                 <>
                   <p className="muted small">
-                    Your AI reads this topic's notes, cards and questions and maps its main ideas and how they connect. It's saved as a "Key ideas" note
-                    you can edit.
-                  </p>
+                    {tr("Your AI reads this topic's notes, cards and questions and maps its main ideas and how they connect. It's saved as a \"Key ideas\" note you can edit.")}</p>
                   <button className="primary small" disabled={mapping || !actions.ai.ready} onClick={mapIdeas}>
-                    {mapping ? "Reading…" : "✦ Map its key ideas"}
+                    {mapping ? tr("Reading…") : tr("✦ Map its key ideas")}
                   </button>
                   <p className="muted small">{actions.ai.ready ? ideasCost : actions.ai.problem}</p>
                 </>
               )}
             </section>
           )}
-          <Section id="show" title="Show" prefs={prefs} toggle={toggleSection}>
+          <Section id="show" title={tr("Show")} prefs={prefs} toggle={toggleSection}>
             <label className="checkbox">
-              <input type="checkbox" checked={prefs.inside} onChange={(e) => setPrefs({ inside: e.target.checked })} /> Lines to the topics inside
-            </label>
+              <input type="checkbox" checked={prefs.inside} onChange={(e) => setPrefs({ inside: e.target.checked })} /> {" "}{tr("Lines to the topics inside")}</label>
             <label className="checkbox">
-              <input type="checkbox" checked={prefs.notes} onChange={(e) => setPrefs({ notes: e.target.checked })} /> Notes and PDFs
-            </label>
+              <input type="checkbox" checked={prefs.notes} onChange={(e) => setPrefs({ notes: e.target.checked })} /> {" "}{tr("Notes and PDFs")}</label>
             <label className="checkbox">
-              <input type="checkbox" checked={prefs.suggested} onChange={(e) => setPrefs({ suggested: e.target.checked })} /> Suggested links
-            </label>
+              <input type="checkbox" checked={prefs.suggested} onChange={(e) => setPrefs({ suggested: e.target.checked })} /> {" "}{tr("Suggested links")}</label>
             <label className="checkbox">
-              <input type="checkbox" checked={prefs.orphans} onChange={(e) => setPrefs({ orphans: e.target.checked })} /> Topics with no links
-            </label>
-            <label className="checkbox" title="Short statements taken from your lessons and notes, as small ringed dots in their topic, with lines along the chains they make">
-              <input type="checkbox" checked={prefs.taught} onChange={(e) => setPrefs({ taught: e.target.checked })} /> Ideas taught in lessons
-            </label>
+              <input type="checkbox" checked={prefs.orphans} onChange={(e) => setPrefs({ orphans: e.target.checked })} /> {" "}{tr("Topics with no links")}</label>
+            <label className="checkbox" title={tr("Short statements taken from your lessons and notes, as small ringed dots in their topic, with lines along the chains they make")}>
+              <input type="checkbox" checked={prefs.taught} onChange={(e) => setPrefs({ taught: e.target.checked })} /> {" "}{tr("Ideas taught in lessons")}</label>
           </Section>
-          <Section id="color" title="Color by" prefs={prefs} toggle={toggleSection}>
+          <Section id="color" title={tr("Color by")} prefs={prefs} toggle={toggleSection}>
             <div className="graph-seg">
               <button className={prefs.color === "subject" ? "is-active" : ""} onClick={() => setPrefs({ color: "subject" })}>
-                Subject
-              </button>
+                {tr("Subject")}</button>
               <button className={prefs.color === "known" ? "is-active" : ""} onClick={() => setPrefs({ color: "known" })}>
-                How well I know it
-              </button>
+                {tr("How well I know it")}</button>
             </div>
             {prefs.color === "known" ? (
               <ul className="graph-subjects">
                 <li>
-                  <i style={{ background: "var(--success)" }} /> 85% or more right
-                </li>
+                  <i style={{ background: "var(--success)" }} /> {" "}{tr("85% or more right")}</li>
                 <li>
-                  <i style={{ background: "var(--warning)" }} /> 70 to 85%
-                </li>
+                  <i style={{ background: "var(--warning)" }} /> {" "}{tr("70 to 85%")}</li>
                 <li>
-                  <i style={{ background: "var(--danger)" }} /> under 70%
-                </li>
+                  <i style={{ background: "var(--danger)" }} /> {" "}{tr("under 70%")}</li>
                 <li>
-                  <i style={{ background: "var(--text-faint)" }} /> not enough answers yet
-                </li>
+                  <i style={{ background: "var(--text-faint)" }} /> {" "}{tr("not enough answers yet")}</li>
               </ul>
             ) : (
               <ul className="graph-subjects">
@@ -1082,46 +1052,44 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               </ul>
             )}
           </Section>
-          <Section id="folders" title={ticked.length ? `Folders (${ticked.length})` : "Folders"} prefs={prefs} toggle={toggleSection}>
-            <p className="muted small">Tick folders to show only what's in them. Nothing ticked shows everything.</p>
+          <Section id="folders" title={ticked.length ? tr("Folders ({length})", { length: ticked.length }) : tr("Folders")} prefs={prefs} toggle={toggleSection}>
+            <p className="muted small">{tr("Tick folders to show only what's in them. Nothing ticked shows everything.")}</p>
             <FolderTree folders={folders} ticked={ticked} onTick={(id, on) => setPrefs({ folders: on ? [...ticked.filter((t) => !within(t, id)), id] : ticked.filter((t) => t !== id) })} />
             {ticked.length > 0 && (
               <button className="link small" onClick={() => setPrefs({ folders: [] })}>
-                Show every folder
-              </button>
+                {tr("Show every folder")}</button>
             )}
           </Section>
-          <Section id="display" title="Display" prefs={prefs} toggle={toggleSection} onReset={() => resetSection("display")}>
+          <Section id="display" title={tr("Display")} prefs={prefs} toggle={toggleSection} onReset={() => resetSection("display")}>
             {(
               [
-                ["dotSize", "Dot size"],
-                ["lineWidth", "Line thickness"],
-                ["arrowSize", "Arrow size"],
-                ["labelSize", "Name size"],
-                ["labelZoom", "Names appear at zoom"],
+                ["dotSize", N_("Dot size")],
+                ["lineWidth", N_("Line thickness")],
+                ["arrowSize", N_("Arrow size")],
+                ["labelSize", N_("Name size")],
+                ["labelZoom", N_("Names appear at zoom")],
               ] as const
             ).map(([key, label]) => (
               <Slider key={key} label={label} knob={KNOBS.display[key]} value={S.display[key]} show={showValue("display", key, S.display[key])} onChange={(v) => set("display", { [key]: v })} />
             ))}
-            <p className="muted small">Zoomed out further than names appear, the group names show instead.</p>
+            <p className="muted small">{tr("Zoomed out further than names appear, the group names show instead.")}</p>
           </Section>
-          <Section id="groups" title="Groups" prefs={prefs} toggle={toggleSection} onReset={() => resetSection("groups")}>
+          <Section id="groups" title={tr("Groups")} prefs={prefs} toggle={toggleSection} onReset={() => resetSection("groups")}>
             <label className="graph-select">
-              <span>Group by</span>
+              <span>{tr("Group by")}</span>
               <select value={S.groups.by} onChange={(e) => set("groups", { by: e.target.value as GraphSettings["groups"]["by"] })}>
-                <option value="subject">Subject</option>
-                <option value="topic">The topic they're in</option>
-                <option value="none">Nothing</option>
+                <option value="subject">{tr("Subject")}</option>
+                <option value="topic">{tr("The topic they're in")}</option>
+                <option value="none">{tr("Nothing")}</option>
               </select>
             </label>
             <label className="checkbox">
-              <input type="checkbox" checked={S.groups.colors} disabled={S.groups.by === "none"} onChange={(e) => set("groups", { colors: e.target.checked })} /> Background colors
-            </label>
+              <input type="checkbox" checked={S.groups.colors} disabled={S.groups.by === "none"} onChange={(e) => set("groups", { colors: e.target.checked })} /> {" "}{tr("Background colors")}</label>
             {(
               [
-                ["spread", "Spread"],
-                ["softness", "Softness"],
-                ["strength", "Strength"],
+                ["spread", N_("Spread")],
+                ["softness", N_("Softness")],
+                ["strength", N_("Strength")],
               ] as const
             ).map(([key, label]) => (
               <Slider
@@ -1135,10 +1103,9 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               />
             ))}
             <label className="checkbox">
-              <input type="checkbox" checked={S.groups.labels} disabled={S.groups.by === "none"} onChange={(e) => set("groups", { labels: e.target.checked })} /> Group names
-            </label>
+              <input type="checkbox" checked={S.groups.labels} disabled={S.groups.by === "none"} onChange={(e) => set("groups", { labels: e.target.checked })} /> {" "}{tr("Group names")}</label>
             <Slider
-              label="Group name size"
+              label={tr("Group name size")}
               knob={KNOBS.groups.labelSize}
               value={S.groups.labelSize}
               disabled={!S.groups.labels || S.groups.by === "none"}
@@ -1146,15 +1113,15 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               onChange={(v) => set("groups", { labelSize: v })}
             />
           </Section>
-          <Section id="physics" title="Physics" prefs={prefs} toggle={toggleSection} onReset={() => resetSection("physics")}>
+          <Section id="physics" title={tr("Physics")} prefs={prefs} toggle={toggleSection} onReset={() => resetSection("physics")}>
             {(
               [
-                ["repulsion", "Push apart"],
-                ["linkPull", "Line pull"],
-                ["linkLength", "Line length"],
-                ["centerPull", "Pull to the middle"],
-                ["groupPull", "Pull to the group"],
-                ["friction", "Friction"],
+                ["repulsion", N_("Push apart")],
+                ["linkPull", N_("Line pull")],
+                ["linkLength", N_("Line length")],
+                ["centerPull", N_("Pull to the middle")],
+                ["groupPull", N_("Pull to the group")],
+                ["friction", N_("Friction")],
               ] as const
             ).map(([key, label]) => (
               <Slider
@@ -1167,41 +1134,40 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                 onChange={(v) => set("physics", { [key]: v })}
               />
             ))}
-            <button className="small" onClick={relayout} title="Forget where every dot is and lay the graph out from scratch">
-              Lay the graph out again
-            </button>
+            <button className="small" onClick={relayout} title={tr("Forget where every dot is and lay the graph out from scratch")}>
+              {tr("Lay the graph out again")}</button>
           </Section>
-          <Section id="orientation" title="Orientation" prefs={prefs} toggle={toggleSection} onReset={() => resetSection("orientation")}>
+          <Section id="orientation" title={tr("Orientation")} prefs={prefs} toggle={toggleSection} onReset={() => resetSection("orientation")}>
             <div className="graph-seg">
               {(
                 [
-                  ["free", "Free"],
-                  ["vertical", "Bottom up"],
-                  ["radial", "Middle out"],
+                  ["free", N_("Free")],
+                  ["vertical", N_("Bottom up")],
+                  ["radial", N_("Middle out")],
                 ] as const
               ).map(([mode, label]) => (
                 <button key={mode} className={S.orientation.mode === mode ? "is-active" : ""} onClick={() => set("orientation", { mode })}>
-                  {label}
+                  {tr(label)}
                 </button>
               ))}
             </div>
             <p className="muted small">
               {S.orientation.mode === "free"
-                ? "Dots go wherever the physics puts them."
+                ? tr("Dots go wherever the physics puts them.")
                 : S.orientation.mode === "vertical"
-                  ? "Foundations along the bottom, and what builds on them rising above."
-                  : "Foundations in the middle, and what builds on them in rings going out."}
+                  ? tr("Foundations along the bottom, and what builds on them rising above.")
+                  : tr("Foundations in the middle, and what builds on them in rings going out.")}
             </p>
             <label className="graph-select">
-              <span>Levels from</span>
+              <span>{tr("Levels from")}</span>
               <select disabled={S.orientation.mode === "free"} value={S.orientation.levels} onChange={(e) => set("orientation", { levels: e.target.value as GraphSettings["orientation"]["levels"] })}>
-                <option value="both">Prerequisites and topics inside</option>
-                <option value="prerequisites">Prerequisites only</option>
-                <option value="inside">Topics inside only</option>
+                <option value="both">{tr("Prerequisites and topics inside")}</option>
+                <option value="prerequisites">{tr("Prerequisites only")}</option>
+                <option value="inside">{tr("Topics inside only")}</option>
               </select>
             </label>
             <Slider
-              label="Pull to the level"
+              label={tr("Pull to the level")}
               knob={KNOBS.orientation.strength}
               value={S.orientation.strength}
               disabled={S.orientation.mode === "free"}
@@ -1209,7 +1175,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               onChange={(v) => set("orientation", { strength: v })}
             />
             <Slider
-              label="Space between levels"
+              label={tr("Space between levels")}
               knob={KNOBS.orientation.spacing}
               value={S.orientation.spacing}
               disabled={S.orientation.mode === "free"}
@@ -1217,7 +1183,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               onChange={(v) => set("orientation", { spacing: v })}
             />
             <Slider
-              label="Inner ring size"
+              label={tr("Inner ring size")}
               knob={KNOBS.orientation.innerRadius}
               value={S.orientation.innerRadius}
               disabled={S.orientation.mode !== "radial"}
@@ -1228,40 +1194,36 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
           {prefs.suggested && (
             <section className="graph-suggestions">
               <h4>
-                Suggested links
-                {selected && !selected.includes("#idea:") ? ` for ${baseName(selected)}` : local ? ` for ${baseName(local)}` : ""}
+                {tr("Suggested links")}{selected && !selected.includes("#idea:") ? ` for ${baseName(selected)}` : local ? ` for ${baseName(local)}` : ""}
               </h4>
               {!suggestions.length ? (
                 <p className="muted small">
-                  {counts?.suggested ? "None here." : "None yet. Topics that talk about the same things show up here once they have some notes, cards or questions."}
+                  {counts?.suggested ? tr("None here.") : tr("None yet. Topics that talk about the same things show up here once they have some notes, cards or questions.")}
                 </p>
               ) : (
                 <ul>
                   {suggestions.map((e) => (
                     <li key={`${e.source}|${e.target}`} onMouseEnter={() => setHoverEdge(e)} onMouseLeave={() => setHoverEdge(null)}>
                       <div>
-                        <b>{baseName(e.source)}</b> and <b>{baseName(e.target)}</b>
+                        <b>{baseName(e.source)}</b> {" "}{tr("and")}{" "}<b>{baseName(e.target)}</b>
                       </div>
-                      {e.shared?.length ? <div className="muted small">Both mention {e.shared.join(", ")}</div> : null}
+                      {e.shared?.length ? <div className="muted small">{tr("Both mention")}{" "}{e.shared.join(", ")}</div> : null}
                       <div className="graph-suggestion-buttons">
                         <button className="small" onClick={() => accept(e)}>
-                          Link them
-                        </button>
+                          {tr("Link them")}</button>
                         <button className="small" onClick={() => dismiss(e)}>
-                          Dismiss
-                        </button>
+                          {tr("Dismiss")}</button>
                       </div>
                     </li>
                   ))}
                 </ul>
               )}
-              <p className="muted small">Found by comparing the words in each topic's material, on your computer. No AI is used.</p>
+              <p className="muted small">{tr("Found by comparing the words in each topic's material, on your computer. No AI is used.")}</p>
             </section>
           )}
           {counts && (
             <p className="muted small graph-count">
-              {counts.dots} dot{counts.dots === 1 ? "" : "s"}. Drag to move, scroll to zoom, click a dot for more, double-click to open it.
-            </p>
+              {tr("{dots} dot", { dots: counts.dots })}{counts.dots === 1 ? "" : "s"}{tr(". Drag to move, scroll to zoom, click a dot for more, double-click to open it.")}</p>
           )}
         </aside>
       )}

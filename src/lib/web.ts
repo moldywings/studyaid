@@ -19,6 +19,7 @@ import {
   youtubeId,
 } from "./youtube";
 
+import { tr } from "../i18n";
 /** Most pictures kept from one page. */
 const MAX_PICTURES = 40;
 
@@ -67,7 +68,7 @@ export async function newNote(topic: string, title: string, text: string) {
       if (!/exists/i.test(e instanceof Error ? e.message : String(e))) throw e;
     }
   }
-  throw new Error("There are too many notes with that name already.");
+  throw new Error(tr("There are too many notes with that name already."));
 }
 
 export const yaml = (s: string) => (/^[\w .,()'&-]*$/.test(s) && !/^\s|\s$/.test(s) ? s : JSON.stringify(s));
@@ -122,7 +123,7 @@ export async function saveLink(topic: string, input: string, onStep?: (what: str
   if (video) return saveVideo(topic, video, onStep);
   onStep?.("Loading the page…");
   const res = await api.webFetch({ url });
-  if (res.status >= 400) throw new Error(`The site answered ${res.status}${res.status === 404 ? " (page not found)" : ""}.`);
+  if (res.status >= 400) throw new Error(tr("The site answered {status}{v1}.", { status: res.status, v1: res.status === 404 ? " (page not found)" : "" }));
   const type = res.contentType.toLowerCase();
   if (type.includes("pdf") || (!type && /\.pdf($|\?)/i.test(res.url))) {
     onStep?.("Saving the PDF…");
@@ -131,7 +132,7 @@ export async function saveLink(topic: string, input: string, onStep?: (what: str
     const path = await api.addFile(topic, `${noteName(name)}.pdf`, bytes);
     return { path, kind: "pdf" };
   }
-  if (type && !/html|xml|text\/plain/.test(type)) throw new Error("That link isn't a web page or a PDF.");
+  if (type && !/html|xml|text\/plain/.test(type)) throw new Error(tr("That link isn't a web page or a PDF."));
   return savePage(topic, res.url, res.text, onStep);
 }
 
@@ -143,7 +144,7 @@ async function savePage(topic: string, url: string, html: string, onStep?: (what
   doc.head.prepend(base);
   const pageTitle = doc.title;
   const article = new Readability(doc, { keepClasses: false }).parse();
-  if (!article?.content) throw new Error("Couldn't find the readable part of that page.");
+  if (!article?.content) throw new Error(tr("Couldn't find the readable part of that page."));
   const site = article.siteName?.trim() || new URL(url).hostname.replace(/^www\./, "");
   const title = withoutSite(article.title?.trim() || pageTitle.trim(), site, url) || new URL(url).hostname;
 

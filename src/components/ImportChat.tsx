@@ -7,9 +7,10 @@ import { ai } from "../lib/api";
 import { chatParts, estimateChat, isChatGptShare, mergeReviews, pastedLink, readChat, saveChat, topicOutline, topicPaths, weakMaterial, type Chat } from "../lib/chats";
 import { baseName, stripExt } from "../lib/paths";
 import type { ChatReview, TreeNode } from "../lib/types";
-import { money } from "./Ai";
+import { isTiny, money } from "./Ai";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
 type Plan = { chat: Chat; parts: string[]; cost: number; remaining: number | null };
 
 export default function ImportChatModal({
@@ -58,7 +59,7 @@ export default function ImportChatModal({
           setReading(true);
           const chat = await readChat(input);
           const parts = chatParts(chat.text);
-          if (!parts.length) throw new Error("There's nothing to read in that.");
+          if (!parts.length) throw new Error(tr("There's nothing to read in that."));
           const { cost, remaining } = await estimateChat(parts, library, topic);
           if (!cancelled) setPlan({ chat, parts, cost, remaining });
         } catch (e) {
@@ -120,14 +121,14 @@ export default function ImportChatModal({
   let body;
   if (saved) {
     const title = stripExt(baseName(saved.path));
-    const req = { topic: saved.topic, material: weakMaterial(saved.review), source: `[[${stripExt(saved.path)}|${title}]]`, label: `the weak points in ${title}` };
+    const req = { topic: saved.topic, material: weakMaterial(saved.review), source: `[[${stripExt(saved.path)}|${title}]]`, label: tr("the weak points in {title}", { title }) };
     body = (
       <>
         <p>
-          Saved as <b>{title}</b> in {baseName(saved.topic)}.{" "}
+          {tr("Saved as")}{" "}<b>{title}</b> {" "}{tr("in {v0}.", { v0: baseName(saved.topic) })}{" "}
           {struggles.length
-            ? `${struggles.length} weak point${struggles.length === 1 ? "" : "s"}${strengths.length ? ` and ${strengths.length} thing${strengths.length === 1 ? "" : "s"} you did well` : ""} now count in your weak areas.`
-            : "No weak points showed up in this chat."}
+            ? tr("{length} weak point{v1}{v2} now count in your weak areas.", { length: struggles.length, v1: struggles.length === 1 ? "" : "s", v2: strengths.length ? ` and ${strengths.length} thing${strengths.length === 1 ? "" : "s"} you did well` : "" })
+            : tr("No weak points showed up in this chat.")}
         </p>
         {struggles.length > 0 && (
           <ul className="chat-points">
@@ -140,20 +141,18 @@ export default function ImportChatModal({
           </ul>
         )}
         <div className="dialog-buttons">
-          {struggles.length > 0 && <button onClick={onClose}>Done</button>}
-          <button onClick={() => (onClose(), actions.weakAreas())}>See weak areas</button>
+          {struggles.length > 0 && <button onClick={onClose}>{tr("Done")}</button>}
+          <button onClick={() => (onClose(), actions.weakAreas())}>{tr("See weak areas")}</button>
           {struggles.length > 0 && (
             <>
-              <button onClick={() => (onClose(), actions.generateCards(req))}>✦ Cards on these</button>
+              <button onClick={() => (onClose(), actions.generateCards(req))}>{tr("✦ Cards on these")}</button>
               <button className="primary" onClick={() => (onClose(), actions.generateQuestions(req))}>
-                ✦ Practice questions on these
-              </button>
+                {tr("✦ Practice questions on these")}</button>
             </>
           )}
           {!struggles.length && (
             <button className="primary" onClick={onClose}>
-              Done
-            </button>
+              {tr("Done")}</button>
           )}
         </div>
       </>
@@ -161,17 +160,16 @@ export default function ImportChatModal({
   } else if (review) {
     body = (
       <>
-        <p>The AI couldn't tell which topic this chat is about. Where should it go?</p>
+        <p>{tr("The AI couldn't tell which topic this chat is about. Where should it go?")}</p>
         <label className="field">
-          <span>Topic</span>
+          <span>{tr("Topic")}</span>
           <TopicSelect topics={topics} value={place} onChange={setPlace} />
         </label>
         {error && <p className="ai-error">{error}</p>}
         <div className="dialog-buttons">
-          <button onClick={onClose}>Cancel</button>
+          <button onClick={onClose}>{tr("Cancel")}</button>
           <button className="primary" disabled={!place} onClick={() => save(review, place).catch((e) => setError(e instanceof Error ? e.message : String(e)))}>
-            Save
-          </button>
+            {tr("Save")}</button>
         </div>
       </>
     );
@@ -181,66 +179,60 @@ export default function ImportChatModal({
         <div className="scan-bar">
           <div style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
         </div>
-        <p className="muted small">{progress.total > 1 ? `Reading part ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : "Reading the chat…"}</p>
+        <p className="muted small">{progress.total > 1 ? tr("Reading part {v0} of {total}…", { v0: Math.min(progress.done + 1, progress.total), total: progress.total }) : tr("Reading the chat…")}</p>
       </div>
     );
   } else {
     body = (
       <>
         <p className="muted small">
-          Paste a chat you had with ChatGPT or another AI while studying. Your AI reads it for what you struggled with and what you got right. The chat
-          is saved as a note, and those points count in your weak areas.
-        </p>
+          {tr("Paste a chat you had with ChatGPT or another AI while studying. Your AI reads it for what you struggled with and what you got right. The chat is saved as a note, and those points count in your weak areas.")}</p>
         <textarea
           className="chat-input"
           autoFocus
           rows={9}
           value={input}
-          placeholder={"A ChatGPT share link (https://chatgpt.com/share/…)\nor the whole chat, copied"}
+          placeholder={tr("A ChatGPT share link (https://chatgpt.com/share/…)\nor the whole chat, copied")}
           onChange={(e) => setInput(e.target.value)}
         />
         <details className="muted small chat-help">
-          <summary>How to copy a chat</summary>
+          <summary>{tr("How to copy a chat")}</summary>
           <p>
-            <b>ChatGPT app or website:</b> open the chat, choose <b>Share</b>, then <b>Copy link</b>, and paste the link here.
-          </p>
+            <b>{tr("ChatGPT app or website:")}</b> {" "}{tr("open the chat, choose")}{" "}<b>{tr("Share")}</b>{tr(", then")}{" "}<b>{tr("Copy link")}</b>{tr(", and paste the link here.")}</p>
           <p>
-            <b>Any AI:</b> on its website, select everything from your first message to the last answer, copy, and paste it here. Lines like "You said:"
-            tell your messages apart from the AI's.
-          </p>
+            <b>{tr("Any AI:")}</b> {" "}{tr("on its website, select everything from your first message to the last answer, copy, and paste it here. Lines like \"You said:\" tell your messages apart from the AI's.")}</p>
         </details>
         <label className="field">
-          <span>Topic</span>
-          <TopicSelect topics={topics} value={topic} onChange={setTopic} empty="Let the AI pick from my topics" />
+          <span>{tr("Topic")}</span>
+          <TopicSelect topics={topics} value={topic} onChange={setTopic} empty={tr("Let the AI pick from my topics")} />
         </label>
         <p className="muted small annotate-cost">
           {!actions.ai.ready
             ? actions.ai.problem
             : !topics.length
-              ? "Make a subject first, so the chat has somewhere to go."
+              ? tr("Make a subject first, so the chat has somewhere to go.")
               : !input.trim()
                 ? " "
                 : planError
                   ? planError
                   : reading || !plan
                     ? link && isChatGptShare(link)
-                      ? "Opening the shared chat…"
-                      : "Working out the cost…"
+                      ? tr("Opening the shared chat…")
+                      : tr("Working out the cost…")
                     : `${
                         turns
-                          ? `${turns.filter((t) => t.role === "you").length} messages from you and ${turns.filter((t) => t.role === "ai").length} from ${plan.chat.with}`
-                          : `${plan.chat.text.length.toLocaleString()} characters`
-                      }${plan.parts.length > 1 ? `, read in ${plan.parts.length} parts` : ""}. ${
-                        money(plan.cost).startsWith("under") ? `It costs ${money(plan.cost)}` : `It could cost up to ${money(plan.cost)} (usually much less)`
+                          ? tr("{you} messages from you and {ai} from {who}", { you: turns.filter((t) => t.role === "you").length, ai: turns.filter((t) => t.role === "ai").length, who: plan.chat.with })
+                          : tr("{n} characters", { n: plan.chat.text.length.toLocaleString() })
+                      }${plan.parts.length > 1 ? tr(", read in {n} parts", { n: plan.parts.length }) : ""}. ${
+                        isTiny(plan.cost) ? tr("It costs {cost}", { cost: money(plan.cost) }) : tr("It could cost up to {cost} (usually much less)", { cost: money(plan.cost) })
                       }.`}
-          {overLimit && ` That's more than the ${money(Math.max(0, plan!.remaining ?? 0))} left in your spending limit; raise the limit in Settings to read it.`}
+          {overLimit && tr(" That's more than the {v0} left in your spending limit; raise the limit in Settings to read it.", { v0: money(Math.max(0, plan!.remaining ?? 0)) })}
         </p>
         {error && <p className="ai-error">{error}</p>}
         <div className="dialog-buttons">
-          <button onClick={onClose}>Cancel</button>
+          <button onClick={onClose}>{tr("Cancel")}</button>
           <button className="primary" disabled={!plan || overLimit || !topics.length} onClick={run}>
-            ✦ Find my weak points
-          </button>
+            {tr("✦ Find my weak points")}</button>
         </div>
       </>
     );
@@ -248,9 +240,9 @@ export default function ImportChatModal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && !saved && onClose()}>
-      <div className="modal import-chat-modal" role="dialog" aria-label="Import a chat">
+      <div className="modal import-chat-modal" role="dialog" aria-label={tr("Import a chat")}>
         <div className="modal-header">
-          <h2>{saved ? "Chat imported" : "Import a chat from another AI"}</h2>
+          <h2>{saved ? tr("Chat imported") : tr("Import a chat from another AI")}</h2>
         </div>
         {body}
       </div>

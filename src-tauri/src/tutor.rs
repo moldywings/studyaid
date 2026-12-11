@@ -465,7 +465,13 @@ async fn call(
             Err(b) => return Err(CallError::Failed(b.to_string())),
         };
 
-        let http_req = convo::build(route.kind, &route.base_url, &route.key, &route.model, &req);
+        let http_req = if settings.ai_follows_language {
+            let mut localized = req.clone();
+            localized.system = studyaid_core::ai::with_language(&req.system, &settings.language);
+            convo::build(route.kind, &route.base_url, &route.key, &route.model, &localized)
+        } else {
+            convo::build(route.kind, &route.base_url, &route.key, &route.model, &req)
+        };
         let outcome = send(
             &state.http,
             &http_req,

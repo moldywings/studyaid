@@ -14,16 +14,17 @@ import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr, N_ } from "../i18n";
 const BUTTONS: { rating: Rating; label: string; key: string }[] = [
-  { rating: "again", label: "Again", key: "1" },
-  { rating: "hard", label: "Hard", key: "2" },
-  { rating: "good", label: "Good", key: "3" },
-  { rating: "easy", label: "Easy", key: "4" },
+  { rating: "again", label: N_("Again"), key: "1" },
+  { rating: "hard", label: N_("Hard"), key: "2" },
+  { rating: "good", label: N_("Good"), key: "3" },
+  { rating: "easy", label: N_("Easy"), key: "4" },
 ];
 
 const PRACTICE_BUTTONS: { rating: Rating; label: string; key: string }[] = [
-  { rating: "again", label: "Again", key: "1" },
-  { rating: "good", label: "Got it", key: "2" },
+  { rating: "again", label: N_("Again"), key: "1" },
+  { rating: "good", label: N_("Got it"), key: "2" },
 ];
 
 function shuffle<T>(items: T[]): T[] {
@@ -128,25 +129,25 @@ export default function StudyView({
     return (
       <div className="study-view">
         <div className="study-done">
-          <h2>{done.reviewed ? (practice ? "Practice complete" : "Session complete") : practice ? "No cards yet" : "Nothing to study right now"}</h2>
+          <h2>{done.reviewed ? (practice ? tr("Practice complete") : tr("Session complete")) : practice ? tr("No cards yet") : tr("Nothing to study right now")}</h2>
           <p className="muted">
             {done.reviewed
               ? practice
-                ? `You went through every card in ${baseName(topic)}. Your study schedule wasn't changed.`
-                : `You reviewed ${done.reviewed} card${done.reviewed === 1 ? "" : "s"} in ${baseName(topic)}. Want to keep going? Practice goes through every card without changing your schedule.`
+                ? tr("You went through every card in {v0}. Your study schedule wasn't changed.", { v0: baseName(topic) })
+                : tr("You reviewed {reviewed} card{v1} in {v2}. Want to keep going? Practice goes through every card without changing your schedule.", { reviewed: done.reviewed, v1: done.reviewed === 1 ? "" : "s", v2: baseName(topic) })
               : practice
-                ? `${baseName(topic)} has no flashcards yet.`
-                : `No cards in ${baseName(topic)} are due. Come back later, add more cards, or practice anyway.`}
+                ? tr("{v0} has no flashcards yet.", { v0: baseName(topic) })
+                : tr("No cards in {v0} are due. Come back later, add more cards, or practice anyway.", { v0: baseName(topic) })}
           </p>
           <div className="topic-actions">
-            <button onClick={() => actions.open(topic, { kind: "topic" })}>Back to {baseName(topic)}</button>
-            {practice && done.reviewed > 0 && <button onClick={load}>Practice again</button>}
+            <button onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Back to {v0}", { v0: baseName(topic) })}</button>
+            {practice && done.reviewed > 0 && <button onClick={load}>{tr("Practice again")}</button>}
             {!practice && (
-              <button className={done.reviewed ? "primary" : ""} onClick={() => actions.practice(topic)} title="Go through every card in this topic. Your study schedule isn't changed.">
-                {done.reviewed ? "Practice all cards" : "Practice anyway"}
+              <button className={done.reviewed ? "primary" : ""} onClick={() => actions.practice(topic)} title={tr("Go through every card in this topic. Your study schedule isn't changed.")}>
+                {done.reviewed ? tr("Practice all cards") : tr("Practice anyway")}
               </button>
             )}
-            <button onClick={() => actions.editCard({ topic })}>Add a card</button>
+            <button onClick={() => actions.editCard({ topic })}>{tr("Add a card")}</button>
           </div>
         </div>
       </div>
@@ -158,12 +159,10 @@ export default function StudyView({
     <div className="study-view">
       <div className="study-top">
         <span className="muted small">
-          {practice && <span className="pill practice-pill">Practice · schedule not changed</span>} {baseName(topic)} · {remaining} left
-          {current.topic !== topic && ` · ${current.topic.slice(topic.length + 1)}`}
+          {practice && <span className="pill practice-pill">{tr("Practice · schedule not changed")}</span>} {tr("{v0} · {remaining} left", { v0: baseName(topic), remaining })}{current.topic !== topic && ` · ${current.topic.slice(topic.length + 1)}`}
         </span>
         <button className="link small" onClick={() => actions.editCard({ topic: current.topic, card: current })}>
-          Edit card
-        </button>
+          {tr("Edit card")}</button>
       </div>
       <div className="flashcard" onClick={() => !revealed && setRevealed(true)}>
         <div className="flashcard-front">
@@ -177,7 +176,7 @@ export default function StudyView({
             </div>
             {current.source && (
               <div className="flashcard-source small">
-                Source: <Markdown className="inline" text={current.source} sourcePath={current.path} actions={actions} />
+                {tr("Source:")}{" "}<Markdown className="inline" text={current.source} sourcePath={current.path} actions={actions} />
               </div>
             )}
           </>
@@ -186,13 +185,13 @@ export default function StudyView({
       <div className="study-buttons">
         {!revealed ? (
           <button className="primary big" onClick={() => setRevealed(true)}>
-            Show answer <kbd>Space</kbd>
+            {tr("Show answer")}{" "}<kbd>{tr("Space")}</kbd>
           </button>
         ) : (
           buttons.map((b) => (
             <button key={b.rating} className={`rate rate-${b.rating}`} disabled={busy} onClick={() => answer(b.rating)}>
               {!practice && <span className="rate-time">{preview ? formatInterval(preview[b.rating]) : " "}</span>}
-              <span>{b.label}</span>
+              <span>{tr(b.label)}</span>
               <kbd>{b.key}</kbd>
             </button>
           ))

@@ -3,6 +3,8 @@
 // functions and the constants pi and e. Compiled once into a function of
 // its variables.
 
+import { tr } from "../i18n";
+
 export type Env = Record<string, number>;
 export type Compiled = { fn: (env: Env) => number; vars: string[] };
 
@@ -93,7 +95,7 @@ function tokenize(src: string): Tok[] {
       i++;
     } else if (/[0-9.]/.test(c)) {
       const m = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(s.slice(i))!;
-      if (!m) throw new Error(`Can't read the number at "${s.slice(i, i + 6)}"`);
+      if (!m) throw new Error(tr("Can't read the number at \"{v0}\"", { v0: s.slice(i, i + 6) }));
       out.push({ t: "num", v: Number(m[0]) });
       i += m[0].length;
     } else if (/[a-zA-Zπθ_]/.test(c)) {
@@ -105,7 +107,7 @@ function tokenize(src: string): Tok[] {
       out.push({ t: "op", v: c });
       i++;
     } else {
-      throw new Error(`Can't read "${c}"`);
+      throw new Error(tr("Can't read \"{c}\"", { c }));
     }
   }
   return out;
@@ -145,7 +147,7 @@ class Parser {
   }
   eat(v?: string) {
     const t = this.toks[this.i];
-    if (v !== undefined && !(t?.t === "op" && t.v === v)) throw new Error(`Expected "${v}"`);
+    if (v !== undefined && !(t?.t === "op" && t.v === v)) throw new Error(tr("Expected \"{v}\"", { v }));
     this.i++;
     return t;
   }
@@ -212,7 +214,7 @@ class Parser {
   }
   atom(): Node {
     const t = this.eat();
-    if (!t) throw new Error("The expression ends too soon");
+    if (!t) throw new Error(tr("The expression ends too soon"));
     if (t.t === "num") return { k: "num", v: t.v };
     if (t.t === "op" && t.v === "(") {
       const e = this.expr();
@@ -252,7 +254,7 @@ class Parser {
       if (t.v in CONSTS) return { k: "num", v: CONSTS[t.v] };
       return { k: "var", v: t.v };
     }
-    throw new Error(`Unexpected "${t.v}"`);
+    throw new Error(tr("Unexpected \"{v}\"", { v: t.v }));
   }
 }
 
@@ -321,7 +323,7 @@ export function compile(src: string): Compiled {
   const ast = p.expr();
   if (p.i < p.toks.length) {
     const t = p.peek() as Tok;
-    throw new Error(`Unexpected "${t.v}"`);
+    throw new Error(tr("Unexpected \"{v}\"", { v: t.v }));
   }
   const vars = new Set<string>();
   const fn = build(ast, vars);

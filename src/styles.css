@@ -213,6 +213,13 @@ kbd {
   display: grid;
   place-items: center;
   padding: 24px;
+  position: relative;
+}
+.welcome-language {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: auto;
 }
 .welcome-card {
   max-width: 460px;

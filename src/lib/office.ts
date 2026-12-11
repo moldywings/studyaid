@@ -7,6 +7,7 @@ import type JSZipType from "jszip";
 import { api } from "./api";
 import { baseName, extOf, joinPath, parentOf } from "./paths";
 
+import { tr } from "../i18n";
 export const OFFICE_TYPES = ["pptx", "docx"];
 
 /** Picture formats a note can show. */
@@ -163,7 +164,7 @@ async function pptxToMarkdown(bytes: Uint8Array, save: SaveImage): Promise<{ mar
   const slides = all(pres, "sldId")
     .map((s) => relMap.get(rAttr(s, "id") ?? "")?.target)
     .filter((t): t is string => !!t && !!zip.file(t));
-  if (!slides.length) throw new Error("This doesn't look like a PowerPoint file, or it has no slides.");
+  if (!slides.length) throw new Error(tr("This doesn't look like a PowerPoint file, or it has no slides."));
 
   const saved = new Map<string, string | null>();
   let skipped = 0;
@@ -292,7 +293,7 @@ async function newNote(topic: string, name: string): Promise<string> {
  *  Word file in the library. The original stays where it is. */
 export async function importOffice(path: string): Promise<OfficeResult> {
   const ext = extOf(path);
-  if (!OFFICE_TYPES.includes(ext)) throw new Error(`${baseName(path)} isn't a PowerPoint (.pptx) or Word (.docx) file.`);
+  if (!OFFICE_TYPES.includes(ext)) throw new Error(tr("{v0} isn't a PowerPoint (.pptx) or Word (.docx) file.", { v0: baseName(path) }));
   const topic = parentOf(path);
   const name = baseName(path).slice(0, -(ext.length + 1));
   const bytes = await api.readBytes(path);

@@ -8,19 +8,19 @@ import type { PackCounts, PackInfo, TreeNode } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+import { plural, tr } from "../i18n";
 
 /** "12 notes, 3 files, 40 flashcards…", leaving out what there's none of. */
 export function describeCounts(c: PackCounts): string {
   const parts = [
-    c.topics ? plural(c.topics, "subtopic") : "",
-    c.notes ? plural(c.notes, "note") : "",
-    c.files ? plural(c.files, "file") : "",
-    c.cards ? plural(c.cards, "flashcard") : "",
-    c.questions ? plural(c.questions, "practice question") : "",
-    c.exams ? plural(c.exams, "exam") : "",
+    c.topics ? plural(c.topics, "{n} subtopic", "{n} subtopics") : "",
+    c.notes ? plural(c.notes, "{n} note", "{n} notes") : "",
+    c.files ? plural(c.files, "{n} file", "{n} files") : "",
+    c.cards ? plural(c.cards, "{n} flashcard", "{n} flashcards") : "",
+    c.questions ? plural(c.questions, "{n} practice question", "{n} practice questions") : "",
+    c.exams ? plural(c.exams, "{n} exam", "{n} exams") : "",
   ].filter(Boolean);
-  return parts.length ? parts.join(", ") : "nothing yet";
+  return parts.length ? parts.join(tr(", ")) : tr("nothing yet");
 }
 
 function size(bytes: number) {
@@ -34,12 +34,12 @@ export async function sharePack(topic: string): Promise<string | null> {
   if (!dest) return null;
   const r = await api.exportPack(topic, dest);
   const left: string[] = [];
-  if (r.gradedLeftOut) left.push(plural(r.gradedLeftOut, "graded paper"));
-  if (r.chatsLeftOut) left.push(plural(r.chatsLeftOut, "imported chat"));
+  if (r.gradedLeftOut) left.push(plural(r.gradedLeftOut, "{n} graded paper", "{n} graded papers"));
+  if (r.chatsLeftOut) left.push(plural(r.chatsLeftOut, "{n} imported chat", "{n} imported chats"));
   return (
-    `Saved ${baseName(dest)} (${size(r.bytes)}): ${describeCounts(r.info.counts)}.` +
-    (left.length ? ` Left out, since they're yours: ${left.join(" and ")}.` : "") +
-    " Flashcards go as new cards, without your review history."
+    tr("Saved {name} ({size}): {counts}.", { name: baseName(dest), size: size(r.bytes), counts: describeCounts(r.info.counts) }) +
+    (left.length ? tr(" Left out, since they're yours: {what}.", { what: left.join(tr(" and ")) }) : "") +
+    tr(" Flashcards go as new cards, without your review history.")
   );
 }
 
@@ -91,7 +91,7 @@ export function InstallPackModal({
       actions.refresh();
       onClose();
       actions.open(path, { kind: "topic", newTab: true });
-      d.toast(`Added ${baseName(path)}${parent ? ` to ${baseName(parent)}` : " as a subject"}.`);
+      d.toast(tr("Added {v0}{v1}.", { v0: baseName(path), v1: parent ? ` to ${baseName(parent)}` : " as a subject" }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -100,9 +100,9 @@ export function InstallPackModal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="modal install-pack" role="dialog" aria-label="Add a shared topic">
+      <div className="modal install-pack" role="dialog" aria-label={tr("Add a shared topic")}>
         <div className="modal-header">
-          <h2>Add a shared topic</h2>
+          <h2>{tr("Add a shared topic")}</h2>
           <span className="muted small">{baseName(file)}</span>
         </div>
         {info ? (
@@ -111,12 +111,11 @@ export function InstallPackModal({
               <b>{info.name}</b>
             </p>
             <p className="muted small">
-              {describeCounts(info.counts)}. Shared {info.exported}. Flashcards start as new cards for you.
-            </p>
+              {tr("{v0}. Shared {exported}. Flashcards start as new cards for you.", { v0: describeCounts(info.counts), exported: info.exported })}</p>
             <label className="field">
-              <span>Put it in</span>
-              <select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Put it in">
-                <option value="">Its own subject</option>
+              <span>{tr("Put it in")}</span>
+              <select value={parent} onChange={(e) => setParent(e.target.value)} aria-label={tr("Put it in")}>
+                <option value="">{tr("Its own subject")}</option>
                 {topics.map((t) => (
                   <option key={t} value={t}>
                     {t.split("/").join(" › ")}
@@ -126,15 +125,14 @@ export function InstallPackModal({
             </label>
           </>
         ) : (
-          !error && <p className="muted small">Reading the file…</p>
+          !error && <p className="muted small">{tr("Reading the file…")}</p>
         )}
         {error && <p className="ai-error">{error}</p>}
         <div className="dialog-buttons">
           <button onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
+            {tr("Cancel")}</button>
           <button className="primary" disabled={!info || busy} onClick={add}>
-            {busy ? "Adding…" : "Add to my library"}
+            {busy ? tr("Adding…") : tr("Add to my library")}
           </button>
         </div>
       </div>

@@ -16,6 +16,7 @@ import Markdown from "./Markdown";
 import { KIND_LABEL, QuestionFieldsEditor, readablePrompt } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr, N_, plural, locale } from "../i18n";
 /** Ask before a read that could cost more than this. */
 const CONFIRM_ABOVE_USD = 0.1;
 
@@ -23,7 +24,7 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
 
-const GROUP_LABEL: Record<ExamGroup, string> = { mine: "My exams", past: "Past exams" };
+const GROUP_LABEL: Record<ExamGroup, string> = { mine: N_("My exams"), past: N_("Past exams") };
 
 function allTopics(nodes: TreeNode[], out: string[] = []) {
   for (const n of nodes) {
@@ -46,7 +47,7 @@ function scoreText(r: ExamRun) {
 
 function shortDate(iso: string) {
   const d = new Date(`${iso}T12:00:00`);
-  return isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return isNaN(d.getTime()) ? iso : d.toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }
 
 // ---- The Exams page ------------------------------------------------------------
@@ -58,21 +59,19 @@ function ExamRow({ set, actions }: { set: ExamSet; actions: WorkspaceActions }) 
       <button className="exam-row-main" onClick={() => actions.open(set.path, { kind: "examset" })}>
         <span className="exam-row-name">
           {set.name}
-          {set.graded && <span className="pill graded-pill">graded</span>}
+          {set.graded && <span className="pill graded-pill">{tr("graded")}</span>}
         </span>
         <span className="muted small">
-          {baseName(set.topic)} · {set.questions ? `${set.questions} question${set.questions === 1 ? "" : "s"}` : "no questions yet"}
-          {last ? ` · last ${scoreText(last)} on ${shortDate(last.date)}` : ""}
+          {baseName(set.topic)} · {set.questions ? plural(set.questions, "{n} question", "{n} questions") : tr("no questions yet")}
+          {last ? tr(" · last {v0} on {v1}", { v0: scoreText(last), v1: shortDate(last.date) }) : ""}
         </span>
       </button>
       {set.questions > 0 ? (
         <button className="primary small" onClick={() => actions.takeExam(set.path)}>
-          Take
-        </button>
+          {tr("Take")}</button>
       ) : (
         <button className="small" onClick={() => actions.open(set.path, { kind: "examset" })}>
-          Set up
-        </button>
+          {tr("Set up")}</button>
       )}
     </li>
   );
@@ -104,23 +103,19 @@ export function ExamsHome({ tree, actions }: { tree: TreeNode[]; actions: Worksp
   return (
     <div className="exams-home">
       <header>
-        <h1>Exams</h1>
+        <h1>{tr("Exams")}</h1>
         <p className="muted">
-          Take an exam made from your questions, or upload one you have with its answer key. There's no time limit, and everything is graded when you
-          finish.
-        </p>
+          {tr("Take an exam made from your questions, or upload one you have with its answer key. There's no time limit, and everything is graded when you finish.")}</p>
         <div className="exams-actions">
           <button className="primary" disabled={!hasTopics} onClick={() => actions.exam([])}>
-            New exam from your questions
-          </button>
+            {tr("New exam from your questions")}</button>
           <button disabled={!hasTopics} onClick={() => actions.uploadExam()}>
-            ⇪ Upload an exam
-          </button>
+            {tr("⇪ Upload an exam")}</button>
         </div>
       </header>
 
       <section>
-        <h2>My exams</h2>
+        <h2>{tr("My exams")}</h2>
         {mine.length ? (
           <ul className="exam-list">
             {mine.map((s) => (
@@ -128,14 +123,14 @@ export function ExamsHome({ tree, actions }: { tree: TreeNode[]; actions: Worksp
             ))}
           </ul>
         ) : (
-          <p className="muted small">Quizzes and exams you upload, with their answer keys, are kept here.</p>
+          <p className="muted small">{tr("Quizzes and exams you upload, with their answer keys, are kept here.")}</p>
         )}
       </section>
 
       <section>
         <details className="exam-folder" open={past.length > 0 && past.length <= 5}>
           <summary>
-            <span className="exam-folder-icon">📁</span> Past exams <span className="muted">({past.length})</span>
+            <span className="exam-folder-icon">📁</span> {" "}{tr("Past exams")}{" "}<span className="muted">({past.length})</span>
           </summary>
           {past.length ? (
             <ul className="exam-list">
@@ -144,13 +139,13 @@ export function ExamsHome({ tree, actions }: { tree: TreeNode[]; actions: Worksp
               ))}
             </ul>
           ) : (
-            <p className="muted small">Old exams you keep for practice. Choose "Past exam" when you upload one.</p>
+            <p className="muted small">{tr("Old exams you keep for practice. Choose \"Past exam\" when you upload one.")}</p>
           )}
         </details>
       </section>
 
       <section>
-        <h2>Generated exams</h2>
+        <h2>{tr("Generated exams")}</h2>
         {generated.length ? (
           <>
             <ul className="exam-list">
@@ -160,23 +155,22 @@ export function ExamsHome({ tree, actions }: { tree: TreeNode[]; actions: Worksp
                     <span className="exam-row-name">{shortDate(r.date)}</span>
                     <span className="muted small">
                       {scoreText(r)} · {r.topics.map(baseName).slice(0, 4).join(", ")}
-                      {r.topics.length > 4 ? ` and ${r.topics.length - 4} more` : ""}
+                      {r.topics.length > 4 ? tr(" and {v0} more", { v0: r.topics.length - 4 }) : ""}
                     </span>
                   </div>
                   <button className="small" onClick={() => actions.retakeExam(r.questions)}>
-                    Retake these questions
-                  </button>
+                    {tr("Retake these questions")}</button>
                 </li>
               ))}
             </ul>
             {generated.length > shown.length && (
               <button className="link small" onClick={() => setShowAll(true)}>
-                Show all {generated.length}
+                {tr("Show all {length}", { length: generated.length })}
               </button>
             )}
           </>
         ) : (
-          <p className="muted small">Exams made from your questions show up here once you've taken one.</p>
+          <p className="muted small">{tr("Exams made from your questions show up here once you've taken one.")}</p>
         )}
       </section>
     </div>
@@ -204,7 +198,7 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
   if (error)
     return (
       <div className="empty-state">
-        <h2>Couldn't open this exam</h2>
+        <h2>{tr("Couldn't open this exam")}</h2>
         <p className="muted">{error}</p>
       </div>
     );
@@ -219,7 +213,7 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
       const moved = await api.setExamGroup(set.path, to);
       actions.refresh();
       actions.open(moved, { kind: "examset" });
-      d.toast(`Moved to ${GROUP_LABEL[to]}`);
+      d.toast(tr("Moved to {v0}", { v0: tr(GROUP_LABEL[to]) }));
     } catch (e) {
       d.toast(message(e), true);
     }
@@ -235,39 +229,36 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
       <header>
         <p className="muted small exam-set-crumb">
           <button className="link" onClick={() => actions.exams()}>
-            Exams
-          </button>{" "}
-          › {GROUP_LABEL[set.group]} ·{" "}
+            {tr("Exams")}</button>{" "}
+          › {tr(GROUP_LABEL[set.group])} ·{" "}
           <button className="link" onClick={() => actions.open(set.topic, { kind: "topic" })}>
             {baseName(set.topic)}
           </button>
         </p>
         <h1>
           {set.name}
-          {set.graded && <span className="pill graded-pill">graded work</span>}
+          {set.graded && <span className="pill graded-pill">{tr("graded work")}</span>}
         </h1>
         <div className="topic-actions">
           <button className="primary" disabled={!questions.length} onClick={() => actions.takeExam(set.path)}>
-            Take exam{questions.length ? ` (${questions.length})` : ""}
+            {tr("Take exam")}{questions.length ? ` (${questions.length})` : ""}
           </button>
-          <button className="ai-button" disabled={!readable.length} onClick={() => actions.readExam(set.path)} title={readable.length ? "" : "Upload the paper first"}>
-            ✦ Read questions from the paper
-          </button>
-          <button onClick={() => actions.editQuestion({ topic: set.path, topics })}>Add question</button>
-          <button onClick={move}>Move to {set.group === "mine" ? "Past exams" : "My exams"}</button>
+          <button className="ai-button" disabled={!readable.length} onClick={() => actions.readExam(set.path)} title={readable.length ? "" : tr("Upload the paper first")}>
+            {tr("✦ Read questions from the paper")}</button>
+          <button onClick={() => actions.editQuestion({ topic: set.path, topics })}>{tr("Add question")}</button>
+          <button onClick={move}>{tr("Move to")}{" "}{set.group === "mine" ? tr("Past exams") : tr("My exams")}</button>
           <button className="danger" onClick={() => actions.trash(set.path)}>
-            Delete
-          </button>
+            {tr("Delete")}</button>
         </div>
       </header>
 
       <section className="exam-files">
         <div>
-          <span className="muted small">Paper</span>
-          {set.paper.length ? set.paper.map(fileChip) : <span className="muted small"> not marked</span>}
+          <span className="muted small">{tr("Paper")}</span>
+          {set.paper.length ? set.paper.map(fileChip) : <span className="muted small"> {" "}{tr("not marked")}</span>}
         </div>
         <div>
-          <span className="muted small">Answer key</span>
+          <span className="muted small">{tr("Answer key")}</span>
           {set.keyExam ? (
             <button className="file-chip" onClick={() => actions.open(set.keyExam!, { kind: "examset" })}>
               📋 {baseName(set.keyExam)}
@@ -275,21 +266,20 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
           ) : set.key.length ? (
             set.key.map(fileChip)
           ) : (
-            <span className="muted small"> none</span>
+            <span className="muted small"> {" "}{tr("none")}</span>
           )}
           {set.graded && <KeyExamChoice set={set} onChange={setSet} />}
         </div>
         {set.graded && set.note && (
           <div>
-            <span className="muted small">Your marks</span>
+            <span className="muted small">{tr("Your marks")}</span>
             <button className="file-chip" onClick={() => actions.open(set.note!, { newTab: true, kind: "note" })}>
-              📝 Marks and comments
-            </button>
+              {tr("📝 Marks and comments")}</button>
           </div>
         )}
         {other.length > 0 && (
           <div>
-            <span className="muted small">Other files</span>
+            <span className="muted small">{tr("Other files")}</span>
             {other.map(fileChip)}
           </div>
         )}
@@ -297,13 +287,13 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
 
       {set.runs.length > 0 && (
         <section>
-          <h2>Results</h2>
+          <h2>{tr("Results")}</h2>
           <ul className="exam-runs">
             {set.runs.map((r) => (
               <li key={r.id}>
                 <span>
                   {shortDate(r.date)}
-                  {r.id.includes("#graded-") ? <span className="muted small"> · graded paper</span> : ""}
+                  {r.id.includes("#graded-") ? <span className="muted small"> {" "}{tr("· graded paper")}</span> : ""}
                 </span>
                 <span className="muted">{scoreText(r)}</span>
               </li>
@@ -313,14 +303,14 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
       )}
 
       <section>
-        <h2>Questions</h2>
+        <h2>{tr("Questions")}</h2>
         {questions.length === 0 ? (
           <div className="empty-state small">
-            <p className="muted">No questions yet.</p>
+            <p className="muted">{tr("No questions yet.")}</p>
             <p className="muted small">
               {actions.ai.ready
-                ? "Choose “✦ Read questions from the paper” and your AI turns the paper and key into questions for you to check."
-                : "Set up AI in Settings to have the paper read into questions, or add them by hand."}
+                ? tr("Choose “✦ Read questions from the paper” and your AI turns the paper and key into questions for you to check.")
+                : tr("Set up AI in Settings to have the paper read into questions, or add them by hand.")}
             </p>
           </div>
         ) : (
@@ -341,8 +331,8 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
                 </div>
                 <div className="card-meta">
                   {q.topic !== set.topic && <span className="pill">{q.topic.slice(set.topic.length + 1) || baseName(q.topic)}</span>}
-                  <span className="pill">{KIND_LABEL[q.kind]}</span>
-                  <button className="icon-button" title="Move question to trash" onClick={() => actions.trash(q.path)}>
+                  <span className="pill">{tr(KIND_LABEL[q.kind])}</span>
+                  <button className="icon-button" title={tr("Move question to trash")} onClick={() => actions.trash(q.path)}>
                     🗑
                   </button>
                 </div>
@@ -378,13 +368,13 @@ function FilePicker({ label, hint, files, onChange }: { label: string; hint: str
         {files.map((f, i) => (
           <span key={i} className="file-chip">
             {f.name}
-            <button className="icon-button" aria-label={`Remove ${f.name}`} onClick={() => onChange(files.filter((_, j) => j !== i))}>
+            <button className="icon-button" aria-label={tr("Remove {name}", { name: f.name })} onClick={() => onChange(files.filter((_, j) => j !== i))}>
               ×
             </button>
           </span>
         ))}
         <button className="small" onClick={pick}>
-          {files.length ? "Add more…" : "Choose files…"}
+          {files.length ? tr("Add more…") : tr("Choose files…")}
         </button>
         <input
           ref={input}
@@ -414,7 +404,7 @@ async function storeFiles(folder: string, files: Picked[]): Promise<string[]> {
     let bin = "";
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     const mock = (globalThis as { __studyaidMock?: (cmd: string, args: unknown) => Promise<unknown> }).__studyaidMock;
-    if (!mock) throw new Error("Uploading needs the desktop app.");
+    if (!mock) throw new Error(tr("Uploading needs the desktop app."));
     const path = `${folder}/${f.name}`;
     await mock("mock_put_file", { path, base64: btoa(bin) });
     out.push(path);
@@ -442,7 +432,7 @@ function useKeyExams(except: string | null, subject: string) {
   return exams;
 }
 
-const examLabel = (e: ExamSet) => `${e.name} (${e.topic.split("/").join(" › ")}${e.questions ? `, ${e.questions} problems` : ", no problems yet"})`;
+const examLabel = (e: ExamSet) => `${e.name} (${e.topic.split("/").join(" › ")}${e.questions ? tr(", {n} problems", { n: e.questions }) : tr(", no problems yet")})`;
 
 export function UploadExamModal({
   tree,
@@ -489,7 +479,7 @@ export function UploadExamModal({
       onClose();
       actions.open(set.path, { kind: "examset", newTab: true });
       if (actions.ai.ready && paperPaths.length) actions.readExam(set.path);
-      else d.toast(`Uploaded ${set.name}`);
+      else d.toast(tr("Uploaded {name}", { name: set.name }));
     } catch (e) {
       setError(message(e));
       setBusy(false);
@@ -498,28 +488,28 @@ export function UploadExamModal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="modal upload-exam" role="dialog" aria-label="Upload an exam">
+      <div className="modal upload-exam" role="dialog" aria-label={tr("Upload an exam")}>
         <div className="modal-header">
-          <h2>{graded ? "Upload graded work" : "Upload an exam"}</h2>
+          <h2>{graded ? tr("Upload graded work") : tr("Upload an exam")}</h2>
         </div>
         <p className="muted small">
           {graded
-            ? "Upload a paper your teacher has already marked (PDFs, Word files, scans or photos). If you uploaded its exam or answer key before, pick it, so the problems aren't added twice. "
-            : "Upload a quiz or exam and its answer key (PDFs, Word files, scans or photos). "}
+            ? tr("Upload a paper your teacher has already marked (PDFs, Word files, scans or photos). If you uploaded its exam or answer key before, pick it, so the problems aren't added twice. ")
+            : tr("Upload a quiz or exam and its answer key (PDFs, Word files, scans or photos). ")}
           {!actions.ai.ready
-            ? "Once AI is set up, it can read them into questions for you; you can also add questions by hand."
+            ? tr("Once AI is set up, it can read them into questions for you; you can also add questions by hand.")
             : graded
-              ? "Your AI doesn't grade it again: it reads the teacher's marks, notes which problems you got right and wrong and why, and the ones you lost points on show in your weak areas."
-              : "Your AI then reads them into questions, matched to the key, for you to check."}
+              ? tr("Your AI doesn't grade it again: it reads the teacher's marks, notes which problems you got right and wrong and why, and the ones you lost points on show in your weak areas.")
+              : tr("Your AI then reads them into questions, matched to the key, for you to check.")}
         </p>
         <label className="checkbox graded-choice">
           <input type="checkbox" checked={graded} onChange={(e) => setGraded(e.target.checked)} />
           <span>
-            This is my graded work <span className="muted small">(my answers and the marks are on the paper)</span>
+            {tr("This is my graded work")}{" "}<span className="muted small">{tr("(my answers and the marks are on the paper)")}</span>
           </span>
         </label>
         <label className="field">
-          <span>Subject or topic</span>
+          <span>{tr("Subject or topic")}</span>
           <select value={topic} onChange={(e) => setTopic(e.target.value)}>
             {topics.map((t) => (
               <option key={t} value={t}>
@@ -529,18 +519,18 @@ export function UploadExamModal({
           </select>
         </label>
         <FilePicker
-          label={graded ? "Graded paper" : "Exam paper"}
-          hint={graded ? "Your work with the marks on it. Several files are read in order." : "The questions. Several files are read in order."}
+          label={graded ? tr("Graded paper") : tr("Exam paper")}
+          hint={graded ? tr("Your work with the marks on it. Several files are read in order.") : tr("The questions. Several files are read in order.")}
           files={paper}
           onChange={setPaper}
         />
         {graded && (
           <label className="field">
-            <span>Answer key</span>
-            <select value={keyExam} onChange={(e) => setKeyExam(e.target.value)} aria-label="Answer key">
-              <option value="">Upload it here, or there isn't one</option>
+            <span>{tr("Answer key")}</span>
+            <select value={keyExam} onChange={(e) => setKeyExam(e.target.value)} aria-label={tr("Answer key")}>
+              <option value="">{tr("Upload it here, or there isn't one")}</option>
               {keyExams.length > 0 && (
-                <optgroup label="Use an exam I uploaded before">
+                <optgroup label={tr("Use an exam I uploaded before")}>
                   {keyExams.map((e) => (
                     <option key={e.path} value={e.path}>
                       {examLabel(e)}
@@ -553,32 +543,29 @@ export function UploadExamModal({
         )}
         {graded && keyExam ? (
           <p className="muted small key-exam-hint">
-            Problems that are already in {baseName(keyExam)} are matched to it, not added again. Only your marks and the reasons you lost points are saved.
-          </p>
+            {tr("Problems that are already in {v0} are matched to it, not added again. Only your marks and the reasons you lost points are saved.", { v0: baseName(keyExam) })}</p>
         ) : (
-          <FilePicker label="Answer key (optional)" hint="If the answers are in the paper itself, leave this empty." files={key} onChange={setKey} />
+          <FilePicker label={tr("Answer key (optional)")} hint={tr("If the answers are in the paper itself, leave this empty.")} files={key} onChange={setKey} />
         )}
         <label className="field">
-          <span>Name</span>
-          <input value={shownName} onChange={(e) => setName(e.target.value)} placeholder="Unit 3 quiz" />
+          <span>{tr("Name")}</span>
+          <input value={shownName} onChange={(e) => setName(e.target.value)} placeholder={tr("Unit 3 quiz")} />
         </label>
         <fieldset className="radio-row">
           <label className="checkbox">
             <input type="radio" checked={group === "mine"} onChange={() => setGroup("mine")} />
-            My exam
-          </label>
+            {tr("My exam")}</label>
           <label className="checkbox">
             <input type="radio" checked={group === "past"} onChange={() => setGroup("past")} />
-            Past exam <span className="muted small">(kept in its own folder)</span>
+            {tr("Past exam")}{" "}<span className="muted small">{tr("(kept in its own folder)")}</span>
           </label>
         </fieldset>
         {error && <p className="ai-error">{error}</p>}
         <div className="dialog-buttons">
           <button onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
+            {tr("Cancel")}</button>
           <button className="primary" disabled={busy || !topic || !shownName.trim() || !paper.length} onClick={upload}>
-            {busy ? "Uploading…" : "Upload"}
+            {busy ? tr("Uploading…") : tr("Upload")}
           </button>
         </div>
       </div>
@@ -681,36 +668,36 @@ export function ReadExamModal({
     setError(null);
     setPhase("working");
     try {
-      setProgress("Reading the pages…");
+      setProgress(tr("Reading the pages…"));
       const paper = await readExamPart(paperFiles, "paper");
       const key = keyFiles.length ? await readExamPart(keyFiles, "key") : null;
       const pictures = paper.images.length + (key?.images.length ?? 0);
       if (pictures > MAX_PAGES_AS_PICTURES)
         throw new Error(
-          `This exam has ${pictures} scanned pages or photos, and at most ${MAX_PAGES_AS_PICTURES} can be read at once. Upload it in parts as separate exams.`,
+          tr("This exam has {pictures} scanned pages or photos, and at most {MAX_PAGES_AS_PICTURES} can be read at once. Upload it in parts as separate exams.", { pictures, MAX_PAGES_AS_PICTURES }),
         );
-      if (!paper.text.trim() && !paper.images.length) throw new Error("The paper looks empty.");
+      if (!paper.text.trim() && !paper.images.length) throw new Error(tr("The paper looks empty."));
       const existing = keyQuestions.length
         ? keyQuestions.map((q, i) => ({ number: keyNumber(q, i), prompt: q.prompt, answer: q.answer || q.choices.filter((c) => c.correct).map((c) => c.text).join("; ") }))
         : null;
       const est = await ai.estimateExam(owner, topics, paper, key, graded, existing);
       if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd) {
         throw new Error(
-          `Reading this exam could take you past your spending limit (${money(Math.max(0, est.remainingUsd))} left), so it wasn't sent. Raise the limit in Settings to go ahead.`,
+          tr("Reading this exam could take you past your spending limit ({v0} left), so it wasn't sent. Raise the limit in Settings to go ahead.", { v0: money(Math.max(0, est.remainingUsd)) }),
         );
       }
       if (est.remainingUsd !== null && (est.maxCostUsd > CONFIRM_ABOVE_USD || est.maxCostUsd > est.remainingUsd * 0.25)) {
         const ok = await d.confirm(
-          "Read this exam?",
-          `It could cost up to ${money(est.maxCostUsd)} (usually much less). You have ${money(est.remainingUsd)} left this month.`,
-          { confirm: "Read exam" },
+          tr("Read this exam?"),
+          tr("It could cost up to {v0} (usually much less). You have {v1} left this month.", { v0: money(est.maxCostUsd), v1: money(est.remainingUsd) }),
+          { confirm: tr("Read exam") },
         );
         if (!ok) {
           setPhase("setup");
           return;
         }
       }
-      setProgress(pictures ? `Your AI is reading the exam and ${pictures} page picture${pictures === 1 ? "" : "s"}. This can take a minute or two.` : "Your AI is reading the exam. This can take a minute.");
+      setProgress(pictures ? tr("Your AI is reading the exam and {pictures} page picture{v1}. This can take a minute or two.", { pictures, v1: pictures === 1 ? "" : "s" }) : tr("Your AI is reading the exam. This can take a minute."));
       const r = await ai.readExam(owner, topics, paper, key, graded, existing);
       if (!alive.current) return;
       setItems(
@@ -780,15 +767,15 @@ export function ReadExamModal({
     }
     actions.refresh();
     if (failed.length) {
-      d.toast(`Saved ${saved + matched} of ${keep.length}. ${failed[0]}`, true);
+      d.toast(tr("Saved {v0} of {length}. {v2}", { v0: saved + matched, length: keep.length, v2: failed[0] }), true);
       setItems((xs) => xs.filter((x) => !x.keep || failed.some((f) => x.number && f.startsWith(`Question ${x.number}:`))));
       setPhase("review");
     } else {
       d.toast(
         (graded && matched
-          ? `Noted your marks on ${matched} problem${matched === 1 ? "" : "s"} from ${baseName(keyExam ?? "")}${saved ? ` and added ${saved} new one${saved === 1 ? "" : "s"}` : ""}.`
-          : `Added ${saved} question${saved === 1 ? "" : "s"} to ${baseName(path)}.`) +
-          (of ? ` You got ${+got.toFixed(2)} of ${+of.toFixed(2)} marks${lost ? `; the ${lost} you lost points on count in your weak areas` : ""}.` : ""),
+          ? tr("Noted your marks on {matched} problem{s} from {exam}", { matched, s: matched === 1 ? "" : "s", exam: baseName(keyExam ?? "") }) + (saved ? tr(" and added {saved} new one{s}", { saved, s: saved === 1 ? "" : "s" }) : "") + tr(".")
+          : tr("Added {saved} question{s} to {name}.", { saved, s: saved === 1 ? "" : "s", name: baseName(path) })) +
+          (of ? tr(" You got {got} of {of} marks", { got: +got.toFixed(2), of: +of.toFixed(2) }) + (lost ? tr("; the {lost} you lost points on count in your weak areas", { lost }) : "") + tr(".") : ""),
       );
       onClose();
     }
@@ -800,9 +787,9 @@ export function ReadExamModal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && phase === "setup" && onClose()}>
-      <div className="modal ai-modal read-exam" role="dialog" aria-label="Read exam questions">
+      <div className="modal ai-modal read-exam" role="dialog" aria-label={tr("Read exam questions")}>
         <div className="modal-header">
-          <h2>Read questions from the paper</h2>
+          <h2>{tr("Read questions from the paper")}</h2>
           <span className="muted small ai-from">{baseName(path)}</span>
         </div>
         {!status?.ready ? (
@@ -811,82 +798,76 @@ export function ReadExamModal({
           <>
             <p className="muted small">
               {graded
-                ? `This paper is already marked, so it isn't graded again. Your stronger model reads the teacher's marks and comments on each problem, notes what you got right and wrong and why you lost points${
-                    keyExam ? `, and matches each problem to ${baseName(keyExam)} so nothing is added twice` : ""
-                  }. The problems you lost points on show in your weak areas.`
-                : `Your stronger model reads the paper${keyFiles.length ? " and the answer key" : ""} and writes each question with its answer${
-                    keyFiles.length ? " from the key" : ""
-                  }, filed under the topic it tests.`}{" "}
-              You check them before anything is saved. Scanned pages and photos are sent as pictures.
-            </p>
+                ? tr("This paper is already marked, so it isn't graded again. Your stronger model reads the teacher's marks and comments on each problem, notes what you got right and wrong and why you lost points{v0}. The problems you lost points on show in your weak areas.", { v0: keyExam ? `, and matches each problem to ${baseName(keyExam)} so nothing is added twice` : "" })
+                : tr("Your stronger model reads the paper{v0} and writes each question with its answer{v1}, filed under the topic it tests.", { v0: keyFiles.length ? " and the answer key" : "", v1: keyFiles.length ? " from the key" : "" })}{" "}
+              {tr("You check them before anything is saved. Scanned pages and photos are sent as pictures.")}</p>
             {set && (
               <ul className="read-exam-files">
                 <li>
-                  <span className="muted small">Paper:</span> {paperFiles.map(baseName).join(", ") || "none"}
+                  <span className="muted small">{tr("Paper:")}</span> {paperFiles.map(baseName).join(", ") || "none"}
                 </li>
                 <li>
-                  <span className="muted small">Answer key:</span>{" "}
+                  <span className="muted small">{tr("Answer key:")}</span>{" "}
                   {keyExam
-                    ? `${baseName(keyExam)} (${keyQuestions.length} saved problem${keyQuestions.length === 1 ? "" : "s"})`
-                    : keyFiles.map(baseName).join(", ") || (graded ? "none (the teacher's marks are enough)" : "none (your AI works out the answers)")}
+                    ? tr("{v0} ({length} saved problem{v2})", { v0: baseName(keyExam), length: keyQuestions.length, v2: keyQuestions.length === 1 ? "" : "s" })
+                    : keyFiles.map(baseName).join(", ") || (graded ? tr("none (the teacher's marks are enough)") : tr("none (your AI works out the answers)"))}
                 </li>
                 {set.questions > 0 && (
-                  <li className="muted small">This exam already has {set.questions} questions; the new ones are added alongside them.</li>
+                  <li className="muted small">{tr("This exam already has {questions} questions; the new ones are added alongside them.", { questions: set.questions })}</li>
                 )}
               </ul>
             )}
             {phase === "working" && <p className="muted small read-exam-progress">{progress}</p>}
             {error && <p className="ai-error">{error}</p>}
             <div className="dialog-buttons">
-              <button onClick={onClose}>{phase === "working" ? "Stop" : "Cancel"}</button>
+              <button onClick={onClose}>{phase === "working" ? tr("Stop") : tr("Cancel")}</button>
               <button className="primary" disabled={phase === "working" || !paperFiles.length} onClick={read}>
-                {phase === "working" ? "Reading…" : "Read exam"}
+                {phase === "working" ? tr("Reading…") : tr("Read exam")}
               </button>
             </div>
           </>
         ) : (
           <>
             <p className="muted small">
-              {items.length} problem{items.length === 1 ? "" : "s"} found
-              {graded && items.some((q) => q.sameAs) ? `, ${items.filter((q) => q.sameAs).length} of them already in ${baseName(keyExam ?? "")}` : ""}.{" "}
+              {tr("{length} problem", { length: items.length })}{items.length === 1 ? "" : "s"} {" "}{tr("found")}{graded && items.some((q) => q.sameAs) ? tr(", {length} of them already in {v1}", { length: items.filter((q) => q.sameAs).length, v1: baseName(keyExam ?? "") }) : ""}.{" "}
               {graded
-                ? `Check your marks and the reasons you lost points (${(() => {
+                ? tr("Check your marks and the reasons you lost points ({v0}), and untick anything that shouldn't be kept.", { v0: (() => {
                     const g = items.filter((q) => q.keep && q.earned != null && q.possible);
                     const got = g.reduce((n, q) => n + q.earned!, 0);
                     const of = g.reduce((n, q) => n + q.possible!, 0);
                     return of ? `${+got.toFixed(2)} of ${+of.toFixed(2)} so far` : "none read";
-                  })()}), and untick anything that shouldn't be kept.`
-                : "Check each answer against your key, and untick anything that shouldn't be kept."}
-              {items.some(notInKey) ? " Answers marked “not in key” were worked out by your AI." : ""}
+                  })() })
+                : tr("Check each answer against your key, and untick anything that shouldn't be kept.")}
+              {items.some(notInKey) ? tr(" Answers marked “not in key” were worked out by your AI.") : ""}
             </p>
             <ol className="ai-cards ai-questions">
               {items.map((q, i) => (
                 <li key={i} className={q.keep ? "" : "is-skipped"}>
-                  <input type="checkbox" checked={q.keep} onChange={(e) => update(i, { keep: e.target.checked })} aria-label={`Keep question ${q.number || i + 1}`} />
+                  <input type="checkbox" checked={q.keep} onChange={(e) => update(i, { keep: e.target.checked })} aria-label={tr("Keep question {v0}", { v0: q.number || i + 1 })} />
                   <div className="ai-card-fields">
                     <div className="ai-question-head">
                       <input
                         className="exam-number-input"
                         value={q.number}
                         onChange={(e) => update(i, { number: e.target.value })}
-                        aria-label="Number on the paper"
+                        aria-label={tr("Number on the paper")}
                       />
-                      <span className="pill">{KIND_LABEL[q.kind]}</span>
-                      {notInKey(q) && !q.sameAs && <span className="pill warn">not in key</span>}
+                      <span className="pill">{tr(KIND_LABEL[q.kind])}</span>
+                      {notInKey(q) && !q.sameAs && <span className="pill warn">{tr("not in key")}</span>}
                       {q.sameAs && (
-                        <span className="pill same-as-pill" title="Your marks are noted on that problem; no copy is made">
-                          same as {q.sameAs} in {baseName(keyExam ?? "")}
+                        <span className="pill same-as-pill" title={tr("Your marks are noted on that problem; no copy is made")}>
+                          {tr("same as {sameAs} in", { sameAs: q.sameAs })}{" "}{baseName(keyExam ?? "")}
                         </span>
                       )}
                       {graded && (
-                        <span className="graded-marks" title="Your marks: given / possible">
+                        <span className="graded-marks" title={tr("Your marks: given / possible")}>
                           <input
                             type="number"
                             min={0}
                             step="any"
                             value={q.earned ?? ""}
                             onChange={(e) => update(i, { earned: e.target.value === "" ? null : Number(e.target.value), possible: q.possible ?? 1 })}
-                            aria-label="Marks given"
+                            aria-label={tr("Marks given")}
                           />
                           /
                           <input
@@ -895,12 +876,12 @@ export function ReadExamModal({
                             step="any"
                             value={q.possible ?? ""}
                             onChange={(e) => update(i, { possible: e.target.value === "" ? null : Number(e.target.value) })}
-                            aria-label="Marks possible"
+                            aria-label={tr("Marks possible")}
                           />
                         </span>
                       )}
                       {!q.sameAs && (
-                      <select className="small" value={q.topic} onChange={(e) => update(i, { topic: e.target.value })} aria-label="Topic it tests">
+                      <select className="small" value={q.topic} onChange={(e) => update(i, { topic: e.target.value })} aria-label={tr("Topic it tests")}>
                         {topics.map((t) => (
                           <option key={t} value={t}>
                             {t === owner ? baseName(t) : t.slice(owner.length + 1)}
@@ -911,7 +892,7 @@ export function ReadExamModal({
                       <span className="spacer" />
                       {!q.sameAs && (
                         <button className="link small" onClick={() => setOpen(open === i ? null : i)}>
-                          {open === i ? "Done" : "Edit"}
+                          {open === i ? tr("Done") : tr("Edit")}
                         </button>
                       )}
                     </div>
@@ -934,19 +915,19 @@ export function ReadExamModal({
                             <Markdown text={`**Answer:** ${q.answer}`} sourcePath={path} />
                           </div>
                         )}
-                        {q.kind === "fill-blank" && <p className="muted small">Blanks: {[...q.prompt.matchAll(/\{\{(.*?)\}\}/g)].map((m) => m[1]).join(", ")}</p>}
+                        {q.kind === "fill-blank" && <p className="muted small">{tr("Blanks:")}{" "}{[...q.prompt.matchAll(/\{\{(.*?)\}\}/g)].map((m) => m[1]).join(", ")}</p>}
                         {q.kind === "template" && (
                           <p className="muted small">
-                            Answer: <span className="mono">{q.answer}</span>
-                            {q.unit ? ` ${q.unit}` : ""} (checked to {q.decimals ?? 2} decimal place{q.decimals === 1 ? "" : "s"})
+                            {tr("Answer:")}{" "}<span className="mono">{q.answer}</span>
+                            {q.unit ? ` ${q.unit}` : ""} {" "}{tr("(checked to")}{" "}{q.decimals ?? 2} {" "}{tr("decimal place")}{q.decimals === 1 ? "" : "s"})
                           </p>
                         )}
                       </div>
                     )}
                     {graded && lostMarks(q) && (
                       <label className="field why-field small">
-                        <span>Why I lost marks</span>
-                        <input value={q.why ?? ""} onChange={(e) => update(i, { why: e.target.value })} placeholder="Dropped the negative sign in step 2" />
+                        <span>{tr("Why I lost marks")}</span>
+                        <input value={q.why ?? ""} onChange={(e) => update(i, { why: e.target.value })} placeholder={tr("Dropped the negative sign in step 2")} />
                       </label>
                     )}
                     {graded && (q.myAnswer || q.feedback) && (
@@ -969,18 +950,17 @@ export function ReadExamModal({
             </ol>
             <div className="dialog-buttons">
               <button className="link" onClick={() => setItems((xs) => xs.map((x) => ({ ...x, keep: kept < xs.length })))}>
-                {kept < items.length ? "Select all" : "Select none"}
+                {kept < items.length ? tr("Select all") : tr("Select none")}
               </button>
               <span className="spacer" />
               <button onClick={onClose} disabled={phase === "saving"}>
-                Discard
-              </button>
+                {tr("Discard")}</button>
               <button className="primary" disabled={!kept || phase === "saving"} onClick={save}>
                 {phase === "saving"
-                  ? "Saving…"
+                  ? tr("Saving…")
                   : graded
-                    ? `Save marks for ${kept} problem${kept === 1 ? "" : "s"}`
-                    : `Add ${kept} question${kept === 1 ? "" : "s"}`}
+                    ? tr("Save marks for {kept} problem{v1}", { kept, v1: kept === 1 ? "" : "s" })
+                    : tr("Add {kept} question{v1}", { kept, v1: kept === 1 ? "" : "s" })}
               </button>
             </div>
           </>
@@ -993,12 +973,11 @@ export function ReadExamModal({
 function NotReadyNote({ problem, onSetup }: { problem: string | null; onSetup: () => void }) {
   return (
     <div className="ai-not-ready">
-      <p>{problem ?? "AI isn't set up yet."}</p>
-      <p className="muted small">Reading an exam needs an AI provider. You can still add the questions by hand from the exam's page.</p>
+      <p>{problem ?? tr("AI isn't set up yet.")}</p>
+      <p className="muted small">{tr("Reading an exam needs an AI provider. You can still add the questions by hand from the exam's page.")}</p>
       <div className="dialog-buttons">
         <button className="primary" onClick={onSetup}>
-          Set up AI
-        </button>
+          {tr("Set up AI")}</button>
       </div>
     </div>
   );
@@ -1013,7 +992,7 @@ function KeyExamChoice({ set, onChange }: { set: ExamSet; onChange: (s: ExamSet)
     <select
       className="small key-exam-select"
       value={set.keyExam ?? ""}
-      aria-label="Use an exam I uploaded before as the answer key"
+      aria-label={tr("Use an exam I uploaded before as the answer key")}
       onChange={(e) =>
         void api
           .setExamKeyExam(set.path, e.target.value || null)
@@ -1021,7 +1000,7 @@ function KeyExamChoice({ set, onChange }: { set: ExamSet; onChange: (s: ExamSet)
           .catch((err) => d.toast(message(err), true))
       }
     >
-      <option value="">{set.keyExam ? "Don't use an earlier exam" : "Use an exam I uploaded before…"}</option>
+      <option value="">{set.keyExam ? tr("Don't use an earlier exam") : tr("Use an exam I uploaded before…")}</option>
       {exams.map((e) => (
         <option key={e.path} value={e.path}>
           {examLabel(e)}

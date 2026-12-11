@@ -10,6 +10,7 @@ import type { ChainStep, TopicLinks, TreeNode, WeakAreas } from "../lib/types";
 import { knownness } from "./GraphView";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
 const within = (inner: string, outer: string) => inner === outer || inner.startsWith(`${outer}/`);
 const WEAK = 0.7;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -48,7 +49,7 @@ export function weakFoundations(weak: WeakAreas | null, topic: string, chain: Ch
 
 function Pill({ topic, actions, missing, onRemove }: { topic: string; actions: WorkspaceActions; missing?: boolean; onRemove?: () => void }) {
   return (
-    <span className={`topic-pill${missing ? " is-missing" : ""}`} title={missing ? "There's no topic with this name yet" : topic.split("/").join(" › ")}>
+    <span className={`topic-pill${missing ? " is-missing" : ""}`} title={missing ? tr("There's no topic with this name yet") : topic.split("/").join(" › ")}>
       {missing ? (
         <span>{topic}</span>
       ) : (
@@ -57,7 +58,7 @@ function Pill({ topic, actions, missing, onRemove }: { topic: string; actions: W
         </button>
       )}
       {onRemove && (
-        <button className="pill-x" title="Remove" onClick={onRemove}>
+        <button className="pill-x" title={tr("Remove")} onClick={onRemove}>
           ×
         </button>
       )}
@@ -90,39 +91,36 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
   return (
     <div className="topic-links">
       <div className="topic-links-row">
-        <span className="muted">Needs first:</span>
+        <span className="muted">{tr("Needs first:")}</span>
         {links.prerequisites.map((p) => (
           <Pill key={p.text} topic={p.topic ?? p.text} missing={!p.topic} actions={actions} />
         ))}
         {links.inherited.map((p) => (
-          <span key={p.topic} className="inherited" title={`Because ${baseName(p.from)} needs it`}>
+          <span key={p.topic} className="inherited" title={tr("Because {v0} needs it", { v0: baseName(p.from) })}>
             <Pill topic={p.topic} actions={actions} />
           </span>
         ))}
-        {!links.prerequisites.length && !links.inherited.length && <span className="muted">nothing yet</span>}
+        {!links.prerequisites.length && !links.inherited.length && <span className="muted">{tr("nothing yet")}</span>}
         <button className="link small" onClick={() => setEditing(true)}>
-          {links.prerequisites.length ? "Edit" : "Add a prerequisite"}
+          {links.prerequisites.length ? tr("Edit") : tr("Add a prerequisite")}
         </button>
         {hasPrereqs && (
           <>
             <button className="link small" onClick={() => actions.prereqView(topic)}>
-              See the chain
-            </button>
+              {tr("See the chain")}</button>
             <button className="link small" onClick={() => actions.reviewPrereqs(topic)}>
-              Review prerequisites
-            </button>
+              {tr("Review prerequisites")}</button>
           </>
         )}
         <span className="spacer" />
-        <button className="link small" onClick={() => actions.graph(topic)} title="This topic and what it's connected to, in the graph">
-          ⬡ In the graph
-        </button>
+        <button className="link small" onClick={() => actions.graph(topic)} title={tr("This topic and what it's connected to, in the graph")}>
+          {tr("⬡ In the graph")}</button>
       </div>
       {(links.neededBy.length > 0 || links.related.length > 0) && (
         <div className="topic-links-row">
           {links.neededBy.length > 0 && (
             <>
-              <span className="muted">Leads to:</span>
+              <span className="muted">{tr("Leads to:")}</span>
               {links.neededBy.map((t) => (
                 <Pill key={t} topic={t} actions={actions} />
               ))}
@@ -130,7 +128,7 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
           )}
           {links.related.length > 0 && (
             <>
-              <span className="muted">Related:</span>
+              <span className="muted">{tr("Related:")}</span>
               {links.related.map((r) => (
                 <Pill key={r.text} topic={r.topic ?? r.text} missing={!r.topic} actions={actions} onRemove={r.topic ? () => removeRelated(r.topic!) : undefined} />
               ))}
@@ -140,20 +138,18 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
       )}
       {shaky.length > 0 && (
         <div className="weak-foundation">
-          <b>Weak foundation?</b> You're missing questions here, and also in{" "}
+          <b>{tr("Weak foundation?")}</b> {" "}{tr("You're missing questions here, and also in")}{" "}
           {shaky.map((s, i) => (
             <span key={s.topic}>
               {i > 0 && (i === shaky.length - 1 ? " and " : ", ")}
               <button className="link" onClick={() => actions.open(s.topic, { kind: "topic", newTab: true })}>
                 {baseName(s.topic)}
               </button>{" "}
-              ({pct(knownness(weak, s.topic)!.accuracy)} right)
-            </span>
+              {tr("({v0} right)", { v0: pct(knownness(weak, s.topic)!.accuracy) })}</span>
           ))}
-          , which come{shaky.length === 1 ? "s" : ""} before it. Going over {shaky.length === 1 ? "it" : "them"} first may help.{" "}
+          {tr(", which come")}{shaky.length === 1 ? "s" : ""} {" "}{tr("before it. Going over")}{" "}{shaky.length === 1 ? "it" : "them"} {" "}{tr("first may help.")}{" "}
           <button className="small" onClick={() => actions.reviewPrereqs(topic)}>
-            Review prerequisites
-          </button>
+            {tr("Review prerequisites")}</button>
         </div>
       )}
       {editing && (
@@ -211,40 +207,37 @@ export function PrereqEditor({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal prereq-editor" role="dialog" aria-label="Prerequisites">
+      <div className="modal prereq-editor" role="dialog" aria-label={tr("Prerequisites")}>
         <div className="modal-header">
-          <h2>What {baseName(topic)} needs first</h2>
+          <h2>{tr("What {v0} needs first", { v0: baseName(topic) })}</h2>
         </div>
         <p className="muted small">
-          Pick the subjects or topics to know before this one, like Calculus 1 before Calculus 2. They're saved as the <code>prerequisites</code> property
-          of the topic's note, so Obsidian shows them too. Topics inside {baseName(topic)} need them as well.
-        </p>
+          {tr("Pick the subjects or topics to know before this one, like Calculus 1 before Calculus 2. They're saved as the")}{" "}<code>{tr("prerequisites")}</code> {" "}{tr("property of the topic's note, so Obsidian shows them too. Topics inside {v0} need them as well.", { v0: baseName(topic) })}</p>
         {current.length === 0 ? (
-          <p className="muted">No prerequisites yet.</p>
+          <p className="muted">{tr("No prerequisites yet.")}</p>
         ) : (
           <ul className="prereq-list">
             {current.map((p, i) => (
               <li key={p.text}>
                 <span>
                   {p.topic ? p.topic.split("/").join(" › ") : p.text}
-                  {!p.topic && <span className="muted small"> (no topic with this name yet)</span>}
+                  {!p.topic && <span className="muted small"> {" "}{tr("(no topic with this name yet)")}</span>}
                 </span>
                 <button className="small" disabled={busy} onClick={() => save(entries.filter((_, j) => j !== i))}>
-                  Remove
-                </button>
+                  {tr("Remove")}</button>
               </li>
             ))}
           </ul>
         )}
         {links.inherited.length > 0 && (
           <p className="muted small">
-            Also needs {links.inherited.map((i) => baseName(i.topic)).join(", ")}, because{" "}
+            {tr("Also needs")}{" "}{links.inherited.map((i) => baseName(i.topic)).join(", ")}{tr(", because")}{" "}
             {[...new Set(links.inherited.map((i) => baseName(i.from)))].join(" and ")} {links.inherited.length === 1 ? "does" : "do"}.
           </p>
         )}
         <div className="prereq-add">
-          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Topic to add">
-            <option value="">Choose a topic…</option>
+          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={tr("Topic to add")}>
+            <option value="">{tr("Choose a topic…")}</option>
             {options.map((t) => (
               <option key={t} value={t}>
                 {t.split("/").join(" › ")}
@@ -252,12 +245,11 @@ export function PrereqEditor({
             ))}
           </select>
           <button className="primary" disabled={!pick || busy} onClick={() => save([...entries, pick])}>
-            Add
-          </button>
+            {tr("Add")}</button>
         </div>
         {error && <p className="ai-error">{error}</p>}
         <div className="dialog-buttons">
-          <button onClick={onClose}>Done</button>
+          <button onClick={onClose}>{tr("Done")}</button>
         </div>
       </div>
     </div>
@@ -334,41 +326,32 @@ export default function PrereqView({ topic, tree, actions }: { topic: string; tr
       <div className="view-header">
         <div>
           <div className="breadcrumb muted small">{topic.split("/").slice(0, -1).join(" › ")}</div>
-          <h1>What comes before {node?.name ?? baseName(topic)}</h1>
+          <h1>{tr("What comes before")}{" "}{node?.name ?? baseName(topic)}</h1>
         </div>
         <div className="view-actions">
           <div className="graph-seg">
             <button className={whole ? "is-active" : ""} onClick={() => setWhole(true)}>
-              Whole chain
-            </button>
+              {tr("Whole chain")}</button>
             <button className={!whole ? "is-active" : ""} onClick={() => setWhole(false)}>
-              Direct only
-            </button>
+              {tr("Direct only")}</button>
           </div>
           <button onClick={() => setEditing(true)} disabled={!links}>
-            Edit prerequisites
-          </button>
+            {tr("Edit prerequisites")}</button>
           <button className="primary" disabled={!chain?.length} onClick={() => actions.reviewPrereqs(topic)}>
-            Review prerequisites
-          </button>
+            {tr("Review prerequisites")}</button>
         </div>
       </div>
       <p className="muted small">
-        Foundations on the left, {node?.name ?? baseName(topic)} on the right. Only topics marked as prerequisites are shown, not every subtopic in them. A
-        topic also needs what the topic it's in needs.
-      </p>
+        {tr("Foundations on the left,")}{" "}{node?.name ?? baseName(topic)} {" "}{tr("on the right. Only topics marked as prerequisites are shown, not every subtopic in them. A topic also needs what the topic it's in needs.")}</p>
       {shaky.length > 0 && (
         <div className="weak-foundation">
-          <b>Shaky foundations:</b> you're getting {shaky.map((s) => `${baseName(s.topic)} (${pct(knownness(weak, s.topic)!.accuracy)} right)`).join(", ")} wrong
-          often. Reviewing {shaky.length === 1 ? "it" : "them"} before {node?.name ?? baseName(topic)} may help.
-        </div>
+          <b>{tr("Shaky foundations:")}</b> {" "}{tr("you're getting")}{" "}{shaky.map((s) => `${baseName(s.topic)} (${pct(knownness(weak, s.topic)!.accuracy)} right)`).join(", ")} {" "}{tr("wrong often. Reviewing")}{" "}{shaky.length === 1 ? "it" : "them"} {" "}{tr("before")}{" "}{node?.name ?? baseName(topic)} {" "}{tr("may help.")}</div>
       )}
       {chain && !chain.length ? (
         <div className="empty-state">
-          <p className="muted">{node?.name ?? baseName(topic)} has no prerequisites yet.</p>
+          <p className="muted">{node?.name ?? baseName(topic)} {" "}{tr("has no prerequisites yet.")}</p>
           <button className="primary" onClick={() => setEditing(true)} disabled={!links}>
-            Add a prerequisite
-          </button>
+            {tr("Add a prerequisite")}</button>
         </div>
       ) : (
         layout && (
@@ -420,16 +403,15 @@ export default function PrereqView({ topic, tree, actions }: { topic: string; tr
                   <span className="prereq-name">{baseName(b.topic)}</span>
                   <span className="muted small">
                     {b.topic.includes("/") ? `${b.topic.split("/").slice(0, -1).join(" › ")} · ` : ""}
-                    {cardsIn(n)} card{cardsIn(n) === 1 ? "" : "s"}
-                    {step && step.depth > 1 ? ` · ${step.depth} steps back` : ""}
+                    {tr("{v0} card", { v0: cardsIn(n) })}{cardsIn(n) === 1 ? "" : "s"}
+                    {step && step.depth > 1 ? tr(" · {depth} steps back", { depth: step.depth }) : ""}
                   </span>
                   <span className="small prereq-known">
                     {k && k.answers >= 3 ? (
                       <>
-                        <i className={isWeak(k) ? "dot-weak" : k.accuracy >= 0.85 ? "dot-good" : "dot-ok"} /> {pct(k.accuracy)} right
-                      </>
+                        <i className={isWeak(k) ? "dot-weak" : k.accuracy >= 0.85 ? "dot-good" : "dot-ok"} /> {tr("{v0} right", { v0: pct(k.accuracy) })}</>
                     ) : (
-                      <span className="muted">not practiced yet</span>
+                      <span className="muted">{tr("not practiced yet")}</span>
                     )}
                   </span>
                 </button>
@@ -440,7 +422,7 @@ export default function PrereqView({ topic, tree, actions }: { topic: string; tr
       )}
       {links && links.neededBy.length > 0 && (
         <p className="muted small prereq-leads">
-          {node?.name ?? baseName(topic)} leads to{" "}
+          {node?.name ?? baseName(topic)} {" "}{tr("leads to")}{" "}
           {links.neededBy.map((t, i) => (
             <span key={t}>
               {i > 0 && ", "}

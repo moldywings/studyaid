@@ -10,6 +10,7 @@ import { parentOf } from "../lib/paths";
 import type { LessonEntry, Mark, Region } from "../lib/types";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
 type Figure = Extract<LessonEntry, { type: "figure" }>;
 type Demo = Extract<LessonEntry, { type: "demo" }>;
 type ImageEntry = Extract<LessonEntry, { type: "image" }>;
@@ -91,9 +92,8 @@ export function DemoView({ d, note, lessonId, actions }: { d: Demo; note: string
     <figure className={`lesson-demo is-${state}`}>
       <div className="lesson-demo-head">
         <span className="lesson-demo-title">▶ {d.title}</span>
-        <button className="link small" onClick={() => setRun((r) => r + 1)} title="Start it again">
-          Reset
-        </button>
+        <button className="link small" onClick={() => setRun((r) => r + 1)} title={tr("Start it again")}>
+          {tr("Reset")}</button>
       </div>
       <div className="lesson-demo-frame" style={{ height }}>
         <iframe
@@ -104,14 +104,13 @@ export function DemoView({ d, note, lessonId, actions }: { d: Demo; note: string
           referrerPolicy="no-referrer"
           {...(inTauri ? { src: src ?? "about:blank" } : { srcDoc: demoPage(d.id, d.html) })}
         />
-        {state === "checking" && <div className="lesson-demo-cover muted small">Checking the demo…</div>}
+        {state === "checking" && <div className="lesson-demo-cover muted small">{tr("Checking the demo…")}</div>}
       </div>
       {state === "problem" ? (
         <figcaption className="lesson-demo-problem">
-          This demo hit an error{d.problem ? `: ${d.problem}` : ""}. The tutor has been told and can fix it.{" "}
-          <button className="link small" onClick={() => actions.ai.ready && void tutor.reply(note, `The demo "${d.title}" doesn't work. Please fix it.`)}>
-            Ask for a fix now
-          </button>
+          {tr("This demo hit an error")}{d.problem ? `: ${d.problem}` : ""}{tr(". The tutor has been told and can fix it.")}{" "}
+          <button className="link small" onClick={() => actions.ai.ready && void tutor.reply(note, tr("The demo “{title}” doesn't work. Please fix it.", { title: d.title }))}>
+            {tr("Ask for a fix now")}</button>
         </figcaption>
       ) : (
         d.caption && <figcaption>{d.caption}</figcaption>
@@ -214,14 +213,14 @@ export function ImageView({ img, note, actions }: { img: ImageEntry; note: strin
             }}
           />
         )}
-        {missing && <span className="muted small">This image is missing from the lesson's Media folder.</span>}
+        {missing && <span className="muted small">{tr("This image is missing from the lesson's Media folder.")}</span>}
         {img.marks.length > 0 && <MarksLayer marks={img.marks} w={w} h={h} />}
       </div>
       <figcaption>
         {img.caption}{" "}
         <button className="link small" onClick={() => actions.open(img.source, img.page ? { page: img.page } : undefined)}>
           {name}
-          {img.page ? `, page ${img.page}` : ""}
+          {img.page ? tr(", page {page}", { page: img.page }) : ""}
         </button>
       </figcaption>
     </figure>
@@ -248,7 +247,7 @@ export async function renderPage(path: string, number: number, region: Region | 
   const task = openPdf(await api.readBytes(path));
   try {
     const doc = await task.promise;
-    if (number < 1 || number > doc.numPages) throw new Error(`The PDF has ${doc.numPages} pages; there's no page ${number}.`);
+    if (number < 1 || number > doc.numPages) throw new Error(tr("The PDF has {numPages} pages; there's no page {number}.", { numPages: doc.numPages, number }));
     const page = await doc.getPage(number);
     const r = region ?? { x: 0, y: 0, w: 1, h: 1 };
     const base = page.getViewport({ scale: 1 });

@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr, trc } from "../i18n";
 export interface TourStep {
   /** The element to point at. The step is skipped when it isn't on screen. */
   target: string;
@@ -21,52 +22,52 @@ export function tourSteps(actions: WorkspaceActions, sample: string | null): Tou
   return [
     {
       target: ".sidebar-tree",
-      title: "Your library",
-      body: "Subjects and topics live here, as ordinary folders on your computer. Drag them to reorder or nest them, and right-click for more, like renaming, sharing or moving to the trash.",
+      title: tr("Your library"),
+      body: tr("Subjects and topics live here, as ordinary folders on your computer. Drag them to reorder or nest them, and right-click for more, like renaming, sharing or moving to the trash."),
       side: "right",
       before: () => sample && actions.open(sample, { kind: "topic" }),
     },
     {
       target: ".topic-action-groups",
-      title: "A topic page",
-      body: "Every topic has its own notes, files, flashcards and practice questions, and its buttons are grouped by what they do. Study reviews the cards that are due (then offers to practise them all), Quiz checks you on the questions, the tutor teaches, and Import brings in PDFs, slides and documents.",
+      title: tr("A topic page"),
+      body: tr("Every topic has its own notes, files, flashcards and practice questions, and its buttons are grouped by what they do. Study reviews the cards that are due (then offers to practise them all), Quiz checks you on the questions, the tutor teaches, and Import brings in PDFs, slides and documents."),
       side: "bottom",
       before: () => motion && actions.open(motion, { kind: "topic" }),
     },
     {
       target: ".plot-block",
-      title: "Graphs in your notes",
-      body: "Write a function in a plot block and it's drawn as a graph you can drag, zoom and trace. Letters other than x become sliders. A chart block draws the table above it. Both stay plain text in the note.",
+      title: tr("Graphs in your notes"),
+      body: tr("Write a function in a plot block and it's drawn as a graph you can drag, zoom and trace. Letters other than x become sliders. A chart block draws the table above it. Both stay plain text in the note."),
       side: "top",
     },
     {
       target: ".ai-button",
-      title: "Let AI write cards and questions",
-      body: "Once AI is set up in Settings, these turn a note, a PDF or a selection into flashcards or practice questions, which you check before they're saved. Select text in a note to have it explained.",
+      title: tr("Let AI write cards and questions"),
+      body: tr("Once AI is set up in Settings, these turn a note, a PDF or a selection into flashcards or practice questions, which you check before they're saved. Select text in a note to have it explained."),
       side: "bottom",
     },
     {
       target: ".sidebar-modes",
-      title: "Exams, weak areas and the graph",
-      body: "Make a mixed exam from your questions or upload a real one, see what you miss most, and see how your topics connect. Forces lists Motion as something to learn first.",
+      title: tr("Exams, weak areas and the graph"),
+      body: tr("Make a mixed exam from your questions or upload a real one, see what you miss most, and see how your topics connect. Forces lists Motion as something to learn first."),
       side: "right",
     },
     {
       target: ".assistant-toggle",
-      title: "The assistant",
-      body: "Ask it to tidy your library, add cards, or find something. It shows you its plan before changing anything, and every change can be undone.",
+      title: tr("The assistant"),
+      body: tr("Ask it to tidy your library, add cards, or find something. It shows you its plan before changing anything, and every change can be undone."),
       side: "bottom",
     },
     {
       target: ".sidebar-streak",
-      title: "Stats and streaks",
-      body: "Time studied, cards reviewed and accuracy over time. Study a little each day to build a streak.",
+      title: tr("Stats and streaks"),
+      body: tr("Time studied, cards reviewed and accuracy over time. Study a little each day to build a streak."),
       side: "top",
     },
     {
       target: ".sidebar-footer .link",
-      title: "Settings and backups",
-      body: "Set up AI, change the look, and manage backups: StudyAid backs your whole library up every day, and any backup can be restored in one click. Notes also keep earlier versions under History.",
+      title: tr("Settings and backups"),
+      body: tr("Set up AI, change the look, and manage backups: StudyAid backs your whole library up every day, and any backup can be restored in one click. Notes also keep earlier versions under History."),
       side: "top",
     },
   ];
@@ -153,22 +154,21 @@ export default function Tour({ steps, onDone }: { steps: TourStep[]; onDone: () 
           : { left: Math.max(12, Math.min(hole.x, vw - W - 12)), top: hole.y + hole.h + 12 };
 
   return (
-    <div className="tour" role="dialog" aria-label="Welcome tour">
+    <div className="tour" role="dialog" aria-label={tr("Welcome tour")}>
       <div className="tour-shield" onClick={(e) => e.stopPropagation()} />
       <div className="tour-hole" style={{ left: hole.x, top: hole.y, width: hole.w, height: hole.h }} />
       <div className="tour-note" style={{ ...pos, width: W }}>
         <div className="tour-count muted small">
-          {i + 1} of {steps.length}
+          {tr("{v0} of {length}", { v0: i + 1, length: steps.length })}
         </div>
         <h3>{step.title}</h3>
         <p>{step.body}</p>
         <div className="tour-buttons">
           <button className="link" onClick={onDone}>
-            Skip the tour
-          </button>
-          {i > 0 && <button onClick={() => setI(i - 1)}>Back</button>}
+            {tr("Skip the tour")}</button>
+          {i > 0 && <button onClick={() => setI(i - 1)}>{trc("go back", "Back")}</button>}
           <button className="primary" onClick={() => setI(i + 1)} autoFocus>
-            {i === steps.length - 1 ? "Done" : "Next"}
+            {i === steps.length - 1 ? tr("Done") : tr("Next")}
           </button>
         </div>
       </div>
@@ -180,17 +180,14 @@ export default function Tour({ steps, onDone }: { steps: TourStep[]; onDone: () 
 export function TourOffer({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
   return (
     <div className="modal-backdrop">
-      <div className="modal tour-offer" role="dialog" aria-label="Welcome to StudyAid">
-        <h2>Welcome to StudyAid</h2>
+      <div className="modal tour-offer" role="dialog" aria-label={tr("Welcome to StudyAid")}>
+        <h2>{tr("Welcome to StudyAid")}</h2>
         <p>
-          Want a quick look around? StudyAid can add a small sample subject, with notes, a graph, flashcards and practice
-          questions, and point out where everything is. It takes about a minute, and you can delete the sample whenever you like.
-        </p>
+          {tr("Want a quick look around? StudyAid can add a small sample subject, with notes, a graph, flashcards and practice questions, and point out where everything is. It takes about a minute, and you can delete the sample whenever you like.")}</p>
         <div className="dialog-buttons">
-          <button onClick={() => onAnswer(false)}>Start with an empty library</button>
+          <button onClick={() => onAnswer(false)}>{tr("Start with an empty library")}</button>
           <button className="primary" onClick={() => onAnswer(true)} autoFocus>
-            Show me around
-          </button>
+            {tr("Show me around")}</button>
         </div>
       </div>
     </div>

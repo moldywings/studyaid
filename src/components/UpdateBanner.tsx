@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { checkForUpdate, onUpdateFound, type AvailableUpdate } from "../lib/updates";
 
+import { tr } from "../i18n";
 /** Shows "a new version is available" and installs it on request. */
 export default function UpdateBanner({ checkOnStart }: { checkOnStart: boolean }) {
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
@@ -26,20 +27,20 @@ export default function UpdateBanner({ checkOnStart }: { checkOnStart: boolean }
   return (
     <div className="update-banner" role="status">
       <div>
-        <strong>StudyAid {update.version} is available.</strong>
+        <strong>{tr("StudyAid {version} is available.", { version: update.version })}</strong>
         {error ? (
-          <div className="small update-error">Couldn't update: {error}</div>
+          <div className="small update-error">{tr("Couldn't update: {error}", { error })}</div>
         ) : installing ? (
           <div className="small muted">
-            {progress === null ? "Downloading…" : progress < 1 ? `Downloading… ${Math.round(progress * 100)}%` : "Installing, the app will restart…"}
+            {progress === null ? tr("Downloading…") : progress < 1 ? tr("Downloading… {v0}%", { v0: Math.round(progress * 100) }) : tr("Installing, the app will restart…")}
           </div>
         ) : (
-          <div className="small muted">It installs in a moment and the app restarts. Your notes and cards aren't touched.</div>
+          <div className="small muted">{tr("It installs in a moment and the app restarts. Your notes and cards aren't touched.")}</div>
         )}
       </div>
       <div className="update-buttons">
         {!installing && (
-          <button onClick={() => setDismissed(true)}>Later</button>
+          <button onClick={() => setDismissed(true)}>{tr("Later")}</button>
         )}
         <button
           className="primary"
@@ -53,7 +54,7 @@ export default function UpdateBanner({ checkOnStart }: { checkOnStart: boolean }
             });
           }}
         >
-          {error ? "Try again" : "Update and restart"}
+          {error ? tr("Try again") : tr("Update and restart")}
         </button>
       </div>
     </div>

@@ -10,12 +10,13 @@ import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr, N_ } from "../i18n";
 export const KIND_LABEL: Record<QuestionKind, string> = {
-  "multiple-choice": "Multiple choice",
-  "true-false": "True or false",
-  "short-answer": "Short answer",
-  "fill-blank": "Fill in the blank",
-  template: "Math problem",
+  "multiple-choice": N_("Multiple choice"),
+  "true-false": N_("True or false"),
+  "short-answer": N_("Short answer"),
+  "fill-blank": N_("Fill in the blank"),
+  template: N_("Math problem"),
 };
 
 export const emptyResponse = (): Response => ({ choices: [], text: "", blanks: [] });
@@ -86,7 +87,7 @@ export function AnswerArea({
     };
     return (
       <div className={`choices${kind === "true-false" ? " is-tf" : ""}`} role={instance.multiple ? "group" : "radiogroup"}>
-        {instance.multiple && <p className="muted small">Select all that apply.</p>}
+        {instance.multiple && <p className="muted small">{tr("Select all that apply.")}</p>}
         {instance.choices.map((c, i) => (
           <button
             key={i}
@@ -98,7 +99,7 @@ export function AnswerArea({
             onClick={() => pick(i)}
           >
             {kind === "multiple-choice" && <span className="choice-letter">{String.fromCharCode(65 + i)}</span>}
-            <Markdown text={c} sourcePath={sourcePath} />
+            <Markdown text={kind === "true-false" ? tr(c) : c} sourcePath={sourcePath} />
           </button>
         ))}
       </div>
@@ -130,13 +131,13 @@ export function AnswerArea({
   if (kind === "template") {
     return (
       <label className="field inline answer-number">
-        <span>Answer</span>
+        <span>{tr("Answer")}</span>
         <input
           autoFocus={autoFocus}
           value={value.text}
           disabled={disabled}
           inputMode="decimal"
-          placeholder="A number, such as 12.5 or 3/4"
+          placeholder={tr("A number, such as 12.5 or 3/4")}
           onKeyDown={enter}
           onChange={(e) => onChange({ ...value, text: e.target.value })}
         />
@@ -151,7 +152,7 @@ export function AnswerArea({
       rows={4}
       value={value.text}
       disabled={disabled}
-      placeholder="Write your answer"
+      placeholder={tr("Write your answer")}
       onKeyDown={(e) => {
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && onSubmit) {
           e.preventDefault();
@@ -179,7 +180,7 @@ export function GradeBox({
 }) {
   const partial = grade.correct === false && grade.score > 0;
   const label =
-    grade.correct === null ? "Not marked" : grade.correct ? (grade.score < 1 ? "Mostly right" : "Right") : partial ? "Partly right" : "Not quite";
+    tr(grade.correct === null ? N_("Not marked") : grade.correct ? (grade.score < 1 ? N_("Mostly right") : N_("Right")) : partial ? N_("Partly right") : N_("Not quite"));
   return (
     <div className={`grade-box ${grade.correct ? "is-right" : grade.correct === false ? "is-wrong" : ""}`}>
       <div className="grade-head">
@@ -188,14 +189,14 @@ export function GradeBox({
       </div>
       {transcription && (
         <details className="transcription">
-          <summary className="muted small">What the AI read from your photo</summary>
+          <summary className="muted small">{tr("What the AI read from your photo")}</summary>
           <Markdown text={transcription} sourcePath={sourcePath} />
         </details>
       )}
       {grade.feedback && <Markdown text={grade.feedback} sourcePath={sourcePath} />}
       {!grade.correct && grade.expected && (
         <div className="expected">
-          <span className="muted small">{grade.correct === null ? "Model answer" : "Answer"}</span>
+          <span className="muted small">{grade.correct === null ? tr("Model answer") : tr("Answer")}</span>
           <Markdown text={grade.expected} sourcePath={sourcePath} />
         </div>
       )}
@@ -206,8 +207,7 @@ export function GradeBox({
       )}
       {onExplain && !grade.correct && (
         <button className="link ai-link" onClick={onExplain}>
-          ✦ Explain this
-        </button>
+          {tr("✦ Explain this")}</button>
       )}
     </div>
   );
@@ -242,11 +242,11 @@ const blankFields = (): QuestionFields => ({
 });
 
 const PROMPT_HINT: Record<QuestionKind, string> = {
-  "multiple-choice": "The question",
-  "true-false": "A statement that is either true or false",
-  "short-answer": "The question",
-  "fill-blank": "Write the sentence and put each blank in double braces, like: Cells divide by {{mitosis}}. Separate accepted spellings with |, like {{color|colour}}.",
-  template: "Use {{name}} for each number that changes, like: A car travels {{d}} km in {{t}} hours. What is its speed?",
+  "multiple-choice": N_("The question"),
+  "true-false": N_("A statement that is either true or false"),
+  "short-answer": N_("The question"),
+  "fill-blank": N_("Write the sentence and put each blank in double braces, like: Cells divide by {{mitosis}}. Separate accepted spellings with |, like {{color|colour}}."),
+  template: N_("Use {{name}} for each number that changes, like: A car travels {{d}} km in {{t}} hours. What is its speed?"),
 };
 
 /** Shows how a question will look, with fresh numbers on request. */
@@ -270,11 +270,10 @@ function QuestionPreview({ fields, sourcePath }: { fields: QuestionFields; sourc
   return (
     <div className="question-preview">
       <div className="question-preview-head">
-        <span className="muted small">Preview</span>
+        <span className="muted small">{tr("Preview")}</span>
         {fields.kind === "template" && "instance" in state && (
           <button className="link small" onClick={() => setSeed((s) => s + 1)}>
-            New numbers
-          </button>
+            {tr("New numbers")}</button>
         )}
       </div>
       {"error" in state ? (
@@ -293,7 +292,7 @@ function QuestionPreview({ fields, sourcePath }: { fields: QuestionFields; sourc
           )}
           {state.expected && (
             <div className="expected">
-              <span className="muted small">Answer</span>
+              <span className="muted small">{tr("Answer")}</span>
               <Markdown text={state.expected} sourcePath={sourcePath} />
             </div>
           )}
@@ -323,7 +322,7 @@ export function QuestionFieldsEditor({
     <div className="question-fields">
       {!compact && (
         <label className="field">
-          <span>Kind</span>
+          <span>{tr("Kind")}</span>
           <select
             value={fields.kind}
             onChange={(e) => {
@@ -337,32 +336,32 @@ export function QuestionFieldsEditor({
           >
             {QUESTION_KINDS.map((k) => (
               <option key={k.id} value={k.id}>
-                {k.label}
+                {tr(k.label)}
               </option>
             ))}
           </select>
         </label>
       )}
       <label className="field">
-        <span>{fields.kind === "true-false" ? "Statement" : "Question"}</span>
-        <textarea rows={compact ? 2 : 3} value={fields.prompt} placeholder={PROMPT_HINT[fields.kind]} onChange={(e) => set({ prompt: e.target.value })} />
+        <span>{fields.kind === "true-false" ? tr("Statement") : tr("Question")}</span>
+        <textarea rows={compact ? 2 : 3} value={fields.prompt} placeholder={tr(PROMPT_HINT[fields.kind])} onChange={(e) => set({ prompt: e.target.value })} />
       </label>
 
       {fields.kind === "multiple-choice" && (
         <fieldset className="field choices-editor">
-          <legend>Choices (tick the right one, or several for "select all that apply")</legend>
+          <legend>{tr("Choices (tick the right one, or several for \"select all that apply\")")}</legend>
           {fields.choices.map((c, i) => (
             <div key={i} className="choice-row">
               <input
                 type="checkbox"
                 checked={c.correct}
-                aria-label={`Choice ${i + 1} is right`}
+                aria-label={tr("Choice {v0} is right", { v0: i + 1 })}
                 onChange={(e) => setChoice(i, { correct: e.target.checked })}
               />
-              <input value={c.text} placeholder={`Choice ${i + 1}`} onChange={(e) => setChoice(i, { text: e.target.value })} />
+              <input value={c.text} placeholder={tr("Choice {v0}", { v0: i + 1 })} onChange={(e) => setChoice(i, { text: e.target.value })} />
               <button
                 className="icon-button"
-                aria-label={`Remove choice ${i + 1}`}
+                aria-label={tr("Remove choice {v0}", { v0: i + 1 })}
                 disabled={fields.choices.length <= 2}
                 onClick={() => set({ choices: fields.choices.filter((_, j) => j !== i) })}
               >
@@ -372,19 +371,18 @@ export function QuestionFieldsEditor({
           ))}
           {fields.choices.length < 8 && (
             <button className="link small" onClick={() => set({ choices: [...fields.choices, { text: "", correct: false }] })}>
-              Add a choice
-            </button>
+              {tr("Add a choice")}</button>
           )}
         </fieldset>
       )}
 
       {fields.kind === "true-false" && (
         <div className="field">
-          <span>The statement is</span>
+          <span>{tr("The statement is")}</span>
           <div className="segmented">
-            {["True", "False"].map((v) => (
+            {[N_("True"), N_("False")].map((v) => (
               <button key={v} className={fields.answer === v ? "is-active" : ""} aria-pressed={fields.answer === v} onClick={() => set({ answer: v })}>
-                {v}
+                {tr(v)}
               </button>
             ))}
           </div>
@@ -393,7 +391,7 @@ export function QuestionFieldsEditor({
 
       {fields.kind === "short-answer" && (
         <label className="field">
-          <span>Model answer (used to grade written answers)</span>
+          <span>{tr("Model answer (used to grade written answers)")}</span>
           <textarea rows={2} value={fields.answer} onChange={(e) => set({ answer: e.target.value })} />
         </label>
       )}
@@ -401,32 +399,32 @@ export function QuestionFieldsEditor({
       {fields.kind === "template" && (
         <div className="template-fields">
           <label className="field">
-            <span>Numbers that change, one per line</span>
+            <span>{tr("Numbers that change, one per line")}</span>
             <textarea
               rows={3}
               className="mono"
               value={fields.variables.join("\n")}
-              placeholder={"d: 50 to 300 step 10\nt: one of 2, 4, 5\nv = d / t"}
+              placeholder={tr("d: 50 to 300 step 10\nt: one of 2, 4, 5\nv = d / t")}
               onChange={(e) => set({ variables: lines(e.target.value) })}
             />
           </label>
           <label className="field">
-            <span>Conditions (optional), one per line</span>
+            <span>{tr("Conditions (optional), one per line")}</span>
             <textarea
               rows={1}
               className="mono"
               value={fields.conditions.join("\n")}
-              placeholder="v < 100"
+              placeholder={tr("v < 100")}
               onChange={(e) => set({ conditions: lines(e.target.value) })}
             />
           </label>
           <div className="field-row">
             <label className="field grow">
-              <span>Answer formula</span>
-              <input className="mono" value={fields.answer} placeholder="d / t" onChange={(e) => set({ answer: e.target.value })} />
+              <span>{tr("Answer formula")}</span>
+              <input className="mono" value={fields.answer} placeholder={tr("d / t")} onChange={(e) => set({ answer: e.target.value })} />
             </label>
             <label className="field">
-              <span>Decimal places</span>
+              <span>{tr("Decimal places")}</span>
               <input
                 type="number"
                 min={0}
@@ -436,26 +434,21 @@ export function QuestionFieldsEditor({
               />
             </label>
             <label className="field">
-              <span>Unit</span>
+              <span>{tr("Unit")}</span>
               <input value={fields.unit ?? ""} placeholder="km/h" onChange={(e) => set({ unit: e.target.value || null })} />
             </label>
           </div>
           {!compact && (
             <details className="help small">
-              <summary>How to write these</summary>
+              <summary>{tr("How to write these")}</summary>
               <ul>
                 <li>
-                  <code>n: 2 to 9</code> picks a whole number; <code>x: 0.5 to 5 step 0.5</code> uses steps; <code>k: one of 2, 3, 5</code> picks from a
-                  list; <code>v = d / t</code> works one out from the others.
-                </li>
+                  <code>{tr("n: 2 to 9")}</code> {" "}{tr("picks a whole number;")}{" "}<code>{tr("x: 0.5 to 5 step 0.5")}</code> {" "}{tr("uses steps;")}{" "}<code>{tr("k: one of 2, 3, 5")}</code> {" "}{tr("picks from a list;")}{" "}<code>{tr("v = d / t")}</code> {" "}{tr("works one out from the others.")}</li>
                 <li>
-                  Formulas use <code>+ - * / ^</code>, brackets and <code>sqrt, abs, sin, cos, tan, ln, log, exp, round(x, 2), min, max, pi</code>.
-                  Use <code>sind</code>/<code>cosd</code>/<code>tand</code> for degrees.
-                </li>
+                  {tr("Formulas use")}{" "}<code>+ - * / ^</code>{tr(", brackets and")}{" "}<code>{tr("sqrt, abs, sin, cos, tan, ln, log, exp, round(x, 2), min, max, pi")}</code>{tr(". Use")}{" "}<code>{tr("sind")}</code>/<code>{tr("cosd")}</code>/<code>{tr("tand")}</code> {" "}{tr("for degrees.")}</li>
                 <li>
-                  Placeholders can hold a formula, like <code>{"{{2*a}}"}</code>, in the question and the explanation.
-                </li>
-                <li>Conditions such as <code>a != b</code> or <code>b^2 - 4*a*c {">"}= 0</code> rule out values that don't make sense.</li>
+                  {tr("Placeholders can hold a formula, like")}{" "}<code>{"{{2*a}}"}</code>{tr(", in the question and the explanation.")}</li>
+                <li>{tr("Conditions such as")}{" "}<code>{tr("a != b")}</code> {" "}{tr("or")}{" "}<code>{tr("b^2 - 4*a*c")}{" "}{">"}= 0</code> {" "}{tr("rule out values that don't make sense.")}</li>
               </ul>
             </details>
           )}
@@ -463,7 +456,7 @@ export function QuestionFieldsEditor({
       )}
 
       <label className="field">
-        <span>Explanation (shown after a wrong answer)</span>
+        <span>{tr("Explanation (shown after a wrong answer)")}</span>
         <textarea rows={2} value={fields.explanation} onChange={(e) => set({ explanation: e.target.value })} />
       </label>
 
@@ -508,7 +501,7 @@ export function QuestionEditor({ draft, onClose, onSaved }: { draft: QuestionDra
       onSaved(saved);
       if (another) {
         setFields({ ...blankFields(), kind: fields.kind });
-        d.toast("Question added");
+        d.toast(tr("Question added"));
       } else {
         onClose();
       }
@@ -524,7 +517,7 @@ export function QuestionEditor({ draft, onClose, onSaved }: { draft: QuestionDra
       <div
         className="modal question-editor"
         role="dialog"
-        aria-label={editing ? "Edit question" : "New question"}
+        aria-label={editing ? tr("Edit question") : tr("New question")}
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -534,17 +527,17 @@ export function QuestionEditor({ draft, onClose, onSaved }: { draft: QuestionDra
         }}
       >
         <div className="modal-header">
-          <h2>{editing ? "Edit question" : "New question"}</h2>
+          <h2>{editing ? tr("Edit question") : tr("New question")}</h2>
           <span className="muted small">{topic}</span>
         </div>
         {examPath && (
           <div className="exam-question-fields">
             <label className="field">
-              <span>Number on the paper</span>
+              <span>{tr("Number on the paper")}</span>
               <input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="4b" />
             </label>
             <label className="field">
-              <span>Topic it tests</span>
+              <span>{tr("Topic it tests")}</span>
               <select value={covers} onChange={(e) => setCovers(e.target.value)}>
                 {[...new Set([examOwner(examPath)!, ...(draft.topics ?? []), covers].filter(Boolean))].map((t) => (
                   <option key={t} value={t}>
@@ -557,21 +550,19 @@ export function QuestionEditor({ draft, onClose, onSaved }: { draft: QuestionDra
         )}
         <QuestionFieldsEditor fields={fields} onChange={setFields} sourcePath={topic} />
         <label className="field">
-          <span>Source (optional)</span>
-          <input value={source} onChange={(e) => setSource(e.target.value)} placeholder="[[Lecture 3.pdf#page=4]]" />
+          <span>{tr("Source (optional)")}</span>
+          <input value={source} onChange={(e) => setSource(e.target.value)} placeholder={tr("[[Lecture 3.pdf#page=4]]")} />
         </label>
         {error && <p className="ai-error">{error}</p>}
         <div className="dialog-buttons">
-          <span className="muted small hint">Ctrl+Enter to save{editing ? "" : " and add another"}</span>
-          <button onClick={onClose}>Cancel</button>
+          <span className="muted small hint">{tr("Ctrl+Enter to save")}{editing ? "" : tr(" and add another")}</span>
+          <button onClick={onClose}>{tr("Cancel")}</button>
           {!editing && (
             <button disabled={saving || !fields.prompt.trim()} onClick={() => save(true)}>
-              Save and add another
-            </button>
+              {tr("Save and add another")}</button>
           )}
           <button className="primary" disabled={saving || !fields.prompt.trim()} onClick={() => save(false)}>
-            Save
-          </button>
+            {tr("Save")}</button>
         </div>
       </div>
     </div>
@@ -596,24 +587,20 @@ export function QuestionList({ topic, actions }: { topic: string; actions: Works
   return (
     <div className="card-list">
       <div className="card-list-toolbar">
-        <input className="filter" placeholder="Filter questions" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input className="filter" placeholder={tr("Filter questions")} value={filter} onChange={(e) => setFilter(e.target.value)} />
         <label className="checkbox">
           <input type="checkbox" checked={includeSub} onChange={(e) => setIncludeSub(e.target.checked)} />
-          Include subtopics
-        </label>
+          {tr("Include subtopics")}</label>
         <button disabled={!questions.length} onClick={() => actions.quiz(topic)}>
-          Quiz
-        </button>
+          {tr("Quiz")}</button>
         <button className="primary" onClick={() => actions.editQuestion({ topic })}>
-          Add question
-        </button>
+          {tr("Add question")}</button>
       </div>
       {questions.length === 0 ? (
         <div className="empty-state small">
-          <p className="muted">No practice questions here yet.</p>
+          <p className="muted">{tr("No practice questions here yet.")}</p>
           <p className="muted small">
-            Write one with "Add question", or open a note or PDF and choose "✦ Questions" to have your AI write some for you to review.
-          </p>
+            {tr("Write one with \"Add question\", or open a note or PDF and choose \"✦ Questions\" to have your AI write some for you to review.")}</p>
         </div>
       ) : (
         <ul className="cards">
@@ -632,8 +619,8 @@ export function QuestionList({ topic, actions }: { topic: string; actions: Works
               </div>
               <div className="card-meta">
                 {q.topic !== topic && <span className="pill">{q.topic.slice(topic.length + 1)}</span>}
-                <span className="pill">{KIND_LABEL[q.kind]}</span>
-                <button className="icon-button" title="Move question to trash" onClick={() => actions.trash(q.path)}>
+                <span className="pill">{tr(KIND_LABEL[q.kind])}</span>
+                <button className="icon-button" title={tr("Move question to trash")} onClick={() => actions.trash(q.path)}>
                   🗑
                 </button>
               </div>
@@ -756,9 +743,9 @@ export function QuizView({ topic, actions, only }: { topic: string; actions: Wor
   if (queue.length === 0)
     return (
       <div className="empty-state">
-        <h2>No questions in {baseName(topic)} yet</h2>
-        <p className="muted">Add some on the topic's Questions tab, or have your AI write some from a note or PDF.</p>
-        <button onClick={() => actions.open(topic, { kind: "topic" })}>Go to {baseName(topic)}</button>
+        <h2>{tr("No questions in {v0} yet", { v0: baseName(topic) })}</h2>
+        <p className="muted">{tr("Add some on the topic's Questions tab, or have your AI write some from a note or PDF.")}</p>
+        <button onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Go to {v0}", { v0: baseName(topic) })}</button>
       </div>
     );
 
@@ -768,13 +755,13 @@ export function QuizView({ topic, actions, only }: { topic: string; actions: Wor
     return (
       <div className="study-view">
         <div className="study-done">
-          <h2>Quiz finished</h2>
+          <h2>{tr("Quiz finished")}</h2>
           <p className="big-score">
             {right} / {results.length}
           </p>
           {missed.length > 0 && (
             <>
-              <p className="muted">You missed:</p>
+              <p className="muted">{tr("You missed:")}</p>
               <ul className="missed-list">
                 {missed.map((m) => (
                   <li key={m.question.path}>
@@ -785,10 +772,9 @@ export function QuizView({ topic, actions, only }: { topic: string; actions: Wor
             </>
           )}
           <div className="dialog-buttons centered">
-            {missed.length > 0 && <button onClick={() => start(missed.map((m) => m.question.path))}>Retry the ones I missed</button>}
+            {missed.length > 0 && <button onClick={() => start(missed.map((m) => m.question.path))}>{tr("Retry the ones I missed")}</button>}
             <button className="primary" onClick={() => start()}>
-              Quiz again
-            </button>
+              {tr("Quiz again")}</button>
           </div>
         </div>
       </div>
@@ -808,10 +794,10 @@ export function QuizView({ topic, actions, only }: { topic: string; actions: Wor
     <div className="study-view quiz-view">
       <div className="study-progress">
         <span>
-          Question {index + 1} of {queue.length}
+          {tr("Question {v0} of {length}", { v0: index + 1, length: queue.length })}
         </span>
         <span className="muted">
-          {results.filter((r) => r.correct).length} right so far · {KIND_LABEL[current.kind]}
+          {tr("{length} right so far · {v1}", { length: results.filter((r) => r.correct).length, v1: tr(KIND_LABEL[current.kind]) })}
         </span>
       </div>
       <div className="question-card">
@@ -840,19 +826,18 @@ export function QuizView({ topic, actions, only }: { topic: string; actions: Wor
       <div className="study-buttons">
         {!grade ? (
           <button className="primary big" disabled={!instance || busy || !hasAnswer(current.kind, response, instance)} onClick={check}>
-            {busy ? (current.kind === "short-answer" ? "Grading…" : "Checking…") : "Check"}
+            {busy ? (current.kind === "short-answer" ? tr("Grading…") : tr("Checking…")) : tr("Check")}
           </button>
         ) : selfMark ? (
           <>
-            <span className="muted small">AI grading isn't set up, so mark this one yourself:</span>
-            <button onClick={() => mark(false)}>I got it wrong</button>
+            <span className="muted small">{tr("AI grading isn't set up, so mark this one yourself:")}</span>
+            <button onClick={() => mark(false)}>{tr("I got it wrong")}</button>
             <button className="primary" onClick={() => mark(true)}>
-              I got it right
-            </button>
+              {tr("I got it right")}</button>
           </>
         ) : (
           <button ref={nextRef} className="primary big" onClick={next}>
-            {index + 1 < queue.length ? "Next" : "See results"}
+            {index + 1 < queue.length ? tr("Next") : tr("See results")}
           </button>
         )}
       </div>

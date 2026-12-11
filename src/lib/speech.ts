@@ -4,6 +4,8 @@
 // Without either, the operating system's dictation still works in any text
 // box (Win+H on Windows, Fn twice or the Dictation key on a Mac).
 
+import { tr } from "../i18n";
+
 type Recognition = {
   lang: string;
   continuous: boolean;
@@ -26,9 +28,9 @@ export const canRecognize = () => recognitionClass() !== null;
 /** How to dictate with the operating system instead. */
 export function systemDictationHint(): string {
   const p = navigator.platform.toLowerCase();
-  if (p.includes("mac")) return "Press Fn twice (or the Dictation key) to dictate into any text box.";
-  if (p.includes("win")) return "Press Windows+H to dictate into any text box.";
-  return "Your system's dictation, if it has one, works in any text box.";
+  if (p.includes("mac")) return tr("Press Fn twice (or the Dictation key) to dictate into any text box.");
+  if (p.includes("win")) return tr("Press Windows+H to dictate into any text box.");
+  return tr("Your system's dictation, if it has one, works in any text box.");
 }
 
 export interface Clip {

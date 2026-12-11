@@ -3,10 +3,11 @@ import { api } from "../lib/api";
 import type { DayStats, StudyStats } from "../lib/types";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr, N_, plural, locale } from "../i18n";
 const RANGES = [
-  { days: 30, label: "30 days" },
-  { days: 90, label: "90 days" },
-  { days: 365, label: "Year" },
+  { days: 30, label: N_("30 days") },
+  { days: 90, label: N_("90 days") },
+  { days: 365, label: N_("Year") },
 ];
 
 const minutesOf = (d: DayStats) => d.minutes.notes + d.minutes.practice;
@@ -14,21 +15,21 @@ const answersOf = (d: DayStats) => d.cards + d.questions;
 const rightOf = (d: DayStats) => d.cards - d.cardsMissed + d.questionsRight;
 
 export function duration(min: number): string {
-  if (min < 60) return `${min} min`;
+  if (min < 60) return tr("{m} min", { m: min });
   const h = Math.floor(min / 60);
   const m = min % 60;
-  return m ? `${h} h ${m} min` : `${h} h`;
+  return m ? tr("{h} h {m} min", { h, m }) : tr("{h} h", { h });
 }
 
 /** "10h 36m": short enough for a tile. */
 function short(min: number): string {
-  if (min < 60) return `${min}m`;
-  return min % 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min / 60}h`;
+  if (min < 60) return tr("{m}m", { m: min });
+  return min % 60 ? tr("{h}h {m}m", { h: Math.floor(min / 60), m: min % 60 }) : tr("{h}h", { h: min / 60 });
 }
 
 function dayLabel(date: string, long = false): string {
   const d = new Date(`${date}T12:00:00`);
-  return d.toLocaleDateString([], long ? { weekday: "short", month: "short", day: "numeric" } : { month: "short", day: "numeric" });
+  return d.toLocaleDateString(locale(), long ? { weekday: "short", month: "short", day: "numeric" } : { month: "short", day: "numeric" });
 }
 
 function niceMax(v: number): number {
@@ -154,7 +155,7 @@ function AccuracyLine({ weeks }: { weeks: { key: string; label: string; answers:
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label="Accuracy by week"
+        aria-label={tr("Accuracy by week")}
         onMouseMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           const px = ((e.clientX - box.left) / box.width) * W;
@@ -184,8 +185,8 @@ function AccuracyLine({ weeks }: { weeks: { key: string; label: string; answers:
       </svg>
       {h && hover !== null && (
         <div className={`stats-tip${hover > weeks.length * 0.75 ? " is-flipped" : ""}`} style={{ left: `${(x(hover) / W) * 100}%`, top: `${((h.answers ? y(h.right / h.answers) : y(0.5)) / H) * 100}%` }}>
-          <div className="stats-tip-title">Week of {h.label}</div>
-          <div>{h.answers ? `${Math.round((h.right / h.answers) * 100)}% right (${h.right} of ${h.answers})` : "No answers"}</div>
+          <div className="stats-tip-title">{tr("Week of {label}", { label: h.label })}</div>
+          <div>{h.answers ? tr("{v0}% right ({right} of {answers})", { v0: Math.round((h.right / h.answers) * 100), right: h.right, answers: h.answers }) : tr("No answers")}</div>
         </div>
       )}
     </div>
@@ -213,10 +214,10 @@ function Calendar({ days }: { days: DayStats[] }) {
   const H = 7 * (size + gap) + 18;
   return (
     <div className="stats-chart stats-calendar" onMouseLeave={() => setTip(null)}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Days studied, last 26 weeks" style={{ maxWidth: W * 1.4 }}>
-        {["Mon", "Wed", "Fri"].map((l, i) => (
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={tr("Days studied, last 26 weeks")} style={{ maxWidth: W * 1.4 }}>
+        {[N_("Mon"), N_("Wed"), N_("Fri")].map((l, i) => (
           <text key={l} x={0} y={18 + (i * 2) * (size + gap) + size - 3} className="stats-axis">
-            {l}
+            {tr(l)}
           </text>
         ))}
         {cells.map((d, i) => {
@@ -230,7 +231,7 @@ function Calendar({ days }: { days: DayStats[] }) {
             <g key={d.date}>
               {first && (
                 <text x={x} y={11} className="stats-axis">
-                  {new Date(`${d.date}T12:00:00`).toLocaleDateString([], { month: "short" })}
+                  {new Date(`${d.date}T12:00:00`).toLocaleDateString(locale(), { month: "short" })}
                 </text>
               )}
               <rect
@@ -248,8 +249,8 @@ function Calendar({ days }: { days: DayStats[] }) {
                     y: y * s,
                     lines: [
                       dayLabel(d.date, true),
-                      minutesOf(d) ? `${duration(minutesOf(d))} studied` : "No time recorded",
-                      `${d.cards} card${d.cards === 1 ? "" : "s"}, ${d.questions} question${d.questions === 1 ? "" : "s"}`,
+                      minutesOf(d) ? tr("{time} studied", { time: duration(minutesOf(d)) }) : tr("No time recorded"),
+                      `${plural(d.cards, "{n} card", "{n} cards")}${tr(", ")}${plural(d.questions, "{n} question", "{n} questions")}`,
                     ],
                   });
                 }}
@@ -259,12 +260,10 @@ function Calendar({ days }: { days: DayStats[] }) {
         })}
       </svg>
       <div className="stats-legend muted small">
-        Less
-        {[0, 1, 2, 3, 4].map((l) => (
+        {tr("Less")}{[0, 1, 2, 3, 4].map((l) => (
           <span key={l} className={`stats-swatch level-${l}`} />
         ))}
-        More
-      </div>
+        {tr("More")}</div>
       {tip && (
         <div className={`stats-tip${tip.flip ? " is-flipped" : ""}`} style={{ left: tip.x, top: tip.y }}>
           {tip.lines.map((l, i) => (
@@ -328,7 +327,7 @@ export default function StatsView({ actions }: { actions: WorkspaceActions }) {
   const empty = !stats.days.some((d) => answersOf(d) > 0 || minutesOf(d) > 0);
   // Past two months, a bar per week reads better than a sliver per day.
   const weekly = range > 60;
-  const per = weekly ? "week" : "day";
+  const per = weekly ? tr("week") : tr("day");
   const buckets: { key: string; title: string; label: string; d: DayStats }[] = [];
   for (const d of view.days) {
     const dt = new Date(`${d.date}T12:00:00`);
@@ -338,7 +337,7 @@ export default function StatsView({ actions }: { actions: WorkspaceActions }) {
     if (!b || b.key !== key) {
       b = {
         key,
-        title: weekly ? `Week of ${dayLabel(key)}` : dayLabel(d.date, true),
+        title: weekly ? tr("Week of {v0}", { v0: dayLabel(key) }) : dayLabel(d.date, true),
         label: dayLabel(key),
         d: { date: key, minutes: { notes: 0, practice: 0 }, cards: 0, cardsMissed: 0, questions: 0, questionsRight: 0 },
       };
@@ -356,11 +355,11 @@ export default function StatsView({ actions }: { actions: WorkspaceActions }) {
   return (
     <div className="stats-view">
       <div className="stats-head">
-        <h1>Stats</h1>
-        <div className="segmented" role="group" aria-label="Range">
+        <h1>{tr("Stats")}</h1>
+        <div className="segmented" role="group" aria-label={tr("Range")}>
           {RANGES.map((r) => (
             <button key={r.days} className={range === r.days ? "is-active" : ""} onClick={() => setRange(r.days)}>
-              {r.label}
+              {tr(r.label)}
             </button>
           ))}
         </div>
@@ -368,71 +367,67 @@ export default function StatsView({ actions }: { actions: WorkspaceActions }) {
 
       <div className="stats-tiles">
         <div className="stats-tile">
-          <div className="stats-tile-label">Streak</div>
+          <div className="stats-tile-label">{tr("Streak")}</div>
           <div className="stats-tile-value">
-            {stats.streak} day{stats.streak === 1 ? "" : "s"}
+            {plural(stats.streak, "{n} day", "{n} days")}
           </div>
           <div className="muted small">
-            {stats.streak && !stats.studiedToday ? "Study today to keep it going. " : ""}Best: {stats.bestStreak}
+            {stats.streak && !stats.studiedToday ? tr("Study today to keep it going. ") : ""}{tr("Best: {bestStreak}", { bestStreak: stats.bestStreak })}
           </div>
         </div>
         <div className="stats-tile">
-          <div className="stats-tile-label">Today</div>
+          <div className="stats-tile-label">{tr("Today")}</div>
           <div className="stats-tile-value">{short(minutesOf(today))}</div>
           <div className="muted small">
-            {today.cards} cards, {today.questions} questions
-          </div>
+            {tr("{cards} cards, {questions} questions", { cards: today.cards, questions: today.questions })}</div>
         </div>
         <div className="stats-tile">
-          <div className="stats-tile-label">Time studied</div>
+          <div className="stats-tile-label">{tr("Time studied")}</div>
           <div className="stats-tile-value">{short(view.minutes)}</div>
           <div className="muted small">
-            on {view.daysStudied} of the last {view.days.length} days
-          </div>
+            {tr("on {daysStudied} of the last {length} days", { daysStudied: view.daysStudied, length: view.days.length })}</div>
         </div>
         <div className="stats-tile">
-          <div className="stats-tile-label">Answered</div>
+          <div className="stats-tile-label">{tr("Answered")}</div>
           <div className="stats-tile-value">{view.answers.toLocaleString()}</div>
           <div className="muted small">
-            {view.cards.toLocaleString()} cards, {view.questions.toLocaleString()} questions
-          </div>
+            {tr("{v0} cards, {v1} questions", { v0: view.cards.toLocaleString(), v1: view.questions.toLocaleString() })}</div>
         </div>
         <div className="stats-tile">
-          <div className="stats-tile-label">Accuracy</div>
+          <div className="stats-tile-label">{tr("Accuracy")}</div>
           <div className="stats-tile-value">{view.answers ? `${Math.round((view.right / view.answers) * 100)}%` : "–"}</div>
-          <div className="muted small">{view.answers ? `${view.right.toLocaleString()} right` : "No answers yet"}</div>
+          <div className="muted small">{view.answers ? tr("{n} right", { n: view.right.toLocaleString() }) : tr("No answers yet")}</div>
         </div>
       </div>
 
       {empty && (
         <p className="muted stats-empty">
-          Nothing to show yet. Time counts while you read, write and practice in StudyAid, and every flashcard and question you answer is added here.
-        </p>
+          {tr("Nothing to show yet. Time counts while you read, write and practice in StudyAid, and every flashcard and question you answer is added here.")}</p>
       )}
 
       <section>
-        <h2>Days studied</h2>
+        <h2>{tr("Days studied")}</h2>
         <Calendar days={stats.days} />
       </section>
 
       <section>
-        <h2>Time studied per {per}</h2>
+        <h2>{tr("Time studied per {per}", { per })}</h2>
         <Bars
-          label={`Minutes studied per ${per}`}
+          label={tr("Minutes studied per {per}", { per })}
           points={points}
           value={(i) => minutesOf(buckets[i].d)}
-          format={(v) => (v >= 60 ? `${+(v / 60).toFixed(1)}h` : `${Math.round(v)}m`)}
+          format={(v) => (v >= 60 ? tr("{h}h", { h: +(v / 60).toFixed(1) }) : tr("{m}m", { m: Math.round(v) }))}
           describe={(i) => {
             const d = buckets[i].d;
-            return [buckets[i].title, `${duration(minutesOf(d))} in all`, `Notes ${d.minutes.notes} min, practice ${d.minutes.practice} min`];
+            return [buckets[i].title, tr("{time} in all", { time: duration(minutesOf(d)) }), tr("Notes {notes} min, practice {practice} min", { notes: d.minutes.notes, practice: d.minutes.practice })];
           }}
         />
       </section>
 
       <section>
-        <h2>Cards and questions answered per {per}</h2>
+        <h2>{tr("Cards and questions answered per {per}", { per })}</h2>
         <Bars
-          label={`Answers per ${per}`}
+          label={tr("Answers per {per}", { per })}
           points={points}
           value={(i) => answersOf(buckets[i].d)}
           format={(v) => String(Math.round(v))}
@@ -440,28 +435,28 @@ export default function StatsView({ actions }: { actions: WorkspaceActions }) {
             const d = buckets[i].d;
             return [
               buckets[i].title,
-              `${d.cards} card${d.cards === 1 ? "" : "s"} (${d.cards - d.cardsMissed} remembered)`,
-              `${d.questions} question${d.questions === 1 ? "" : "s"} (${d.questionsRight} right)`,
+              tr("{cards} ({n} remembered)", { cards: plural(d.cards, "{n} card", "{n} cards"), n: d.cards - d.cardsMissed }),
+              tr("{questions} ({n} right)", { questions: plural(d.questions, "{n} question", "{n} questions"), n: d.questionsRight }),
             ];
           }}
         />
       </section>
 
       <section>
-        <h2>Accuracy by week</h2>
+        <h2>{tr("Accuracy by week")}</h2>
         <AccuracyLine weeks={view.weeks} />
       </section>
 
       {stats.subjects.length > 0 && (
         <section>
-          <h2>By subject, last year</h2>
+          <h2>{tr("By subject, last year")}</h2>
           <table className="stats-table">
             <thead>
               <tr>
-                <th>Subject</th>
-                <th>Answered</th>
-                <th>Right</th>
-                <th aria-label="Accuracy bar" />
+                <th>{tr("Subject")}</th>
+                <th>{tr("Answered")}</th>
+                <th>{tr("Right")}</th>
+                <th aria-label={tr("Accuracy bar")} />
               </tr>
             </thead>
             <tbody>

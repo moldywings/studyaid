@@ -81,7 +81,7 @@ An SM-2 style scheduler with four buttons (`crates/studyaid-core/src/srs.rs`): n
 Reviews made late use the real gap. Every answer is appended to `.studyaid/reviews.jsonl`, which will feed study stats
 and the weak-areas view. A switch to FSRS can come later without changing the card format beyond adding properties.
 
-**Practice** ("Practice all" on a topic) goes through every card in the topic and its subtopics, shuffled, at any
+**Practice** (offered when a study session ends, and shown in place of Study on a topic when nothing is due) goes through every card in the topic and its subtopics, shuffled, at any
 time. It never changes a card's schedule: answers only go into the review log, marked `"practice": true`, so stats can
 use them without affecting what's due.
 

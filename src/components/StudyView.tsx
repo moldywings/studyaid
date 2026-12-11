@@ -134,7 +134,7 @@ export default function StudyView({
             {done.reviewed
               ? practice
                 ? tr("You went through every card in {v0}. Your study schedule wasn't changed.", { v0: baseName(topic) })
-                : tr("You reviewed {reviewed} card{v1} in {v2}.", { reviewed: done.reviewed, v1: done.reviewed === 1 ? "" : "s", v2: baseName(topic) })
+                : tr("You reviewed {reviewed} card{v1} in {v2}. Want to keep going? Practice goes through every card without changing your schedule.", { reviewed: done.reviewed, v1: done.reviewed === 1 ? "" : "s", v2: baseName(topic) })
               : practice
                 ? tr("{v0} has no flashcards yet.", { v0: baseName(topic) })
                 : tr("No cards in {v0} are due. Come back later, add more cards, or practice anyway.", { v0: baseName(topic) })}
@@ -142,7 +142,11 @@ export default function StudyView({
           <div className="topic-actions">
             <button onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Back to {v0}", { v0: baseName(topic) })}</button>
             {practice && done.reviewed > 0 && <button onClick={load}>{tr("Practice again")}</button>}
-            {!practice && <button onClick={() => actions.practice(topic)}>{tr("Practice anyway")}</button>}
+            {!practice && (
+              <button className={done.reviewed ? "primary" : ""} onClick={() => actions.practice(topic)} title={tr("Go through every card in this topic. Your study schedule isn't changed.")}>
+                {done.reviewed ? tr("Practice all cards") : tr("Practice anyway")}
+              </button>
+            )}
             <button onClick={() => actions.editCard({ topic })}>{tr("Add a card")}</button>
           </div>
         </div>

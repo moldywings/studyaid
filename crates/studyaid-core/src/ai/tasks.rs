@@ -9,6 +9,7 @@ use std::hash::{Hash, Hasher};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::graphs;
 use super::pricing::estimate_tokens;
 use super::provider::{ChatRequest, Image};
 use crate::questions::{Choice, Grade, Question, QuestionKind};
@@ -128,7 +129,7 @@ Answer with JSON only, in exactly this shape:
 pub fn cards_request(material: &str, topic: &str, count: u32) -> ChatRequest {
     let count = count.clamp(1, MAX_CARDS);
     ChatRequest {
-        system: CARDS_SYSTEM.into(),
+        system: graphs::with_guide(CARDS_SYSTEM),
         user: format!(
             "Topic: {topic}\nWrite up to {count} flashcards from this material. Fewer is fine if the material is short.\n\n<material>\n{}\n</material>",
             material.trim()
@@ -206,7 +207,7 @@ pub fn explain_request(passage: &str, context: &str, style: ExplainStyle) -> Cha
         format!("\n\nSurrounding text, for context:\n<context>\n{context}\n</context>")
     };
     ChatRequest {
-        system: EXPLAIN_SYSTEM.into(),
+        system: graphs::with_guide(EXPLAIN_SYSTEM),
         user: format!(
             "{ask}\n\n<passage>\n{}\n</passage>{context}",
             passage.trim()
@@ -284,7 +285,7 @@ fn questions_schema() -> Value {
 
 const QUESTIONS_SYSTEM: &str = r#"You write practice questions for a student, from their own study material.
 
-Write questions only from the material given. Each question tests one idea, has one defensible answer, and comes with a short explanation of why the answer is right (and, for multiple choice, why the tempting wrong choices are wrong). Prefer questions that check understanding and application over recall of trivia. Use Markdown, and LaTeX between $...$ (inline) or $$...$$ (display) for math.
+Write questions only from the material given. Each question tests one idea, has one defensible answer, and comes with a short explanation of why the answer is right (and, for multiple choice, why the tempting wrong choices are wrong). Prefer questions that check understanding and application over recall of trivia. Where the material involves graphs of functions or data (slopes, intercepts, shapes, trends), include questions that show a drawn graph to read or interpret. Use Markdown, and LaTeX between $...$ (inline) or $$...$$ (display) for math.
 
 Kinds, and which fields each uses (leave the others empty: "" or [] or 0):
 - "multiple-choice": "choices" has 3 to 5 options with "correct": true on the right one (on several only if the question says "select all that apply"). Wrong options should be plausible.
@@ -327,7 +328,7 @@ pub fn questions_request(
         ""
     };
     ChatRequest {
-        system: QUESTIONS_SYSTEM.into(),
+        system: graphs::with_guide(QUESTIONS_SYSTEM),
         user: format!(
             "Topic: {topic}\nWrite up to {count} practice questions from this material, mixing these kinds: {}.{template_note} Fewer is fine if the material is short.\n\n<material>\n{}\n</material>",
             kinds.join(", "),
@@ -490,7 +491,7 @@ The answer key is an exam the student uploaded earlier; its problems are listed 
 
 const EXAM_SYSTEM: &str = r#"You turn a student's exam or quiz, and its answer key, into questions for their study app, so they can take it again and have it graded.
 
-Copy every question on the paper, in order. Keep the wording, numbers and choices as printed; fix only obvious scanning errors. Make one entry for each part that has its own answer, numbered as on the paper ("3", "3b", "4ii"). When parts share a setup (a passage, table or scenario), repeat what each part needs in its prompt. If a question depends on a diagram or picture you can't reproduce, describe what it shows in the prompt, in square brackets. Leave out instructions to the candidate, mark allocations and blank answer lines.
+Copy every question on the paper, in order. Keep the wording, numbers and choices as printed; fix only obvious scanning errors. Make one entry for each part that has its own answer, numbered as on the paper ("3", "3b", "4ii"). When parts share a setup (a passage, table or scenario), repeat what each part needs in its prompt. If a question shows a graph of functions or a chart of data, redraw it with a "plot" or "chart" block (see "Drawing graphs and charts" below), reading the functions, points and axis ranges off the paper as closely as you can. If it depends on any other diagram or picture you can't reproduce, describe what it shows in the prompt, in square brackets. Leave out instructions to the candidate, mark allocations and blank answer lines.
 
 Take each answer from the answer key, matched by question number. If the key has no answer for a question, or there is no key, work out the answer yourself and begin the explanation with "Not in the answer key." Keep explanations short: why the answer is right, using the key's working when it shows some.
 
@@ -567,12 +568,13 @@ pub fn exam_request(
     }
     let mut images = paper.images;
     images.extend(key.map(|k| k.images).unwrap_or_default());
+    let exam = graphs::with_guide(EXAM_SYSTEM);
     let system = if same_as {
-        format!("{EXAM_SYSTEM}{GRADED_SYSTEM}{SAME_AS_SYSTEM}")
+        format!("{exam}{GRADED_SYSTEM}{SAME_AS_SYSTEM}")
     } else if graded {
-        format!("{EXAM_SYSTEM}{GRADED_SYSTEM}")
+        format!("{exam}{GRADED_SYSTEM}")
     } else {
-        EXAM_SYSTEM.to_string()
+        exam
     };
     ChatRequest {
         system,
@@ -660,6 +662,12 @@ pub fn parse_exam_questions(text: &str, topics: &[String], existing: &[KeyQuesti
     if out.is_empty() {
         return Err("no questions were found in the exam".into());
     }
+    // Numbers as the paper has them, but in one tidy form, none missing.
+    let mut numbers: Vec<String> = out.iter().map(|e| e.number.clone()).collect();
+    crate::exams::tidy_numbers(&mut numbers);
+    for (e, n) in out.iter_mut().zip(numbers) {
+        e.number = n;
+    }
     Ok(out)
 }
 
@@ -701,7 +709,11 @@ const MODELED_SYSTEM: &str = r#"You write new exam problems for a student, close
 
 You get example problems, numbered. For each new problem, take one example as its model: keep the kind of question, its structure, the skill it tests, its difficulty and the style of its wording, but change the specifics (the numbers, functions, substances, objects or scenario) so it is a genuinely new problem, not a copy. Spread the new problems over the examples and their topics; base at most two new problems on the same example. Every problem needs a correct answer and a short explanation that shows the method.
 
+Write each problem as it would appear on an exam: don't mention in the problem, answer or explanation that it is modeled on, adapted from or taken from a past exam or example (the app shows where it came from after it's graded).
+
 Set "number" to the number of the example it's modeled on, and "topic" to that example's topic, copied exactly from the list of topics.
+
+When an example has a graph or chart (a "plot" or "chart" block, or a graph described in words or [brackets]), the new problem draws its own graph with a block, changed to match its new specifics; never describe it in words.
 
 When a problem is a calculation with a single numeric answer, prefer "template", so its numbers change each time it is practised. Otherwise use the example's own kind.
 
@@ -713,10 +725,10 @@ pub fn modeled_request(examples: &[ExampleQuestion], topics: &[String], count: u
     let count = count.clamp(1, MAX_MODELED);
     let kinds_at = QUESTIONS_SYSTEM.find("Kinds, and which fields").unwrap_or(0);
     let kinds_end = QUESTIONS_SYSTEM.find("Answer with JSON only").unwrap_or(QUESTIONS_SYSTEM.len());
-    let system = format!(
+    let system = graphs::with_guide(&format!(
         "{MODELED_SYSTEM}{}Answer with JSON only, in exactly this shape:\n{{\"questions\": [{{\"number\": \"1\", \"topic\": \"...\", \"kind\": \"...\", \"prompt\": \"...\", \"choices\": [{{\"text\": \"...\", \"correct\": false}}], \"answer\": \"...\", \"explanation\": \"...\", \"variables\": [], \"conditions\": [], \"decimals\": 0, \"unit\": \"\"}}]}}",
         &QUESTIONS_SYSTEM[kinds_at..kinds_end]
-    );
+    ));
     let mut used = 0;
     let mut shown = Vec::new();
     for (i, e) in examples.iter().enumerate() {

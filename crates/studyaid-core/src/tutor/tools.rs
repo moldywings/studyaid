@@ -123,7 +123,7 @@ fn every() -> Vec<Tool> {
                 "properties": {
                     "kind": {"type": "string", "enum": ["multiple_choice", "free_recall", "choose"], "description": "multiple_choice: one right option, graded automatically. free_recall: they write an answer, which you grade against your committed answer. choose: options with no right answer (for preferences or clarifying the goal), plus Other."},
                     "purpose": {"type": "string", "enum": ["clarify", "probe", "predict", "check"]},
-                    "prompt": {"type": "string", "description": "The question, in Markdown"},
+                    "prompt": {"type": "string", "description": "The question, in Markdown. Draw any graph it refers to with a plot or chart block."},
                     "options": {"type": "array", "items": {"type": "string"}, "description": "For multiple_choice and choose. Put a recommended choice first for choose."},
                     "correct": {"type": "integer", "description": "multiple_choice: the index of the right option, from 0"},
                     "answer": {"type": "string", "description": "free_recall: the model answer you will grade against"},
@@ -236,7 +236,7 @@ fn every() -> Vec<Tool> {
                     "mode": {"type": "string", "enum": ["recall", "discrimination", "composition"], "description": "recall: bring one idea to mind from a fresh cue. discrimination: tell it apart from a look-alike. composition: run a whole chain of ideas on a new problem."},
                     "template": {"type": "string", "enum": ["plain", "reverse", "discriminate", "probe_premises"], "description": "reverse: give the result, ask for what produced it. discriminate: two look-alike cases, say which idea applies and why. probe_premises: a claim with a hidden false assumption to find. plain: anything else."},
                     "ideas": {"type": "array", "items": {"type": "string"}, "description": "The ideas it practises, in a few words each (or ids from known_ideas)"},
-                    "prompt": {"type": "string", "description": "The problem, in Markdown"},
+                    "prompt": {"type": "string", "description": "The problem, in Markdown. Draw any graph it refers to with a plot or chart block."},
                     "answer_kind": {"type": "string", "enum": ["text", "drawing", "code"], "description": "drawing: they draw on a pad (over background when given) and you get the picture. code: they write JavaScript that is run against your tests in a sandbox."},
                     "background": {"type": "string", "description": "drawing: the id of a figure or image you showed in this session to draw over; leave empty for a blank pad"},
                     "code": {"type": "object", "description": "code: what they start from and the tests run on their code", "properties": {

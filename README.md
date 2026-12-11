@@ -28,7 +28,8 @@ the same folder in Obsidian, and everything stays readable even without the app.
   in any note or card jump to the moment. If YouTube has no captions for a video, paste its transcript instead.
 - **Flashcards:** write cards by hand (Markdown and math on both sides), one readable file per card. Study them with
   spaced repetition (Again / Hard / Good / Easy, keys 1 to 4). Cards you miss come back in the same session.
-  "Practice all" goes through a topic's cards any time without touching their schedule.
+  When you've studied everything that's due, the same button offers "Practice all", which goes through a topic's cards
+  any time without touching their schedule.
 - **Questions:** multiple choice, true/false, short answer, fill in the blank, and math problems whose numbers change
   every time (generated on your computer, checked to the decimal places you choose). Quiz a topic one question at a
   time, checked as you go.

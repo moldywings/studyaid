@@ -5684,3 +5684,32 @@ h1 .graded-pill {
   gap: 6px;
   align-items: center;
 }
+
+/* ---- Topic page action groups -------------------------------------------- */
+
+.topic-action-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: stretch;
+}
+.action-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-alt);
+}
+.action-group-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.action-group .topic-actions {
+  gap: 6px;
+}

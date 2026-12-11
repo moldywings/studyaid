@@ -27,9 +27,9 @@ export function tourSteps(actions: WorkspaceActions, sample: string | null): Tou
       before: () => sample && actions.open(sample, { kind: "topic" }),
     },
     {
-      target: ".topic-actions",
+      target: ".topic-action-groups",
       title: "A topic page",
-      body: "Every topic has its own notes, files, flashcards and practice questions. Study reviews the cards that are due, Quiz checks you on the questions, and Import brings in PDFs, slides and documents.",
+      body: "Every topic has its own notes, files, flashcards and practice questions, and its buttons are grouped by what they do. Study reviews the cards that are due (then offers to practise them all), Quiz checks you on the questions, the tutor teaches, and Import brings in PDFs, slides and documents.",
       side: "bottom",
       before: () => motion && actions.open(motion, { kind: "topic" }),
     },

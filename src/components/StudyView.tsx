@@ -133,7 +133,7 @@ export default function StudyView({
             {done.reviewed
               ? practice
                 ? `You went through every card in ${baseName(topic)}. Your study schedule wasn't changed.`
-                : `You reviewed ${done.reviewed} card${done.reviewed === 1 ? "" : "s"} in ${baseName(topic)}.`
+                : `You reviewed ${done.reviewed} card${done.reviewed === 1 ? "" : "s"} in ${baseName(topic)}. Want to keep going? Practice goes through every card without changing your schedule.`
               : practice
                 ? `${baseName(topic)} has no flashcards yet.`
                 : `No cards in ${baseName(topic)} are due. Come back later, add more cards, or practice anyway.`}
@@ -141,7 +141,11 @@ export default function StudyView({
           <div className="topic-actions">
             <button onClick={() => actions.open(topic, { kind: "topic" })}>Back to {baseName(topic)}</button>
             {practice && done.reviewed > 0 && <button onClick={load}>Practice again</button>}
-            {!practice && <button onClick={() => actions.practice(topic)}>Practice anyway</button>}
+            {!practice && (
+              <button className={done.reviewed ? "primary" : ""} onClick={() => actions.practice(topic)} title="Go through every card in this topic. Your study schedule isn't changed.">
+                {done.reviewed ? "Practice all cards" : "Practice anyway"}
+              </button>
+            )}
             <button onClick={() => actions.editCard({ topic })}>Add a card</button>
           </div>
         </div>

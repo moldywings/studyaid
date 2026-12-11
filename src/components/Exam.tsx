@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ai, api, newSeed } from "../lib/api";
+import { examNumbers } from "../lib/examNumbers";
 import { baseName, examOwner } from "../lib/paths";
 import { weakFoundations } from "./PrereqView";
 import type { ChainStep, ExampleQuestion, Grade, Instance, Question, Response, TreeNode, WeakAreas, WeakItem, WeakTopic, PaperStat } from "../lib/types";
@@ -88,6 +89,21 @@ async function examExamples(picked: string[]): Promise<Example[]> {
   for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]);
   return out;
 }
+
+/** Where a problem came from, shown with the results (not while taking
+ *  the exam): a past paper and its number there, or the past exam a new
+ *  AI problem was modeled on. */
+function origin(q: Question, paper: string | null, takingThatExam: boolean): string | null {
+  if (q.exam) {
+    const no = (q.number ?? "").trim();
+    if (takingThatExam) return paper ? `Question ${paper} on the paper.` : null;
+    return `From ${baseName(q.exam)}${no ? `, question ${no}` : ""}.`;
+  }
+  const m = /\[\[([^\]|]*\/Exams\/(?:My|Past) exams\/[^\]|]*)(?:\|([^\]]*))?\]\]/.exec(q.source ?? "");
+  if (m) return `A new problem modeled on ${m[2] || baseName(paths(m[1]))}.`;
+  return null;
+}
+const paths = (note: string) => note.replace(/\/[^/]*$/, "");
 
 function shuffle<T>(xs: T[]): T[] {
   const a = [...xs];
@@ -468,6 +484,8 @@ export function ExamView({
     if (fixed) void startFixed();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Worked out from the order, not from what the AI wrote: see examNumbers.
+  const numbers = useMemo(() => examNumbers(items.map((it) => it.question.number), !!set), [items, set]);
   const update = (i: number, patch: Partial<Item>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   const finish = async () => {
@@ -658,11 +676,12 @@ export function ExamView({
 
       <ol className="exam-questions">
         {items.map((it, i) => {
+          const shown = numbers[i];
           const canPhoto = actions.ai.ready && (it.question.kind === "template" || it.question.kind === "short-answer");
           return (
             <li key={i} className={`exam-question${graded ? (it.grade?.correct ? " is-right" : it.grade?.correct === false ? " is-wrong" : "") : ""}`}>
               <div className="exam-question-head">
-                <span className="exam-number">{it.question.number ?? i + 1}</span>
+                <span className="exam-number">{shown.label}</span>
                 <span className="pill">{baseName(it.question.topic)}</span>
                 <span className="muted small">{KIND_LABEL[it.question.kind]}</span>
               </div>
@@ -680,6 +699,7 @@ export function ExamView({
               {(canPhoto || it.photos.length > 0) && (
                 <PhotoPicker photos={it.photos} onChange={(p) => update(i, { photos: p })} disabled={graded} />
               )}
+              {graded && origin(it.question, shown.paper, !!set) && <p className="muted small exam-origin">{origin(it.question, shown.paper, !!set)}</p>}
               {graded && it.error && <p className="ai-error">{it.error}</p>}
               {graded && it.grade && (
                 <GradeBox

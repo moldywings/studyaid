@@ -40,9 +40,52 @@ const CONSTS: Record<string, number> = { pi: Math.PI, π: Math.PI, e: Math.E, ta
 
 type Tok = { t: "num"; v: number } | { t: "id"; v: string } | { t: "op"; v: string };
 
+/** Reads a {...} group starting at s[i] (which must be "{"); returns its
+ *  inside and the index just past it. */
+function braceGroup(s: string, i: number): [string, number] | null {
+  if (s[i] !== "{") return null;
+  let depth = 0;
+  for (let j = i; j < s.length; j++) {
+    if (s[j] === "{") depth++;
+    else if (s[j] === "}" && --depth === 0) return [s.slice(i + 1, j), j + 1];
+  }
+  return null;
+}
+
+/** LaTeX that an AI (or a student) may write in a graph, turned into plain
+ *  math: \frac{a}{b}, \sqrt{x}, \sqrt[3]{x}, x^{2}, \sin x, \pi, \cdot,
+ *  \left( ... \right) and $ signs. Plain math passes through unchanged. */
+export function plainMath(src: string): string {
+  if (!/[\\{}$]/.test(src)) return src;
+  let s = src.replace(/\$/g, "").replace(/\\(left|right|big|Big|bigg|Bigg)\b/g, "").replace(/\\[,;:! ]/g, " ");
+  for (let guard = 0; guard < 50; guard++) {
+    const m = /\\[dt]?frac\s*(?=\{)|\\sqrt\s*(\[[^\]]*\])?\s*(?=\{)/.exec(s);
+    if (!m) break;
+    let i = m.index + m[0].length;
+    const a = braceGroup(s, i);
+    if (!a) break;
+    if (m[0].includes("frac")) {
+      const b = braceGroup(s, a[1]);
+      if (!b) break;
+      s = `${s.slice(0, m.index)}((${a[0]})/(${b[0]}))${s.slice(b[1])}`;
+    } else {
+      const root = m[1] ? m[1].slice(1, -1).trim() : "";
+      i = a[1];
+      s = `${s.slice(0, m.index)}${root ? `((${a[0]})^(1/(${root})))` : `sqrt(${a[0]})`}${s.slice(i)}`;
+    }
+  }
+  s = s.replace(/\\(cdot|times|ast)\b/g, "*").replace(/\\div\b/g, "/").replace(/\\(theta|vartheta)\b/g, "θ");
+  s = s.replace(/\\operatorname\s*\{(\w+)\}/g, "$1").replace(/\\mathrm\s*\{(\w+)\}/g, "$1");
+  // \sin x and \ln x: the function applies to the next simple term.
+  s = s.replace(/\\([a-zA-Z]+)(?![a-zA-Z])(?:\s*([a-zA-Z0-9.]+))?/g, (_m, name: string, arg?: string) =>
+    FUNCS[name] && arg ? `${name}(${arg})` : `${name}${arg ? ` ${arg}` : ""}`,
+  );
+  return s.replace(/\{/g, "(").replace(/\}/g, ")");
+}
+
 function tokenize(src: string): Tok[] {
   const out: Tok[] = [];
-  const s = src.replace(/\\cdot|·|×/g, "*").replace(/−/g, "-").replace(/\*\*/g, "^");
+  const s = plainMath(src).replace(/\\cdot|·|×/g, "*").replace(/−/g, "-").replace(/\*\*/g, "^");
   let i = 0;
   while (i < s.length) {
     const c = s[i];

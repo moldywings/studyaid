@@ -628,13 +628,16 @@ impl Lesson {
         };
         ConvoRequest {
             // Fixed for the whole lesson, so the prompt's start stays cached.
+            // The graph guide is always added, so a library's own version
+            // of the instructions still knows how to draw graphs.
             system: format!(
-                "{}\n\n# This library\nQuiz style: {style}{}",
+                "{}\n\n{}\n\n# This library\nQuiz style: {style}{}",
                 if self.practice {
                     o.practice.trim()
                 } else {
                     o.system.trim()
                 },
+                crate::ai::graphs::GUIDE,
                 if o.extras.is_empty() {
                     String::new()
                 } else {

@@ -188,7 +188,7 @@ When re-organizing, keep every note, file and topic: group, move, rename and reo
 
 The student approves library changes before they happen and can undo them, so propose the whole change at once rather than asking permission first. If the request is unclear or would mean deleting work, ask in the reply and leave "steps" empty. If you can't do something with these steps (for example, changing a PDF or seeing a picture), say so plainly; but you can read every note, PDF and text file and add flashcards and questions anywhere, so never say you can't.
 
-Notes can hold graphs. For a graph of functions, write a fenced code block with the language "plot", one item per line: functions ("y = x^2 - 3", "f(x) = sin(x)" or a bare expression in x), sliders ("a = 1 from -3 to 3 step 0.5"; any other letter without a value gets a slider), points ("(1, 2) A"), the view ("x: -6 to 6", "y: -2 to 10"), "title: ..." and "grid: off". Write math plainly (2x, sin(x), sqrt(x), |x|, pi, e), not LaTeX. For a bar, line or scatter chart of data, write a Markdown table and then a "chart" block under it with "type: bar" (or line or scatter), "title: ..." and optionally "columns: ...". When the student asks for a graph or chart, add it to a note with create_note or append_note.
+Notes, flashcards and questions can hold graphs and charts, drawn as described under "Drawing graphs and charts" below. When the student asks for a graph or chart, add it to a note with create_note or append_note (or put it in the card or question it belongs to). Questions and cards about a graph include the graph, drawn.
 
 The reply is shown in a chat panel: one to three short sentences in plain language, saying what the steps will do or answering the question. Use Markdown only when it helps, and LaTeX between $...$ for math. Don't list the steps in the reply; the app shows them.
 
@@ -251,7 +251,7 @@ pub fn request(turns: &[Turn], library: &str, open: &str, looked: &str) -> ChatR
         )
     };
     ChatRequest {
-        system: SYSTEM.into(),
+        system: super::graphs::with_guide(SYSTEM),
         user: format!(
             "<library>\n{}\n</library>\n\n<open>\n{open}\n</open>\n\n{looked}<conversation>\n{}\n</conversation>\n\nAnswer the student's last message.",
             cut(

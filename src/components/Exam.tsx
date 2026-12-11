@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ai, api, newSeed } from "../lib/api";
+import { examNumbers } from "../lib/examNumbers";
 import { baseName, examOwner } from "../lib/paths";
 import { weakFoundations } from "./PrereqView";
 import type { ChainStep, ExampleQuestion, Grade, Instance, Question, Response, TreeNode, WeakAreas, WeakItem, WeakTopic, PaperStat } from "../lib/types";
@@ -468,6 +469,8 @@ export function ExamView({
     if (fixed) void startFixed();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Worked out from the order, not from what the AI wrote: see examNumbers.
+  const numbers = useMemo(() => examNumbers(items.map((it) => it.question.number), !!set), [items, set]);
   const update = (i: number, patch: Partial<Item>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   const finish = async () => {
@@ -658,11 +661,15 @@ export function ExamView({
 
       <ol className="exam-questions">
         {items.map((it, i) => {
+          const shown = numbers[i];
           const canPhoto = actions.ai.ready && (it.question.kind === "template" || it.question.kind === "short-answer");
           return (
             <li key={i} className={`exam-question${graded ? (it.grade?.correct ? " is-right" : it.grade?.correct === false ? " is-wrong" : "") : ""}`}>
               <div className="exam-question-head">
-                <span className="exam-number">{it.question.number ?? i + 1}</span>
+                <span className="exam-number" title={shown.paper ? `Question ${shown.paper} on the paper` : undefined}>
+                  {shown.label}
+                </span>
+                {shown.paper && <span className="muted small">paper {shown.paper}</span>}
                 <span className="pill">{baseName(it.question.topic)}</span>
                 <span className="muted small">{KIND_LABEL[it.question.kind]}</span>
               </div>

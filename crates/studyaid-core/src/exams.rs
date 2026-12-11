@@ -122,6 +122,75 @@ pub fn natural_key(s: &str) -> Vec<NumberPart> {
     out
 }
 
+/// A question number split into its problem number and part: "4b" is
+/// (Some(4), "b"), "12" is (Some(12), ""), "(ii)" is (None, "ii").
+fn split_number(raw: &str) -> (Option<u64>, String) {
+    let mut s = raw.trim().to_lowercase();
+    // "Question 3", "Q3.", "Problem #3", "No. 3", "Ex 3".
+    for word in ["question", "problem", "exercise", "prob", "ques", "no.", "no", "ex", "q", "#"] {
+        if let Some(rest) = s.strip_prefix(word) {
+            if rest.starts_with(|c: char| c.is_ascii_digit() || c == ' ' || c == '.' || c == '#') {
+                s = rest.trim_start_matches(['.', '#', ' ']).to_string();
+                break;
+            }
+        }
+    }
+    let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let rest = &s[digits.len()..];
+    // A section number such as "3.2" keeps its dot; "3.b", "3(b)", "3 b" and
+    // "3-b" are all part b.
+    let part: String = if rest.starts_with('.') && rest[1..].starts_with(|c: char| c.is_ascii_digit()) {
+        rest.to_string()
+    } else {
+        rest.chars().filter(|c| c.is_alphanumeric() || *c == '.').collect::<String>().trim_matches('.').to_string()
+    };
+    (digits.parse().ok(), part)
+}
+
+/// The part that comes before `part` ("b" -> "a", "ii" -> "i"), if it's
+/// the second part of a problem.
+fn first_part_before(part: &str) -> Option<&'static str> {
+    match part {
+        "b" => Some("a"),
+        "ii" => Some("i"),
+        _ => None,
+    }
+}
+
+/// Tidies the question numbers read from a paper, in paper order: "Q3",
+/// "3." and "Question 3" become "3", and "3(b)" or "3.b" become "3b". A
+/// part with no problem number ("b") joins the problem before it, a
+/// question with no number at all gets the next one, and a problem
+/// written as "3" followed by "3b" becomes "3a".
+pub fn tidy_numbers(numbers: &mut [String]) {
+    let mut split: Vec<(Option<u64>, String)> = numbers.iter().map(|n| split_number(n)).collect();
+    let mut last = 0;
+    for (main, part) in split.iter_mut() {
+        match main {
+            Some(m) => last = *m,
+            None if !part.is_empty() && last > 0 => *main = Some(last),
+            None => {
+                last += 1;
+                *main = Some(last);
+                // A lone part with nothing before it is just a problem.
+                part.clear();
+            }
+        }
+    }
+    for i in 0..split.len().saturating_sub(1) {
+        let (next_main, next_part) = split[i + 1].clone();
+        let (main, part) = &mut split[i];
+        if part.is_empty() && *main == next_main {
+            if let Some(first) = first_part_before(&next_part) {
+                *part = first.to_string();
+            }
+        }
+    }
+    for (n, (main, part)) in numbers.iter_mut().zip(split) {
+        *n = format!("{}{part}", main.unwrap_or(0));
+    }
+}
+
 /// One uploaded exam.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -610,6 +679,19 @@ mod tests {
         assert_eq!(exam_owner("Exams/My exams/X"), None);
         assert_eq!(exam_owner("Biology/Exams/Other/X"), None);
         assert_eq!(exam_owner("Biology/Cells"), None);
+    }
+
+    #[test]
+    fn numbers_from_a_paper_are_tidied() {
+        let mut v: Vec<String> = ["Q1", "Question 2.", "3(a)", "3.b", "(c)", "4", "4b", "", "6 ii", "Problem #7", "7.2", "b"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        tidy_numbers(&mut v);
+        assert_eq!(v, ["1", "2", "3a", "3b", "3c", "4a", "4b", "5", "6ii", "7", "7.2", "7b"]);
+        let mut first: Vec<String> = vec!["b".into(), "".into()];
+        tidy_numbers(&mut first);
+        assert_eq!(first, ["1", "2"], "nothing before: plain problems");
     }
 
     #[test]

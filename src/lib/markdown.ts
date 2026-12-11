@@ -225,8 +225,12 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
 // Code blocks: plugin blocks (such as Dataview) are kept as text, with a
 // label so it's clear what they are.
 const defaultFence = md.renderer.rules.fence!;
+const PLOT_ALIASES = ["graph", "function", "functions", "function-plot", "functionplot", "desmos", "plots"];
 md.renderer.rules.fence = (tokens, idx, options, env, self) => {
-  const lang = tokens[idx].info.trim().split(/\s+/)[0];
+  const info = tokens[idx].info.trim().split(/\s+/)[0].toLowerCase();
+  // Names other tools use for a graph of functions are read as "plot".
+  const mermaidLike = /^\s*(graph|flowchart)\s+(TD|TB|LR|RL|BT)\b/.test(tokens[idx].content);
+  const lang = PLOT_ALIASES.includes(info) ? (mermaidLike ? "mermaid" : "plot") : info;
   // Graphs: Markdown.tsx draws these. The text stays in the note.
   if (lang === "plot" || lang === "chart")
     return `<div class="${lang}-block" data-src="${escapeHtml(tokens[idx].content)}"><pre class="graph-source">${escapeHtml(tokens[idx].content)}</pre></div>`;

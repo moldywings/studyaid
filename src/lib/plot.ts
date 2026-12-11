@@ -10,7 +10,7 @@
 // Plots can be panned, zoomed and traced, show intercepts and intersections,
 // and get a slider for each letter other than x.
 
-import { compile, type Env } from "./mathexpr";
+import { compile, plainMath, type Env } from "./mathexpr";
 
 // ---- Reading a plot block --------------------------------------------------
 
@@ -64,11 +64,12 @@ export function parsePlot(src: string): PlotSpec {
   const named = new Map<string, Slider>();
   const wanted = new Set<string>();
   for (const raw of src.split("\n")) {
-    const line = raw.replace(/\s+(\/\/|#).*$/, "").trim();
+    // Math delimiters ($...$, \(...\)) are dropped: the whole block is math.
+    const line = raw.replace(/\s+(\/\/|#).*$/, "").replace(/\$|\\[()[\]]/g, "").trim();
     if (!line || line.startsWith("//") || line.startsWith("#")) continue;
     let m: RegExpExecArray | null;
     if ((m = /^title\s*:\s*(.*)$/i.exec(line))) {
-      spec.title = m[1];
+      spec.title = /\\[a-z]/i.test(m[1]) ? plainMath(m[1]) : m[1];
     } else if ((m = /^grid\s*:\s*(\w+)$/i.exec(line))) {
       spec.grid = !/^(off|no|false|none)$/i.test(m[1]);
     } else if ((m = /^([xy])\s*(?::|from|\s)\s*(.*\b(?:to|\.\.)\b.*|\[.*\]|.*,.*)$/i.exec(line)) && !/=/.test(line)) {
@@ -93,7 +94,7 @@ export function parsePlot(src: string): PlotSpec {
       try {
         const c = compile(body);
         c.vars.filter((v) => v !== "x").forEach((v) => wanted.add(v));
-        spec.functions.push({ label: line, fn: c.fn });
+        spec.functions.push({ label: plainMath(line), fn: c.fn });
       } catch (e) {
         spec.errors.push(`Can't read "${line}": ${e instanceof Error ? e.message : e}`);
       }

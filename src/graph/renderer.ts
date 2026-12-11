@@ -66,6 +66,10 @@ const HOVER_FADE_MS = 180;
 const ZOOM_GLIDE_MS = 60;
 const SETTLED_ALPHA = 0.005;
 const REGION_BITMAP = 256;
+/** Smallest the group-color picture gets while dots are moving, if a full one is too slow. */
+const REGION_BITMAP_MIN = 96;
+/** How long one group-color redraw may take while dots move before it gets coarser. */
+const REGION_BUDGET_MS = 5;
 const MIN_K = 0.04;
 const MAX_K = 8;
 /** The zoom at which names are fully shown, at the "1×" setting. */
@@ -145,7 +149,9 @@ export class GraphRenderer {
 
   private regions: { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number } | null = null;
   private regionsStale = true;
-  private frames = 0;
+  private regionMask: HTMLCanvasElement | null = null;
+  /** Picture size used while dots move; shrinks when redraws are slow, grows back when fast. */
+  private regionLive = REGION_BITMAP;
 
   private press: { id: string | null; x: number; y: number; camX: number; camY: number; moved: boolean } | null = null;
   private raf = 0;
@@ -546,15 +552,26 @@ export class GraphRenderer {
     }
     if (this.sim && this.moving) {
       this.sim.tick();
+      // The group colors follow the dots on every frame they move.
+      this.regionsStale = true;
       if (this.sim.alpha() < SETTLED_ALPHA && this.sim.alphaTarget() === 0) {
         this.moving = false;
-        this.regionsStale = true;
         this.cb.settled();
       } else again = true;
     }
     if (this.hover && t - this.hoverAt < HOVER_FADE_MS) again = true;
-    this.frames++;
-    if (this.regionsStale && (!this.moving || this.frames % 4 === 0)) this.buildRegions();
+    if (this.regionsStale) {
+      if (!this.moving) this.buildRegions(REGION_BITMAP);
+      else {
+        // Keep dragging smooth on big graphs: draw a coarser picture while moving
+        // (it is blurred anyway), and the full one once everything stops.
+        const start = performance.now();
+        this.buildRegions(this.regionLive);
+        const ms = performance.now() - start;
+        if (ms > REGION_BUDGET_MS) this.regionLive = Math.max(REGION_BITMAP_MIN, Math.round(this.regionLive * 0.8));
+        else if (ms < REGION_BUDGET_MS / 2) this.regionLive = Math.min(REGION_BITMAP, Math.round(this.regionLive * 1.1));
+      }
+    }
     this.draw(t);
     if (again) this.kick();
   };
@@ -574,7 +591,7 @@ export class GraphRenderer {
   }
 
   /** Paints each group's soft color into one small picture, redrawn only when dots move. */
-  private buildRegions() {
+  private buildRegions(size: number) {
     this.regionsStale = false;
     const s = this.settings.groups;
     const members = this.members();
@@ -596,12 +613,12 @@ export class GraphRenderer {
     y0 -= margin;
     x1 += margin;
     y1 += margin;
-    const scale = REGION_BITMAP / Math.max(x1 - x0, y1 - y0);
+    const scale = size / Math.max(x1 - x0, y1 - y0);
     const W = Math.max(1, Math.ceil((x1 - x0) * scale));
     const H = Math.max(1, Math.ceil((y1 - y0) * scale));
-    const mask = document.createElement("canvas");
-    mask.width = W;
-    mask.height = H;
+    const mask = (this.regionMask ??= document.createElement("canvas"));
+    if (mask.width !== W) mask.width = W;
+    if (mask.height !== H) mask.height = H;
     const mctx = mask.getContext("2d", { willReadFrequently: true });
     if (!mctx) return;
     const out = new Float32Array(W * H * 4);

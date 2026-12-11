@@ -4,6 +4,7 @@ import type { Card } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 
+import { tr } from "../i18n";
 export interface CardDraft {
   topic: string;
   card?: Card;
@@ -39,7 +40,7 @@ export default function CardEditor({ draft, onClose, onSaved }: { draft: CardDra
       if (another) {
         setFront("");
         setBack("");
-        d.toast("Card added");
+        d.toast(tr("Card added"));
         frontRef.current?.focus();
       } else {
         onClose();
@@ -56,7 +57,7 @@ export default function CardEditor({ draft, onClose, onSaved }: { draft: CardDra
       <div
         className="modal card-editor"
         role="dialog"
-        aria-label={editing ? "Edit flashcard" : "New flashcard"}
+        aria-label={editing ? tr("Edit flashcard") : tr("New flashcard")}
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -66,46 +67,43 @@ export default function CardEditor({ draft, onClose, onSaved }: { draft: CardDra
         }}
       >
         <div className="modal-header">
-          <h2>{editing ? "Edit flashcard" : "New flashcard"}</h2>
+          <h2>{editing ? tr("Edit flashcard") : tr("New flashcard")}</h2>
           <span className="muted small">{draft.card?.topic ?? draft.topic}</span>
         </div>
         <label className="checkbox small preview-toggle">
           <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} />
-          Preview (Markdown and $math$ work on both sides)
-        </label>
+          {tr("Preview (Markdown and $math$ work on both sides)")}</label>
         <div className="card-sides">
           <label className="field">
-            <span>Front</span>
+            <span>{tr("Front")}</span>
             {preview ? (
               <div className="card-preview"><Markdown text={front} sourcePath={draft.topic} /></div>
             ) : (
-              <textarea ref={frontRef} rows={4} value={front} onChange={(e) => setFront(e.target.value)} placeholder="The question or term" />
+              <textarea ref={frontRef} rows={4} value={front} onChange={(e) => setFront(e.target.value)} placeholder={tr("The question or term")} />
             )}
           </label>
           <label className="field">
-            <span>Back</span>
+            <span>{tr("Back")}</span>
             {preview ? (
               <div className="card-preview"><Markdown text={back} sourcePath={draft.topic} /></div>
             ) : (
-              <textarea rows={4} value={back} onChange={(e) => setBack(e.target.value)} placeholder="The answer" />
+              <textarea rows={4} value={back} onChange={(e) => setBack(e.target.value)} placeholder={tr("The answer")} />
             )}
           </label>
         </div>
         <label className="field">
-          <span>Source (optional)</span>
-          <input value={source} onChange={(e) => setSource(e.target.value)} placeholder="[[Lecture 3.pdf#page=4]]" />
+          <span>{tr("Source (optional)")}</span>
+          <input value={source} onChange={(e) => setSource(e.target.value)} placeholder={tr("[[Lecture 3.pdf#page=4]]")} />
         </label>
         <div className="dialog-buttons">
-          <span className="muted small hint">Ctrl+Enter to save{editing ? "" : " and add another"}</span>
-          <button onClick={onClose}>Cancel</button>
+          <span className="muted small hint">{tr("Ctrl+Enter to save")}{editing ? "" : tr(" and add another")}</span>
+          <button onClick={onClose}>{tr("Cancel")}</button>
           {!editing && (
             <button disabled={saving || !front.trim()} onClick={() => save(true)}>
-              Save and add another
-            </button>
+              {tr("Save and add another")}</button>
           )}
           <button className="primary" disabled={saving || !front.trim()} onClick={() => save(false)}>
-            Save
-          </button>
+            {tr("Save")}</button>
         </div>
       </div>
     </div>

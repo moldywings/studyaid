@@ -5,6 +5,7 @@ import { DialogProvider } from "./components/Dialogs";
 import Welcome from "./components/Welcome";
 import Workspace from "./components/Workspace";
 import UpdateBanner from "./components/UpdateBanner";
+import { setLanguage } from "./i18n";
 
 function applySettings(s: Settings) {
   const root = document.documentElement;
@@ -46,6 +47,9 @@ export default function App() {
     api.saveSettings(s).catch(() => {});
   };
 
+  // Before anything renders, so every tr() below uses the chosen language.
+  setLanguage(settings.language);
+
   if (!ready) return null;
 
   return (
@@ -62,7 +66,12 @@ export default function App() {
           }}
         />
       ) : (
-        <Welcome onOpen={setVault} canPickFolders={inTauri} />
+        <Welcome
+          onOpen={setVault}
+          canPickFolders={inTauri}
+          language={settings.language}
+          onLanguage={(language) => updateSettings({ ...settings, language })}
+        />
       )}
       <UpdateBanner checkOnStart={settings.checkForUpdates} />
     </DialogProvider>

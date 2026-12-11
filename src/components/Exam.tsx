@@ -10,12 +10,13 @@ import { ai, api, newSeed } from "../lib/api";
 import { baseName, examOwner } from "../lib/paths";
 import { weakFoundations } from "./PrereqView";
 import type { ChainStep, ExampleQuestion, Grade, Instance, Question, Response, TreeNode, WeakAreas, WeakItem, WeakTopic, PaperStat } from "../lib/types";
-import { money } from "./Ai";
+import { isTiny, money } from "./Ai";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import { AnswerArea, GradeBox, KIND_LABEL, describeAnswer, emptyResponse, hasAnswer } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -75,7 +76,7 @@ async function examExamples(picked: string[]): Promise<Example[]> {
         .filter((q) => covered(q.topic) || covered(set.topic))
         .map((q, i) => ({
           path: q.path,
-          label: `${set.name}, question ${q.number ?? i + 1}`,
+          label: tr("{name}, question {v1}", { name: set.name, v1: q.number ?? i + 1 }),
           topic: covered(q.topic) ? q.topic : set.topic,
           kind: q.kind,
           prompt: q.prompt,
@@ -177,10 +178,10 @@ function ExamSetup({
           const over = e.remainingUsd !== null && e.maxCostUsd > e.remainingUsd;
           setCost(
             over
-              ? `That could cost up to ${money(e.maxCostUsd)}, more than the ${money(Math.max(0, e.remainingUsd ?? 0))} left in your spending limit.`
-              : money(e.maxCostUsd).startsWith("under")
-                ? `Costs ${money(e.maxCostUsd)}.`
-                : `Could cost up to ${money(e.maxCostUsd)} (usually much less).`,
+              ? tr("That could cost up to {cost}, more than the {left} left in your spending limit.", { cost: money(e.maxCostUsd), left: money(Math.max(0, e.remainingUsd ?? 0)) })
+              : isTiny(e.maxCostUsd)
+                ? tr("Costs {cost}.", { cost: money(e.maxCostUsd) })
+                : tr("Could cost up to {cost} (usually much less).", { cost: money(e.maxCostUsd) }),
           );
         })
         .catch((e) => !cancelled && setCost(message(e)));
@@ -218,30 +219,25 @@ function ExamSetup({
 
   return (
     <div className="exam-setup">
-      <h1>{review ? `Review what comes before ${baseName(review)}` : "New exam"}</h1>
+      <h1>{review ? tr("Review what comes before {v0}", { v0: baseName(review) }) : tr("New exam")}</h1>
       {review ? (
         <>
           <p className="muted">
-            An exam on {baseName(review)}'s prerequisites, made from their practice questions and the problems on their past exams. There's no time limit,
-            and everything is graded when you finish.
-          </p>
+            {tr("An exam on {v0}'s prerequisites, made from their practice questions and the problems on their past exams. There's no time limit, and everything is graded when you finish.", { v0: baseName(review) })}</p>
           <div className="graph-seg review-scope">
             <button className={whole ? "is-active" : ""} onClick={() => setWhole(true)}>
-              The whole chain
-            </button>
+              {tr("The whole chain")}</button>
             <button className={!whole ? "is-active" : ""} onClick={() => setWhole(false)}>
-              Direct prerequisites only
-            </button>
+              {tr("Direct prerequisites only")}</button>
           </div>
-          {chainEmpty && <p className="muted">{baseName(review)} has no prerequisites yet. Add them on its topic page, or pick topics below.</p>}
+          {chainEmpty && <p className="muted">{tr("{v0} has no prerequisites yet. Add them on its topic page, or pick topics below.", { v0: baseName(review) })}</p>}
         </>
       ) : (
         <p className="muted">
-          Pick the topics and how many questions. There's no time limit, and everything is graded when you finish.
-        </p>
+          {tr("Pick the topics and how many questions. There's no time limit, and everything is graded when you finish.")}</p>
       )}
-      <div className="exam-topics" role="group" aria-label="Topics">
-        {topics.length === 0 && <p className="muted">Add a subject with some questions first.</p>}
+      <div className="exam-topics" role="group" aria-label={tr("Topics")}>
+        {topics.length === 0 && <p className="muted">{tr("Add a subject with some questions first.")}</p>}
         {topics.map((t) => {
           const inherited = covered(t.path) && !picked.includes(t.path);
           return (
@@ -255,45 +251,42 @@ function ExamSetup({
       {examples.length > 0 && (
         <div className="exam-modeled">
           <label className="checkbox exam-past">
-            <input type="checkbox" checked={pastOn} onChange={(e) => setUsePast(e.target.checked)} /> Include the {examples.length} problem
-            {examples.length === 1 ? "" : "s"} from {exams} past exam{exams === 1 ? "" : "s"} on these topics
-          </label>
+            <input type="checkbox" checked={pastOn} onChange={(e) => setUsePast(e.target.checked)} /> {" "}{tr("Include the {length} problem", { length: examples.length })}{examples.length === 1 ? "" : "s"} {" "}{tr("from {exams} past exam", { exams })}{exams === 1 ? "" : "s"} {" "}{tr("on these topics")}</label>
           <div className="modeled-row">
             <label className="checkbox">
-              <input type="checkbox" checked={modeledOn} disabled={!aiReady} onChange={(e) => setUseModeled(e.target.checked)} />✦ Write
-            </label>
+              <input type="checkbox" checked={modeledOn} disabled={!aiReady} onChange={(e) => setUseModeled(e.target.checked)} />{tr("✦ Write")}</label>
             <input
               type="number"
               className="inline-number"
-              aria-label="New problems"
+              aria-label={tr("New problems")}
               min={1}
               max={20}
               value={modeledCount}
               disabled={!modeledOn}
               onChange={(e) => setModeledCount(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
             />
-            <span>new problems modeled on your past exams</span>
+            <span>{tr("new problems modeled on your past exams")}</span>
           </div>
           <p className="muted small">
             {aiReady
-              ? `Your AI studies the ${examples.length} problem${examples.length === 1 ? "" : "s"} in ${exams} exam${exams === 1 ? "" : "s"} on these topics (past exams, your own and graded work) and writes new ones like them, with the numbers and details changed. They're saved as practice questions in their topics and make up ${newCount} of the ${count} questions. ${cost}`
-              : "Set up AI in Settings to have new problems written like the ones on your past exams."}
+              ? tr("Your AI studies the {length} problem{v1} in {exams} exam{v3} on these topics (past exams, your own and graded work) and writes new ones like them, with the numbers and details changed. They're saved as practice questions in their topics and make up {newCount} of the {count} questions. {cost}", { length: examples.length, v1: examples.length === 1 ? "" : "s", exams, v3: exams === 1 ? "" : "s", newCount, count, cost })
+              : tr("Set up AI in Settings to have new problems written like the ones on your past exams.")}
           </p>
         </div>
       )}
       <div className="exam-start">
         <label className="field inline">
-          <span>Questions</span>
+          <span>{tr("Questions")}</span>
           <input type="number" min={1} max={200} value={count} onChange={(e) => setCount(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} />
         </label>
         <span className="muted small">
           {available === null
             ? ""
             : modeledOn
-              ? `${newCount} new, and ${Math.min(pool, count - newCount)} from the ${pool} ${pastOn ? "questions and past exam problems" : `practice question${pool === 1 ? "" : "s"}`} you have.`
+              ? tr("{newCount} new, and {v1} from the {pool} {v3} you have.", { newCount, v1: Math.min(pool, count - newCount), pool, v3: pastOn ? "questions and past exam problems" : `practice question${pool === 1 ? "" : "s"}` })
               : pool === 0
-                ? "No questions in these topics yet."
-                : `${pool} available${pastOn && available ? ` (${available} practice questions and ${examples.length} from past exams)` : ""}${pool < count ? `, so the exam will have ${pool}` : ""}.`}
+                ? tr("No questions in these topics yet.")
+                : tr("{pool} available", { pool }) + (pastOn && available ? tr(" ({available} practice questions and {examples} from past exams)", { available, examples: examples.length }) : "") + (pool < count ? tr(", so the exam will have {pool}", { pool }) : "") + tr(".")}
         </span>
         <span className="spacer" />
         <button
@@ -301,8 +294,7 @@ function ExamSetup({
           disabled={!pool && !modeledOn}
           onClick={() => onStart(picked, count, modeledOn ? { examples, count: newCount } : null, pastOn ? examples.map((e) => e.path) : [])}
         >
-          Start exam
-        </button>
+          {tr("Start exam")}</button>
       </div>
     </div>
   );
@@ -314,9 +306,9 @@ function PhotoPicker({ photos, onChange, disabled }: { photos: Photo[]; onChange
     <div className="photo-picker">
       {photos.map((p, i) => (
         <div key={i} className="photo-thumb">
-          <img src={p.url} alt={`Photo ${i + 1} of your working`} />
+          <img src={p.url} alt={tr("Photo {v0} of your working", { v0: i + 1 })} />
           {!disabled && (
-            <button className="icon-button" aria-label="Remove photo" onClick={() => onChange(photos.filter((_, j) => j !== i))}>
+            <button className="icon-button" aria-label={tr("Remove photo")} onClick={() => onChange(photos.filter((_, j) => j !== i))}>
               ×
             </button>
           )}
@@ -324,7 +316,7 @@ function PhotoPicker({ photos, onChange, disabled }: { photos: Photo[]; onChange
       ))}
       {!disabled && photos.length < 4 && (
         <label className="button-like small">
-          📷 {photos.length ? "Add another photo" : "Add a photo of your working"}
+          📷 {photos.length ? tr("Add another photo") : tr("Add a photo of your working")}
           <input
             type="file"
             accept="image/*"
@@ -336,7 +328,7 @@ function PhotoPicker({ photos, onChange, disabled }: { photos: Photo[]; onChange
               try {
                 onChange([...photos, await loadPhoto(file)]);
               } catch (err) {
-                d.toast(`Couldn't read that photo: ${message(err)}`, true);
+                d.toast(tr("Couldn't read that photo: {v0}", { v0: message(err) }), true);
               }
             }}
           />
@@ -384,7 +376,7 @@ export function ExamView({
         // A question that can't be shown (a broken template) is skipped.
       }
     }
-    if (!built.length) throw new Error("None of those questions could be shown.");
+    if (!built.length) throw new Error(tr("None of those questions could be shown."));
     setTopics([...new Set(built.map((it) => it.question.topic))]);
     setItems(built);
     setExamId(id);
@@ -397,10 +389,10 @@ export function ExamView({
       const made: Question[] = [];
       if (modeled) {
         setPhase("loading");
-        setProgress(`Writing ${modeled.count} new problem${modeled.count === 1 ? "" : "s"} like the ones on your past exams…`);
+        setProgress(tr("Writing {count} new problem{v1} like the ones on your past exams…", { count: modeled.count, v1: modeled.count === 1 ? "" : "s" }));
         const est = await ai.estimateModeled(modeled.examples, ts, modeled.count);
         if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd)
-          throw new Error(`Writing new problems could take you past your spending limit (${money(Math.max(0, est.remainingUsd))} left), so it wasn't sent.`);
+          throw new Error(tr("Writing new problems could take you past your spending limit ({v0} left), so it wasn't sent.", { v0: money(Math.max(0, est.remainingUsd)) }));
         try {
           const r = await ai.modeledQuestions(modeled.examples, ts, modeled.count);
           for (const q of r.questions) {
@@ -447,7 +439,7 @@ export function ExamView({
     try {
       if (set) {
         const qs = await api.listQuestions(set, false);
-        if (!qs.length) throw new Error("This exam has no questions yet. Open it to read them from the paper or add them.");
+        if (!qs.length) throw new Error(tr("This exam has no questions yet. Open it to read them from the paper or add them."));
         await begin(qs, `${set}#${new Date().toISOString()}`);
       } else {
         const qs: Question[] = [];
@@ -474,16 +466,16 @@ export function ExamView({
     const blank = items.filter((it) => !hasAnswer(it.question.kind, it.response, it.instance) && !it.photos.length).length;
     if (blank) {
       const ok = await d.confirm(
-        "Finish the exam?",
-        `${blank} question${blank === 1 ? " has" : "s have"} no answer yet and will count as wrong.`,
-        { confirm: "Finish and grade" },
+        tr("Finish the exam?"),
+        tr("{blank} question{v1} no answer yet and will count as wrong.", { blank, v1: blank === 1 ? " has" : "s have" }),
+        { confirm: tr("Finish and grade") },
       );
       if (!ok) return;
     }
     setPhase("grading");
     const out: Item[] = items.map((x) => ({ ...x }));
     // 1. Everything the app can mark itself, and the right answers.
-    setProgress("Checking answers…");
+    setProgress(tr("Checking answers…"));
     for (const it of out) {
       try {
         it.grade = await api.gradeAnswer(it.question.path, it.instance.seed, it.response);
@@ -494,7 +486,7 @@ export function ExamView({
     // 2. Photos of handwritten working, one request each.
     const withPhotos = out.filter((it) => it.photos.length && it.grade);
     for (const [n, it] of withPhotos.entries()) {
-      setProgress(`Grading photo ${n + 1} of ${withPhotos.length}…`);
+      setProgress(tr("Grading photo {v0} of {length}…", { v0: n + 1, length: withPhotos.length }));
       try {
         const r = await ai.gradePhoto(it.instance.prompt, it.grade!.expected, it.photos);
         it.grade = { correct: r.correct, score: r.score, expected: it.grade!.expected, feedback: r.feedback, transcription: r.transcription };
@@ -508,7 +500,7 @@ export function ExamView({
     const written = out.filter((it) => it.grade?.correct === null && !it.photos.length && it.response.text.trim());
     if (written.length) {
       if (actions.ai.ready) {
-        setProgress(`Grading ${written.length} written answer${written.length === 1 ? "" : "s"}…`);
+        setProgress(tr("Grading {length} written answer{v1}…", { length: written.length, v1: written.length === 1 ? "" : "s" }));
         try {
           const r = await ai.gradeWritten(
             written.map((it) => ({ question: it.instance.prompt, expected: it.question.answer, given: it.response.text })),
@@ -556,12 +548,12 @@ export function ExamView({
       <div className="empty-state">
         {loadError ? (
           <>
-            <h2>Couldn't start this exam</h2>
+            <h2>{tr("Couldn't start this exam")}</h2>
             <p className="muted">{loadError}</p>
-            {set && <button onClick={() => actions.open(set, { kind: "examset" })}>Open the exam</button>}
+            {set && <button onClick={() => actions.open(set, { kind: "examset" })}>{tr("Open the exam")}</button>}
           </>
         ) : (
-          <p className="muted">{progress || "Getting the exam ready…"}</p>
+          <p className="muted">{progress || tr("Getting the exam ready…")}</p>
         )}
       </div>
     );
@@ -569,7 +561,7 @@ export function ExamView({
   if (phase === "grading")
     return (
       <div className="empty-state">
-        <h2>Grading your exam</h2>
+        <h2>{tr("Grading your exam")}</h2>
         <p className="muted">{progress}</p>
       </div>
     );
@@ -603,7 +595,7 @@ export function ExamView({
             <span className="muted"> ({items.length ? Math.round((score / items.length) * 100) : 0}%)</span>
           </h1>
           {items.length - marked.length > 0 && (
-            <p className="muted">{items.length - marked.length} answer(s) still need you to mark them below.</p>
+            <p className="muted">{tr("{v0} answer(s) still need you to mark them below.", { v0: items.length - marked.length })}</p>
           )}
           {byTopic.size > 1 && (
             <ul className="topic-scores">
@@ -623,36 +615,31 @@ export function ExamView({
           )}
           <div className="dialog-buttons">
             {misses.length > 0 && (
-              <button onClick={practiseMisses} title="Practise problems like the ones you missed, with the tutor">
-                🎯 Practise what I missed
-              </button>
+              <button onClick={practiseMisses} title={tr("Practise problems like the ones you missed, with the tutor")}>
+                {tr("🎯 Practise what I missed")}</button>
             )}
             {set ? (
               <>
-                <button onClick={() => actions.open(set, { kind: "examset" })}>Back to the exam</button>
+                <button onClick={() => actions.open(set, { kind: "examset" })}>{tr("Back to the exam")}</button>
                 <button className="primary" onClick={startFixed}>
-                  Take it again
-                </button>
+                  {tr("Take it again")}</button>
               </>
             ) : (
               <>
-                <button onClick={() => setPhase("setup")}>New exam</button>
+                <button onClick={() => setPhase("setup")}>{tr("New exam")}</button>
                 <button onClick={() => begin(items.map((it) => it.question), new Date().toISOString()).catch((e) => d.toast(message(e), true))}>
-                  Retake these questions
-                </button>
+                  {tr("Retake these questions")}</button>
                 <button className="primary" onClick={() => start(topics, items.length, null)}>
-                  Retake with new questions
-                </button>
+                  {tr("Retake with new questions")}</button>
               </>
             )}
           </div>
         </header>
       ) : (
         <header className="exam-summary">
-          <h1>{set ? baseName(set) : "Exam"}</h1>
+          <h1>{set ? baseName(set) : tr("Exam")}</h1>
           <p className="muted">
-            {items.length} questions · {set ? `${set.includes("/Past exams/") ? "past exam" : "your exam"}, ${baseName(examOwner(set) ?? "")}` : topics.map(baseName).join(", ")} · no time limit
-          </p>
+            {tr("{length} questions ·", { length: items.length })}{" "}{set ? `${set.includes("/Past exams/") ? "past exam" : "your exam"}, ${baseName(examOwner(set) ?? "")}` : topics.map(baseName).join(", ")} {" "}{tr("· no time limit")}</p>
         </header>
       )}
 
@@ -664,7 +651,7 @@ export function ExamView({
               <div className="exam-question-head">
                 <span className="exam-number">{it.question.number ?? i + 1}</span>
                 <span className="pill">{baseName(it.question.topic)}</span>
-                <span className="muted small">{KIND_LABEL[it.question.kind]}</span>
+                <span className="muted small">{tr(KIND_LABEL[it.question.kind])}</span>
               </div>
               <div className="question-prompt">
                 <Markdown text={it.instance.prompt} sourcePath={it.question.path} actions={actions} />
@@ -703,17 +690,16 @@ export function ExamView({
               {graded && it.selfMark && (
                 <div className="self-mark">
                   <span className="muted small">
-                    {actions.ai.ready ? "This one couldn't be graded automatically." : "AI grading isn't set up, so compare with the model answer and mark it yourself:"}
+                    {actions.ai.ready ? tr("This one couldn't be graded automatically.") : tr("AI grading isn't set up, so compare with the model answer and mark it yourself:")}
                   </span>
-                  <button onClick={() => selfMark(i, false)}>I got it wrong</button>
+                  <button onClick={() => selfMark(i, false)}>{tr("I got it wrong")}</button>
                   <button className="primary" onClick={() => selfMark(i, true)}>
-                    I got it right
-                  </button>
+                    {tr("I got it right")}</button>
                 </div>
               )}
               {graded && !it.grade?.correct && (
                 <button className="link small" onClick={() => actions.open(it.question.topic, { kind: "topic" })}>
-                  Review {baseName(it.question.topic)}
+                  {tr("Review {v0}", { v0: baseName(it.question.topic) })}
                 </button>
               )}
             </li>
@@ -724,11 +710,9 @@ export function ExamView({
       {!graded && (
         <div className="exam-finish">
           <span className="muted">
-            {answered} of {items.length} answered
-          </span>
+            {tr("{answered} of {length} answered", { answered, length: items.length })}</span>
           <button className="primary big" onClick={finish}>
-            Finish and grade
-          </button>
+            {tr("Finish and grade")}</button>
         </div>
       )}
     </div>
@@ -768,12 +752,12 @@ function PaperList({ papers, actions }: { papers: PaperStat[]; actions: Workspac
     <ul className="weak-papers">
       {papers.map((p) => (
         <li key={`${p.exam}@${p.date}`}>
-          <span className="pill graded-pill">graded paper</span>
+          <span className="pill graded-pill">{tr("graded paper")}</span>
           <button className="link" onClick={() => actions.open(p.exam, { kind: "examset" })}>
             {baseName(p.exam)}
           </button>
           <span className="muted small">
-            {p.date} · {Math.round(p.score * 100)}% · lost points on {p.missed} of {p.problems}
+            {tr("{date} · {v1}% · lost points on {missed} of {problems}", { date: p.date, v1: Math.round(p.score * 100), missed: p.missed, problems: p.problems })}
           </span>
         </li>
       ))}
@@ -784,7 +768,7 @@ function PaperList({ papers, actions }: { papers: PaperStat[]; actions: Workspac
 function MissedItem({ it, actions }: { it: WeakItem; actions: WorkspaceActions }) {
   return (
     <li>
-      <span className="pill">{it.kind === "card" ? "Card" : it.kind === "chat" ? "Chat" : "Question"}</span>
+      <span className="pill">{it.kind === "card" ? tr("Card") : it.kind === "chat" ? tr("Chat") : tr("Question")}</span>
       <button
         className="link weak-label"
         onClick={async () => {
@@ -803,18 +787,18 @@ function MissedItem({ it, actions }: { it: WeakItem; actions: WorkspaceActions }
         <Markdown text={it.label} sourcePath={it.path} />
       </button>
       <span className="muted small">
-        missed {it.misses} of {it.answers}
-        {it.lastCorrect ? " · right last time" : ""}
+        {tr("missed {misses} of {answers}", { misses: it.misses, answers: it.answers })}
+        {it.lastCorrect ? tr(" · right last time") : ""}
         {it.paper && (
           <>
-            {" · on "}
+            {tr(" · on ")}
             <button className="link" onClick={() => actions.open(it.paper!, { kind: "examset" })}>
               {baseName(it.paper)}
             </button>
           </>
         )}
       </span>
-      {it.why && <span className="weak-why small">Why: {it.why}</span>}
+      {it.why && <span className="weak-why small">{tr("Why: {why}", { why: it.why })}</span>}
     </li>
   );
 }
@@ -861,13 +845,13 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
   if (!data.topics.length)
     return (
       <div className="empty-state">
-        <h2>Nothing to show yet</h2>
-        <p className="muted">Study some cards or take a quiz or exam, and the topics you miss most will show up here.</p>
-        <p className="muted">Studied with ChatGPT or another AI? Import the chat, and what you struggled with counts here too.</p>
-        <p className="muted">Have graded homework or tests? Upload them, and the problems you lost points on count here too.</p>
+        <h2>{tr("Nothing to show yet")}</h2>
+        <p className="muted">{tr("Study some cards or take a quiz or exam, and the topics you miss most will show up here.")}</p>
+        <p className="muted">{tr("Studied with ChatGPT or another AI? Import the chat, and what you struggled with counts here too.")}</p>
+        <p className="muted">{tr("Have graded homework or tests? Upload them, and the problems you lost points on count here too.")}</p>
         <div className="empty-actions">
-          <button onClick={() => actions.importChat(null)}>Import a chat</button>
-          <button onClick={() => actions.uploadExam(undefined, true)}>Upload graded work</button>
+          <button onClick={() => actions.importChat(null)}>{tr("Import a chat")}</button>
+          <button onClick={() => actions.uploadExam(undefined, true)}>{tr("Upload graded work")}</button>
         </div>
       </div>
     );
@@ -875,28 +859,26 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
   return (
     <div className="weak-view">
       <header>
-        <h1>Weak areas</h1>
-        <p className="muted">From your answers over the last 90 days. Recent answers count more.</p>
-        <button onClick={() => actions.importChat(null)} title="Import a study chat with ChatGPT or another AI, to find your weak points">
-          Import a chat
-        </button>
-        <button onClick={() => actions.uploadExam(undefined, true)} title="Upload work you've had graded, so the problems you lost points on count here">
-          Upload graded work
-        </button>
+        <h1>{tr("Weak areas")}</h1>
+        <p className="muted">{tr("From your answers over the last 90 days. Recent answers count more.")}</p>
+        <button onClick={() => actions.importChat(null)} title={tr("Import a study chat with ChatGPT or another AI, to find your weak points")}>
+          {tr("Import a chat")}</button>
+        <button onClick={() => actions.uploadExam(undefined, true)} title={tr("Upload work you've had graded, so the problems you lost points on count here")}>
+          {tr("Upload graded work")}</button>
         {weakest.length > 0 && (
           <button className="primary" onClick={() => actions.exam(weakest.map((t) => t.topic))}>
-            Exam on my {weakest.length === 1 ? "weakest topic" : `${weakest.length} weakest topics`}
+            {tr("Exam on my")}{" "}{weakest.length === 1 ? "weakest topic" : tr("{length} weakest topics", { length: weakest.length })}
           </button>
         )}
       </header>
 
       {foundations.length > 0 && (
         <section className="weak-foundations">
-          <h3>Weak foundations</h3>
+          <h3>{tr("Weak foundations")}</h3>
           <ul>
             {foundations.map((f) => (
               <li key={f.topic} className="weak-foundation">
-                You're missing questions in <b>{baseName(f.topic)}</b>, and also in{" "}
+                {tr("You're missing questions in")}{" "}<b>{baseName(f.topic)}</b>{tr(", and also in")}{" "}
                 {f.weak.map((s, i) => (
                   <span key={s.topic}>
                     {i > 0 && (i === f.weak.length - 1 ? " and " : ", ")}
@@ -905,10 +887,9 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
                     </button>
                   </span>
                 ))}
-                , which come{f.weak.length === 1 ? "s" : ""} before it.{" "}
+                {tr(", which come")}{f.weak.length === 1 ? "s" : ""} {" "}{tr("before it.")}{" "}
                 <button className="small" onClick={() => actions.reviewPrereqs(f.topic)}>
-                  Review prerequisites
-                </button>
+                  {tr("Review prerequisites")}</button>
               </li>
             ))}
           </ul>
@@ -923,8 +904,8 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
             </button>
             <span className="muted small">
               {" "}
-              {sub.answers} answer{sub.answers === 1 ? "" : "s"}
-              {sub.answers >= 3 ? `, ${Math.round(sub.accuracy * 100)}% right` : ""}
+              {tr("{answers} answer", { answers: sub.answers })}{sub.answers === 1 ? "" : "s"}
+              {sub.answers >= 3 ? tr(", {v0}% right", { v0: Math.round(sub.accuracy * 100) }) : ""}
             </span>
           </h3>
           <ul className="weak-topics">
@@ -943,7 +924,7 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
                       className="weak-toggle"
                       disabled={!more}
                       aria-expanded={isOpen}
-                      aria-label={isOpen ? "Hide what you missed" : "Show what you missed"}
+                      aria-label={isOpen ? tr("Hide what you missed") : tr("Show what you missed")}
                       onClick={() => setOpen((o) => ({ ...o, [t.topic]: !isOpen }))}
                     >
                       {more ? (isOpen ? "▾" : "▸") : ""}
@@ -954,25 +935,23 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
                       </button>
                       <span className="muted small"> {inside(t.topic, sub.name)}</span>
                     </span>
-                    <div className={`accuracy ${level}`} title={`${pct}% right`}>
+                    <div className={`accuracy ${level}`} title={tr("{pct}% right", { pct })}>
                       <div className="spending-bar">
                         <div style={{ width: `${pct}%` }} />
                       </div>
                       <span>{t.answers < 3 ? "too few to tell" : `${pct}%`}</span>
                     </div>
                     <span className="muted small weak-counts">
-                      {t.misses} missed of {t.answers}
+                      {tr("{misses} missed of {answers}", { misses: t.misses, answers: t.answers })}
                     </span>
                     <span className="row-actions">
                       <button className="small" onClick={() => actions.quiz(t.topic)}>
-                        Quiz
-                      </button>
+                        {tr("Quiz")}</button>
                       <button className="small" onClick={() => actions.practice(t.topic)}>
-                        Cards
-                      </button>
+                        {tr("Cards")}</button>
                       <button
                         className="small"
-                        title="Practise problems on what you miss here, with the tutor"
+                        title={tr("Practise problems on what you miss here, with the tutor")}
                         onClick={() =>
                           actions.practiceWithTutor(t.topic, {
                             about: "What I keep missing here",
@@ -982,8 +961,7 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
                           })
                         }
                       >
-                        🎯 Practise
-                      </button>
+                        {tr("🎯 Practise")}</button>
                     </span>
                   </div>
                   {isOpen && (

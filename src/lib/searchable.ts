@@ -9,6 +9,7 @@ import { recognize, type OcrWord } from "./ocr";
 import { openPdf } from "./pdf";
 import { extOf } from "./paths";
 
+import { tr } from "../i18n";
 /** Longest side of a page picture read by OCR, in pixels (about 300 dpi for a letter page). */
 const OCR_SIZE = 2400;
 /** Longest side of a page made from a photo, in points (11 inches). */
@@ -40,7 +41,7 @@ function whiteCanvas(width: number, height: number) {
 
 async function canvasJpeg(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.85));
-  if (!blob) throw new Error("The picture couldn't be prepared.");
+  if (!blob) throw new Error(tr("The picture couldn't be prepared."));
   return new Uint8Array(await blob.arrayBuffer());
 }
 
@@ -154,7 +155,7 @@ export async function makePdfSearchable(
       doc = await PDFDocument.load(bytes);
     } catch (e) {
       const why = e instanceof Error && /encrypt/i.test(e.message) ? " It's protected with a password or encryption." : "";
-      throw new Error(`This PDF can't be changed.${why}`);
+      throw new Error(tr("This PDF can't be changed.{why}", { why }));
     }
     const font = await doc.embedFont(StandardFonts.Helvetica);
     for (let i = 0; i < todo.length; i++) {

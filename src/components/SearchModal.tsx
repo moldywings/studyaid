@@ -4,7 +4,8 @@ import { parentOf, topicOfCard } from "../lib/paths";
 import type { Hit } from "../lib/types";
 import type { WorkspaceActions } from "./Workspace";
 
-const KIND_LABEL: Record<Hit["kind"], string> = { note: "Note", card: "Card", file: "File" };
+import { tr, N_ } from "../i18n";
+const KIND_LABEL: Record<Hit["kind"], string> = { note: N_("Note"), card: N_("Card"), file: N_("File") };
 
 export default function SearchModal({ onClose, actions }: { onClose: () => void; actions: WorkspaceActions }) {
   const [query, setQuery] = useState("");
@@ -60,11 +61,11 @@ export default function SearchModal({ onClose, actions }: { onClose: () => void;
 
   return (
     <div className="modal-backdrop top" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal search-modal" role="dialog" aria-label="Search">
+      <div className="modal search-modal" role="dialog" aria-label={tr("Search")}>
         <input
           ref={input}
           className="search-input"
-          placeholder="Search notes, flashcards and files…"
+          placeholder={tr("Search notes, flashcards and files…")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -82,7 +83,7 @@ export default function SearchModal({ onClose, actions }: { onClose: () => void;
         />
         {query.trim() && (
           <ul className="search-results" ref={list}>
-            {hits.length === 0 && <li className="muted small search-empty">No matches.</li>}
+            {hits.length === 0 && <li className="muted small search-empty">{tr("No matches.")}</li>}
             {hits.map((h, i) => (
               <li
                 key={h.path}
@@ -91,10 +92,10 @@ export default function SearchModal({ onClose, actions }: { onClose: () => void;
                 onClick={(e) => choose(h, e.ctrlKey || e.metaKey)}
               >
                 <div className="search-hit-head">
-                  <span className="pill">{KIND_LABEL[h.kind]}</span>
+                  <span className="pill">{tr(KIND_LABEL[h.kind])}</span>
                   <span className="search-hit-title">
                     {h.title}
-                    {h.page ? <span className="muted"> · page {h.page}</span> : null}
+                    {h.page ? <span className="muted"> {" "}{tr("· page {page}", { page: h.page })}</span> : null}
                   </span>
                   <span className="muted small search-hit-path">{h.kind === "card" ? topicOfCard(h.path) : parentOf(h.path)}</span>
                 </div>
@@ -104,10 +105,10 @@ export default function SearchModal({ onClose, actions }: { onClose: () => void;
           </ul>
         )}
         <div className="search-footer muted small">
-          <span><kbd>↑</kbd><kbd>↓</kbd> to move</span>
-          <span><kbd>Enter</kbd> to open</span>
-          <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> new tab</span>
-          <span><kbd>Esc</kbd> to close</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> {" "}{tr("to move")}</span>
+          <span><kbd>{tr("Enter")}</kbd> {" "}{tr("to open")}</span>
+          <span><kbd>{tr("Ctrl")}</kbd>+<kbd>{tr("Enter")}</kbd> {" "}{tr("new tab")}</span>
+          <span><kbd>{tr("Esc")}</kbd> {" "}{tr("to close")}</span>
         </div>
       </div>
     </div>

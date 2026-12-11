@@ -33,6 +33,10 @@ pub struct Settings {
     pub backup_every_hours: u32,
     /// Automatic backups kept per vault.
     pub backups_kept: usize,
+    /// The app's language: "en" or "ja".
+    pub language: String,
+    /// Ask the AI to write in the app's language.
+    pub ai_follows_language: bool,
     pub ai: AiSettings,
 }
 
@@ -146,6 +150,8 @@ impl Default for Settings {
             backups: true,
             backup_every_hours: 24,
             backups_kept: 14,
+            language: "en".into(),
+            ai_follows_language: true,
             ai: AiSettings::default(),
         }
     }

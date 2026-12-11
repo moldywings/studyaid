@@ -6,6 +6,7 @@ import type { TreeNode } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
 export type ScanRequest =
   | { kind: "photos"; topic: string; photos?: string[] }
   | { kind: "pdf"; path: string; onDone?: () => void };
@@ -57,8 +58,7 @@ function ProgressBar({ done, total, what }: { done: number; total: number; what:
         <div style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
       </div>
       <p className="muted small">
-        {done < total ? `Reading ${what} ${done + 1} of ${total}…` : "Saving…"} This happens on your computer, so it's free; it takes a few seconds a page.
-      </p>
+        {done < total ? tr("Reading {what} {v1} of {total}…", { what, v1: done + 1, total }) : tr("Saving…")} {" "}{tr("This happens on your computer, so it's free; it takes a few seconds a page.")}</p>
     </div>
   );
 }
@@ -119,8 +119,8 @@ function PhotosModal({
       actions.refresh();
       d.toast(
         made.words
-          ? `Made ${baseName(path)}: ${chosen.length} page${chosen.length === 1 ? "" : "s"}, searchable`
-          : `Made ${baseName(path)}, but no text was found in the photos`,
+          ? tr("Made {v0}: {length} page{v2}, searchable", { v0: baseName(path), length: chosen.length, v2: chosen.length === 1 ? "" : "s" })
+          : tr("Made {v0}, but no text was found in the photos", { v0: baseName(path) }),
         !made.words,
       );
       actions.open(path, { newTab: true, kind: "pdf" });
@@ -134,15 +134,15 @@ function PhotosModal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !progress && onClose()}>
-      <div className="modal scan-modal" role="dialog" aria-label="Photos to PDF">
+      <div className="modal scan-modal" role="dialog" aria-label={tr("Photos to PDF")}>
         <div className="modal-header">
-          <h2>Photos to a searchable PDF</h2>
+          <h2>{tr("Photos to a searchable PDF")}</h2>
         </div>
         {all.length === 0 ? (
           <>
-            <p className="muted">There are no photos in {baseName(topic)} yet. Import some first (drag them onto the topic in the sidebar).</p>
+            <p className="muted">{tr("There are no photos in {v0} yet. Import some first (drag them onto the topic in the sidebar).", { v0: baseName(topic) })}</p>
             <div className="dialog-buttons">
-              <button onClick={onClose}>Close</button>
+              <button onClick={onClose}>{tr("Close")}</button>
             </div>
           </>
         ) : progress ? (
@@ -150,8 +150,7 @@ function PhotosModal({
         ) : (
           <>
             <p className="muted small">
-              Each photo becomes a page, in this order. StudyAid reads the words in them so you can select, copy and search the text. It works best on clear, flat, well-lit photos of printed text; handwriting is hit and miss.
-            </p>
+              {tr("Each photo becomes a page, in this order. StudyAid reads the words in them so you can select, copy and search the text. It works best on clear, flat, well-lit photos of printed text; handwriting is hit and miss.")}</p>
             <ol className="scan-photos">
               {rows.map((r, i) => (
                 <li key={r.path} className={r.on ? "" : "is-off"}>
@@ -160,10 +159,10 @@ function PhotosModal({
                     <span>{baseName(r.path)}</span>
                   </label>
                   <span className="scan-order">
-                    <button className="icon-button" title="Earlier" disabled={i === 0} onClick={() => move(i, -1)}>
+                    <button className="icon-button" title={tr("Earlier")} disabled={i === 0} onClick={() => move(i, -1)}>
                       ↑
                     </button>
-                    <button className="icon-button" title="Later" disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
+                    <button className="icon-button" title={tr("Later")} disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
                       ↓
                     </button>
                   </span>
@@ -171,18 +170,17 @@ function PhotosModal({
               ))}
             </ol>
             <label className="field">
-              <span>PDF name</span>
+              <span>{tr("PDF name")}</span>
               <input value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="checkbox">
               <input type="checkbox" checked={trashPhotos} onChange={(e) => setTrashPhotos(e.target.checked)} />
-              Move the photos to the trash afterwards
-            </label>
+              {tr("Move the photos to the trash afterwards")}</label>
             {error && <p className="ai-error">{error}</p>}
             <div className="dialog-buttons">
-              <button onClick={onClose}>Cancel</button>
+              <button onClick={onClose}>{tr("Cancel")}</button>
               <button className="primary" disabled={!chosen.length || !name.trim()} onClick={create}>
-                Make PDF from {chosen.length} photo{chosen.length === 1 ? "" : "s"}
+                {tr("Make PDF from {length} photo", { length: chosen.length })}{chosen.length === 1 ? "" : "s"}
               </button>
             </div>
           </>
@@ -226,7 +224,7 @@ function PdfModal({
     try {
       const made = await makePdfSearchable(await api.readBytes(path), (done, total) => alive.current && setProgress({ done, total }));
       if (!made) {
-        d.toast("Every page already has text.");
+        d.toast(tr("Every page already has text."));
         onClose();
         return;
       }
@@ -234,7 +232,7 @@ function PdfModal({
       await api.savePdfText(path, made.pages).catch(() => {});
       actions.refresh();
       onDone?.();
-      d.toast(`Read ${made.pagesRead} scanned page${made.pagesRead === 1 ? "" : "s"} in ${baseName(path)}. The original is in the trash.`);
+      d.toast(tr("Read {pagesRead} scanned page{v1} in {v2}. The original is in the trash.", { pagesRead: made.pagesRead, v1: made.pagesRead === 1 ? "" : "s", v2: baseName(path) }));
       onClose();
     } catch (e) {
       if (!alive.current) return;
@@ -246,32 +244,31 @@ function PdfModal({
   const n = info?.scanned.length ?? 0;
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !progress && onClose()}>
-      <div className="modal scan-modal" role="dialog" aria-label="Make PDF searchable">
+      <div className="modal scan-modal" role="dialog" aria-label={tr("Make PDF searchable")}>
         <div className="modal-header">
-          <h2>Make {baseName(path)} searchable</h2>
+          <h2>{tr("Make {v0} searchable", { v0: baseName(path) })}</h2>
         </div>
         {progress ? (
           <ProgressBar done={progress.done} total={progress.total} what="page" />
         ) : (
           <>
-            {!info && !error && <p className="muted">Looking at the pages…</p>}
-            {info && n === 0 && <p>Every page already has text you can select and search.</p>}
+            {!info && !error && <p className="muted">{tr("Looking at the pages…")}</p>}
+            {info && n === 0 && <p>{tr("Every page already has text you can select and search.")}</p>}
             {info && n > 0 && (
               <p>
                 {n === info.total
                   ? info.total === 1
-                    ? "This PDF is a scanned picture"
-                    : "Every page is a scanned picture"
-                  : `${n} of ${info.total} pages ${n === 1 ? "is a scanned picture" : "are scanned pictures"}`}
-                , so the text can't be selected or searched. StudyAid can read the words and add them as invisible text, without changing how the pages look. Page links and cards made from this PDF keep working, and the original goes to the trash.
-              </p>
+                    ? tr("This PDF is a scanned picture")
+                    : tr("Every page is a scanned picture")
+                  : tr("{n} of {total} pages {v2}", { n, total: info.total, v2: n === 1 ? "is a scanned picture" : "are scanned pictures" })}
+                {tr(", so the text can't be selected or searched. StudyAid can read the words and add them as invisible text, without changing how the pages look. Page links and cards made from this PDF keep working, and the original goes to the trash.")}</p>
             )}
             {error && <p className="ai-error">{error}</p>}
             <div className="dialog-buttons">
-              <button onClick={onClose}>{n ? "Cancel" : "Close"}</button>
+              <button onClick={onClose}>{n ? tr("Cancel") : tr("Close")}</button>
               {n > 0 && (
                 <button className="primary" onClick={run}>
-                  Read {n} page{n === 1 ? "" : "s"}
+                  {tr("Read {n} page", { n })}{n === 1 ? "" : "s"}
                 </button>
               )}
             </div>

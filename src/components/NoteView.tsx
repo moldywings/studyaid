@@ -7,6 +7,7 @@ import NoteHistory from "./NoteHistory";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
 const SAVE_DELAY = 600;
 
 /** The note without its first line when that line is a heading repeating the page title. */
@@ -50,7 +51,7 @@ export default function NoteView({
     } catch (e) {
       pending.current = value;
       setStatus("unsaved");
-      d.toast(`Couldn't save: ${e instanceof Error ? e.message : e}`, true);
+      d.toast(tr("Couldn't save: {v0}", { v0: e instanceof Error ? e.message : e }), true);
     }
   }, [path, d]);
 
@@ -154,50 +155,47 @@ export default function NoteView({
           </div>
         )}
         <div className="view-actions">
-          <span className={`save-status is-${status}`}>{status === "saved" ? "" : status === "saving" ? "Saving…" : "Unsaved"}</span>
+          <span className={`save-status is-${status}`}>{status === "saved" ? "" : status === "saving" ? tr("Saving…") : tr("Unsaved")}</span>
           {topic && (
             <button
               className={`ai-button${actions.ai.ready ? "" : " ai-off"}`}
-              title={actions.ai.ready ? "Write flashcards from this note" : actions.ai.problem ?? ""}
+              title={actions.ai.ready ? tr("Write flashcards from this note") : actions.ai.problem ?? ""}
               onClick={() => {
                 void flush();
                 actions.generateCards({ topic, material: body, source, label: stripExt(baseName(path)) });
               }}
             >
-              ✦ Cards
-            </button>
+              {tr("✦ Cards")}</button>
           )}
           {topic && (
             <button
               className={`ai-button${actions.ai.ready ? "" : " ai-off"}`}
-              title={actions.ai.ready ? "Write practice questions from this note" : actions.ai.problem ?? ""}
+              title={actions.ai.ready ? tr("Write practice questions from this note") : actions.ai.problem ?? ""}
               onClick={() => {
                 void flush();
                 actions.generateQuestions({ topic, material: body, source, label: stripExt(baseName(path)) });
               }}
             >
-              ✦ Questions
-            </button>
+              {tr("✦ Questions")}</button>
           )}
           <button
             className="history-button"
-            title="Earlier versions of this note"
+            title={tr("Earlier versions of this note")}
             onClick={async () => {
               await flush();
               setHistory(true);
             }}
           >
-            History
-          </button>
+            {tr("History")}</button>
           <button
             className="toggle"
-            title="Switch between reading and editing (Ctrl+E)"
+            title={tr("Switch between reading and editing (Ctrl+E)")}
             onClick={() => {
               if (editing) void flush();
               setEditing((v) => !v);
             }}
           >
-            {editing ? "Done" : "Edit"}
+            {editing ? tr("Done") : tr("Edit")}
           </button>
         </div>
       </div>
@@ -248,12 +246,10 @@ export default function NoteView({
             <Markdown text={body} sourcePath={path} actions={actions} />
           ) : onlyTitle ? (
             <p className="muted placeholder" onClick={() => setEditing(true)}>
-              So far this note only has its title, which is shown at the top of the page. Click Edit or press Ctrl+E to add to it.
-            </p>
+              {tr("So far this note only has its title, which is shown at the top of the page. Click Edit or press Ctrl+E to add to it.")}</p>
           ) : (
             <p className="muted placeholder" onClick={() => setEditing(true)}>
-              Empty note. Click Edit or press Ctrl+E to start writing.
-            </p>
+              {tr("Empty note. Click Edit or press Ctrl+E to start writing.")}</p>
           )}
         </div>
       )}
@@ -266,7 +262,7 @@ export default function NoteView({
             setText(t);
             setHistory(false);
             actions.refresh();
-            d.toast(`Restored the version from ${at}. The text it replaced is in the history too.`);
+            d.toast(tr("Restored the version from {at}. The text it replaced is in the history too.", { at }));
           }}
         />
       )}
@@ -279,29 +275,26 @@ export default function NoteView({
               done();
             }}
           >
-            ✦ Explain
-          </button>
+            {tr("✦ Explain")}</button>
           {topic && (
             <button
               className={actions.ai.ready ? "" : "ai-off"}
               onClick={() => {
-                actions.generateCards({ topic, material: selection.text, source, label: `a selection in ${stripExt(baseName(path))}` });
+                actions.generateCards({ topic, material: selection.text, source, label: tr("a selection in {v0}", { v0: stripExt(baseName(path)) }) });
                 done();
               }}
             >
-              ✦ Cards
-            </button>
+              {tr("✦ Cards")}</button>
           )}
           {topic && (
             <button
               className={actions.ai.ready ? "" : "ai-off"}
               onClick={() => {
-                actions.generateQuestions({ topic, material: selection.text, source, label: `a selection in ${stripExt(baseName(path))}` });
+                actions.generateQuestions({ topic, material: selection.text, source, label: tr("a selection in {v0}", { v0: stripExt(baseName(path)) }) });
                 done();
               }}
             >
-              ✦ Questions
-            </button>
+              {tr("✦ Questions")}</button>
           )}
         </div>
       )}

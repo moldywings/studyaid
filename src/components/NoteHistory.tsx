@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import type { NoteVersion } from "../lib/types";
 import { baseName, stripExt } from "../lib/paths";
 
+import { tr, locale } from "../i18n";
 type Line = { kind: "same" | "add" | "del"; text: string };
 
 /** A line diff from `a` (the old version) to `b` (the note now). */
@@ -50,11 +51,11 @@ export function lineDiff(a: string, b: string): Line[] {
 function when(at: string): string {
   const d = new Date(at);
   const now = new Date();
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const time = d.toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
   const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
   if (days === 0) return `Today, ${time}`;
   if (days === 1) return `Yesterday, ${time}`;
-  return `${d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" })}, ${time}`;
+  return `${d.toLocaleDateString(locale(), { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" })}, ${time}`;
 }
 
 /** Earlier versions of a note: look through them, compare, and put one back. */
@@ -117,15 +118,14 @@ export default function NoteHistory({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-      <div className="modal note-history" role="dialog" aria-label="Version history">
+      <div className="modal note-history" role="dialog" aria-label={tr("Version history")}>
         <div className="modal-header">
-          <h2>Version history</h2>
+          <h2>{tr("Version history")}</h2>
           <span className="muted small">{stripExt(baseName(path))}</span>
         </div>
         {versions && !versions.length ? (
           <p className="muted">
-            No earlier versions yet. StudyAid keeps the note as it was before each stretch of editing, at most one version every ten minutes, and keeps the last 100.
-          </p>
+            {tr("No earlier versions yet. StudyAid keeps the note as it was before each stretch of editing, at most one version every ten minutes, and keeps the last 100.")}</p>
         ) : (
           <div className="history-body">
             <ul className="history-list">
@@ -134,7 +134,7 @@ export default function NoteHistory({
                   <button className={`history-item${v.id === picked ? " is-picked" : ""}`} onClick={() => setPicked(v.id)}>
                     <span className="history-when">{when(v.at)}</span>
                     <span className="history-meta muted small">
-                      {v.chars.toLocaleString()} characters{i === 0 ? " · latest" : ""}
+                      {tr("{v0} characters", { v0: v.chars.toLocaleString() })}{i === 0 ? tr(" · latest") : ""}
                     </span>
                   </button>
                 </li>
@@ -143,19 +143,17 @@ export default function NoteHistory({
             <div className="history-preview">
               <div className="history-toolbar">
                 <label className="small">
-                  <input type="checkbox" checked={changes} onChange={(e) => setChanges(e.target.checked)} /> Compare with the note now
-                </label>
+                  <input type="checkbox" checked={changes} onChange={(e) => setChanges(e.target.checked)} /> {" "}{tr("Compare with the note now")}</label>
                 {diff && changes && (
                   <span className="muted small">
-                    <span className="diff-count is-del">−{diff.filter((l) => l.kind === "del").length}</span> <span className="diff-count is-add">+{diff.filter((l) => l.kind === "add").length}</span> lines since
-                  </span>
+                    <span className="diff-count is-del">−{diff.filter((l) => l.kind === "del").length}</span> <span className="diff-count is-add">+{diff.filter((l) => l.kind === "add").length}</span> {" "}{tr("lines since")}</span>
                 )}
               </div>
               {text === null ? (
-                <p className="muted small">{error ?? "Loading…"}</p>
+                <p className="muted small">{error ?? tr("Loading…")}</p>
               ) : changes && diff ? (
                 same ? (
-                  <p className="muted small">This version is the same as the note now.</p>
+                  <p className="muted small">{tr("This version is the same as the note now.")}</p>
                 ) : (
                   <pre className="history-diff">
                     {diff.map((l, i) => (
@@ -174,12 +172,11 @@ export default function NoteHistory({
         )}
         {error && text !== null && <p className="ai-error">{error}</p>}
         <div className="dialog-buttons">
-          <span className="muted small history-note">Restoring keeps the note as it is now in the history, so you can switch back.</span>
+          <span className="muted small history-note">{tr("Restoring keeps the note as it is now in the history, so you can switch back.")}</span>
           <button onClick={onClose} disabled={busy}>
-            Close
-          </button>
+            {tr("Close")}</button>
           <button className="primary" disabled={!picked || text === null || same || busy} onClick={restore}>
-            {busy ? "Restoring…" : "Restore this version"}
+            {busy ? tr("Restoring…") : tr("Restore this version")}
           </button>
         </div>
       </div>

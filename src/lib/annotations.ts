@@ -5,6 +5,7 @@
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString } from "pdf-lib";
 import type { PDFPageProxy } from "pdfjs-dist";
 
+import { tr } from "../i18n";
 export const COLORS = {
   yellow: [1, 0.86, 0.2],
   green: [0.55, 0.9, 0.45],
@@ -236,7 +237,7 @@ async function load(bytes: Uint8Array) {
     return await PDFDocument.load(bytes, { updateMetadata: false });
   } catch (e) {
     if (/encrypt/i.test(e instanceof Error ? e.message : String(e))) {
-      throw new Error("This PDF is locked, so highlights can't be saved in it.");
+      throw new Error(tr("This PDF is locked, so highlights can't be saved in it."));
     }
     throw e;
   }
@@ -291,7 +292,7 @@ function findHighlight(doc: PDFDocument, pageIndex: number, id: string) {
       }
     }
   }
-  throw new Error("That highlight isn't in the PDF any more. Close and reopen it to see its current highlights.");
+  throw new Error(tr("That highlight isn't in the PDF any more. Close and reopen it to see its current highlights."));
 }
 
 export interface NewAnnotation {

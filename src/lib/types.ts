@@ -1,3 +1,4 @@
+import { N_ } from "../i18n";
 export type NodeKind = "topic" | "note" | "pdf" | "image" | "other";
 
 export interface TreeNode {
@@ -69,6 +70,10 @@ export interface Settings {
   backups: boolean;
   backupEveryHours: number;
   backupsKept: number;
+  /** The app's language, as a code from LANGUAGES in src/i18n ("en", "ja"). */
+  language: string;
+  /** Ask the AI to answer in the app's language. */
+  aiFollowsLanguage: boolean;
 }
 
 export interface VaultInfo {
@@ -103,6 +108,8 @@ export const DEFAULT_SETTINGS: Settings = {
   backups: true,
   backupEveryHours: 24,
   backupsKept: 14,
+  language: "en",
+  aiFollowsLanguage: true,
 };
 
 // ---- AI ---------------------------------------------------------------------
@@ -210,11 +217,11 @@ export type ExplainStyle = "simpler" | "example" | "analogy";
 export type QuestionKind = "multiple-choice" | "true-false" | "short-answer" | "fill-blank" | "template";
 
 export const QUESTION_KINDS: { id: QuestionKind; label: string }[] = [
-  { id: "multiple-choice", label: "Multiple choice" },
-  { id: "true-false", label: "True or false" },
-  { id: "short-answer", label: "Short answer" },
-  { id: "fill-blank", label: "Fill in the blank" },
-  { id: "template", label: "Math problem (new numbers each time)" },
+  { id: "multiple-choice", label: N_("Multiple choice") },
+  { id: "true-false", label: N_("True or false") },
+  { id: "short-answer", label: N_("Short answer") },
+  { id: "fill-blank", label: N_("Fill in the blank") },
+  { id: "template", label: N_("Math problem (new numbers each time)") },
 ];
 
 export interface Choice {

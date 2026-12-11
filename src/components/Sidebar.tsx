@@ -6,6 +6,7 @@ import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { SpendingBar } from "./Ai";
 import { api } from "../lib/api";
 
+import { tr, plural } from "../i18n";
 /** Flashcards in a topic and every topic inside it. */
 const cardTotals = new WeakMap<TreeNode, number>();
 function totalCards(node: TreeNode): number {
@@ -63,9 +64,9 @@ function indexTree(tree: TreeNode[]): Map<string, Place> {
 
 function describeDrop(d: Drop): string {
   const name = (p: string) => p.slice(p.lastIndexOf("/") + 1);
-  if (d.zone === "inside") return `into ${name(d.newParent)}`;
-  if (d.zone === "end") return "top level";
-  return d.before ? `before ${d.before}` : "last";
+  if (d.zone === "inside") return tr("into {name}", { name: name(d.newParent) });
+  if (d.zone === "end") return tr("top level");
+  return d.before ? tr("before {name}", { name: d.before }) : tr("last");
 }
 
 /** Drag distance in pixels before a press becomes a drag. */
@@ -303,41 +304,41 @@ export default function Sidebar({
     const items: MenuEntry[] =
       node.kind === "topic"
         ? [
-            { label: "New topic inside", onClick: () => actions.newTopic(node.path) },
-            { label: "New note", onClick: () => actions.newNote(node.path) },
-            { label: "Add flashcard", onClick: () => actions.editCard({ topic: node.path }) },
-            { label: "Add question", onClick: () => actions.editQuestion({ topic: node.path }) },
-            { label: "Import files (PDFs, photos, slides, Word)…", onClick: () => actions.importInto(node.path) },
-            { label: "Add a web page or video…", onClick: () => actions.addLink(node.path) },
-            { label: "Import a chat from another AI…", onClick: () => actions.importChat(node.path) },
+            { label: tr("New topic inside"), onClick: () => actions.newTopic(node.path) },
+            { label: tr("New note"), onClick: () => actions.newNote(node.path) },
+            { label: tr("Add flashcard"), onClick: () => actions.editCard({ topic: node.path }) },
+            { label: tr("Add question"), onClick: () => actions.editQuestion({ topic: node.path }) },
+            { label: tr("Import files (PDFs, photos, slides, Word)…"), onClick: () => actions.importInto(node.path) },
+            { label: tr("Add a web page or video…"), onClick: () => actions.addLink(node.path) },
+            { label: tr("Import a chat from another AI…"), onClick: () => actions.importChat(node.path) },
             ...(node.children.some((c) => c.kind === "image")
-              ? [{ label: "Photos to a searchable PDF…", onClick: () => actions.photosToPdf(node.path) }]
+              ? [{ label: tr("Photos to a searchable PDF…"), onClick: () => actions.photosToPdf(node.path) }]
               : []),
             "separator",
-            { label: "Study flashcards", onClick: () => actions.study(node.path) },
-            { label: "Practice all cards", onClick: () => actions.practice(node.path) },
-            { label: "Quiz", onClick: () => actions.quiz(node.path) },
-            { label: "Exam on this topic", onClick: () => actions.exam([node.path]) },
-            { label: "Upload an exam…", onClick: () => actions.uploadExam(node.path) },
-            { label: "Open in new tab", onClick: () => actions.open(node.path, { newTab: true, kind: "topic" }) },
-            { label: "Share as a file…", onClick: () => void actions.sharePack(node.path) },
-            { label: "Add a shared topic here…", onClick: () => void actions.addSharedTopic(null, node.path) },
+            { label: tr("Study flashcards"), onClick: () => actions.study(node.path) },
+            { label: tr("Practice all cards"), onClick: () => actions.practice(node.path) },
+            { label: tr("Quiz"), onClick: () => actions.quiz(node.path) },
+            { label: tr("Exam on this topic"), onClick: () => actions.exam([node.path]) },
+            { label: tr("Upload an exam…"), onClick: () => actions.uploadExam(node.path) },
+            { label: tr("Open in new tab"), onClick: () => actions.open(node.path, { newTab: true, kind: "topic" }) },
+            { label: tr("Share as a file…"), onClick: () => void actions.sharePack(node.path) },
+            { label: tr("Add a shared topic here…"), onClick: () => void actions.addSharedTopic(null, node.path) },
             "separator",
-            { label: "Rename", onClick: () => actions.rename(node.path) },
-            { label: "Move to trash", danger: true, onClick: () => actions.trash(node.path) },
+            { label: tr("Rename"), onClick: () => actions.rename(node.path) },
+            { label: tr("Move to trash"), danger: true, onClick: () => actions.trash(node.path) },
           ]
         : [
-            { label: "Open in new tab", onClick: () => actions.open(node.path, { newTab: true }) },
+            { label: tr("Open in new tab"), onClick: () => actions.open(node.path, { newTab: true }) },
             ...(node.kind === "image"
-              ? [{ label: "Make a searchable PDF…", onClick: () => actions.photosToPdf(parentOf(node.path), [node.path]) }]
+              ? [{ label: tr("Make a searchable PDF…"), onClick: () => actions.photosToPdf(parentOf(node.path), [node.path]) }]
               : node.kind === "pdf"
-                ? [{ label: "Read scanned pages…", onClick: () => actions.makeSearchable(node.path) }]
+                ? [{ label: tr("Read scanned pages…"), onClick: () => actions.makeSearchable(node.path) }]
                 : /\.(pptx|docx)$/i.test(node.path)
-                  ? [{ label: "Make a note from it", onClick: () => void actions.convertOffice(node.path) }]
+                  ? [{ label: tr("Make a note from it"), onClick: () => void actions.convertOffice(node.path) }]
                   : []),
-            { label: "Rename", onClick: () => actions.rename(node.path) },
+            { label: tr("Rename"), onClick: () => actions.rename(node.path) },
             "separator",
-            { label: "Move to trash", danger: true, onClick: () => actions.trash(node.path) },
+            { label: tr("Move to trash"), danger: true, onClick: () => actions.trash(node.path) },
           ];
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
@@ -368,7 +369,7 @@ export default function Sidebar({
           {isTopic ? (
             <button
               className={`tree-caret${isOpen ? " is-open" : ""}`}
-              aria-label={isOpen ? "Collapse" : "Expand"}
+              aria-label={isOpen ? tr("Collapse") : tr("Expand")}
               onClick={(e) => {
                 e.stopPropagation();
                 toggle(node.path);
@@ -385,8 +386,8 @@ export default function Sidebar({
               className="tree-badge"
               title={
                 totalCards(node) === node.cardCount
-                  ? `${node.cardCount} flashcard${node.cardCount === 1 ? "" : "s"}`
-                  : `${totalCards(node)} flashcards in all, ${node.cardCount} directly in ${node.name}`
+                  ? plural(node.cardCount, "{n} flashcard", "{n} flashcards")
+                  : tr("{v0} flashcards in all, {cardCount} directly in {name}", { v0: totalCards(node), cardCount: node.cardCount, name: node.name })
               }
             >
               {totalCards(node)}
@@ -395,7 +396,7 @@ export default function Sidebar({
           {isTopic && (
             <button
               className="tree-more"
-              aria-label="More"
+              aria-label={tr("More")}
               onClick={(e) => openMenu(e, node)}
             >
               ⋯
@@ -416,24 +417,21 @@ export default function Sidebar({
           {vault.name}
         </span>
         <div className="sidebar-buttons">
-          <button className="icon-button" title="Search (Ctrl+K)" onClick={onSearch}>
+          <button className="icon-button" title={tr("Search (Ctrl+K)")} onClick={onSearch}>
             ⌕
           </button>
-          <button className="icon-button" title="New subject" onClick={() => actions.newTopic("")}>
+          <button className="icon-button" title={tr("New subject")} onClick={() => actions.newTopic("")}>
             ＋
           </button>
         </div>
       </div>
       <div className="sidebar-modes">
-        <button onClick={() => actions.exams()} title="Take an exam made from your questions, or one you uploaded">
-          📝 Exam
-        </button>
-        <button onClick={() => actions.weakAreas()} title="See which topics and questions you miss most">
-          ◎ Weak areas
-        </button>
-        <button onClick={() => actions.graph()} title="See how your topics connect (Ctrl+G)">
-          ⬡ Graph
-        </button>
+        <button onClick={() => actions.exams()} title={tr("Take an exam made from your questions, or one you uploaded")}>
+          {tr("📝 Exam")}</button>
+        <button onClick={() => actions.weakAreas()} title={tr("See which topics and questions you miss most")}>
+          {tr("◎ Weak areas")}</button>
+        <button onClick={() => actions.graph()} title={tr("See how your topics connect (Ctrl+G)")}>
+          {tr("⬡ Graph")}</button>
       </div>
       <nav
         ref={navRef}
@@ -448,38 +446,36 @@ export default function Sidebar({
         onContextMenu={(e) => {
           e.preventDefault();
           setMenu({ x: e.clientX, y: e.clientY, items: [
-              { label: "New subject", onClick: () => actions.newTopic("") },
-              { label: "Add a shared topic…", onClick: () => void actions.addSharedTopic() },
+              { label: tr("New subject"), onClick: () => actions.newTopic("") },
+              { label: tr("Add a shared topic…"), onClick: () => void actions.addSharedTopic() },
             ],
           });
         }}
       >
         {tree.length === 0 ? (
-          <p className="muted small sidebar-empty">No subjects yet.</p>
+          <p className="muted small sidebar-empty">{tr("No subjects yet.")}</p>
         ) : (
           <ul className="tree">{tree.map((n) => renderNode(n, 0))}</ul>
         )}
       </nav>
       {aiStatus?.settings.provider && aiStatus.settings.provider !== "ollama" && (
-        <button className="sidebar-spending" onClick={onSettings} title="AI spending this month">
+        <button className="sidebar-spending" onClick={onSettings} title={tr("AI spending this month")}>
           <SpendingBar status={aiStatus} compact />
         </button>
       )}
       <div className="sidebar-footer">
-        <button className="link" onClick={onSettings} title="Settings (Ctrl+,)">
-          ⚙ Settings
-        </button>
+        <button className="link" onClick={onSettings} title={tr("Settings (Ctrl+,)")}>
+          {tr("⚙ Settings")}</button>
         <button
           className="link sidebar-streak"
           onClick={() => actions.stats()}
-          title={streak?.days ? `${streak.days} day${streak.days === 1 ? "" : "s"} in a row${streak.today ? "" : ". Study today to keep it going"}. See your stats.` : "Time studied, cards reviewed and accuracy"}
+          title={streak?.days ? tr("{days} day{v1} in a row{v2}. See your stats.", { days: streak.days, v1: streak.days === 1 ? "" : "s", v2: streak.today ? "" : ". Study today to keep it going" }) : tr("Time studied, cards reviewed and accuracy")}
         >
-          {streak?.days ? `🔥 ${streak.days} day${streak.days === 1 ? "" : "s"}` : "📈 Stats"}
+          {streak?.days ? tr("🔥 {days} day{v1}", { days: streak.days, v1: streak.days === 1 ? "" : "s" }) : tr("📈 Stats")}
         </button>
         {canSwitchVault && (
-          <button className="link" onClick={onCloseVault} title="Open a different vault">
-            Switch vault
-          </button>
+          <button className="link" onClick={onCloseVault} title={tr("Open a different vault")}>
+            {tr("Switch vault")}</button>
         )}
       </div>
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}

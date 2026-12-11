@@ -10,6 +10,7 @@ import { SpendingBar, money } from "./Ai";
 import { useDialogs } from "./Dialogs";
 import TutorSettings from "./TutorSettings";
 
+import { tr, N_ } from "../i18n";
 interface Guide {
   blurb: string;
   keyUrl?: string;
@@ -21,48 +22,48 @@ interface Guide {
 
 const GUIDES: Record<ProviderKind, Guide> = {
   anthropic: {
-    blurb: "Claude models from Anthropic. Pay as you go with an API key.",
+    blurb: N_("Claude models from Anthropic. Pay as you go with an API key."),
     keyUrl: "https://console.anthropic.com/settings/keys",
     steps: [
-      "Sign in to the Claude Console and add a payment method or prepaid credits under Billing.",
-      "Open API keys, create a key, and copy it.",
-      "Paste it below.",
+      N_("Sign in to the Claude Console and add a payment method or prepaid credits under Billing."),
+      N_("Open API keys, create a key, and copy it."),
+      N_("Paste it below."),
     ],
-    backstop: "In the Console, set a monthly spend limit under Limits, or buy a small amount of prepaid credit.",
+    backstop: N_("In the Console, set a monthly spend limit under Limits, or buy a small amount of prepaid credit."),
   },
   openai: {
-    blurb: "GPT models from OpenAI. Pay as you go with an API key.",
+    blurb: N_("GPT models from OpenAI. Pay as you go with an API key."),
     keyUrl: "https://platform.openai.com/api-keys",
     steps: [
-      "Sign in to the OpenAI Platform and add credit under Billing.",
-      "Create a secret key under API keys and copy it.",
-      "Paste it below, then load the models.",
+      N_("Sign in to the OpenAI Platform and add credit under Billing."),
+      N_("Create a secret key under API keys and copy it."),
+      N_("Paste it below, then load the models."),
     ],
-    backstop: "On the OpenAI Platform, set a monthly budget under Limits, or keep only a small prepaid balance.",
+    backstop: N_("On the OpenAI Platform, set a monthly budget under Limits, or keep only a small prepaid balance."),
     pricing: "https://openai.com/api/pricing/",
   },
   gemini: {
-    blurb: "Gemini models from Google. Get a key from Google AI Studio.",
+    blurb: N_("Gemini models from Google. Get a key from Google AI Studio."),
     keyUrl: "https://aistudio.google.com/apikey",
-    steps: ["Sign in to Google AI Studio.", "Create an API key and copy it.", "Paste it below, then load the models."],
-    backstop: "In Google Cloud billing, set a budget alert on the project the key belongs to.",
+    steps: [N_("Sign in to Google AI Studio."), N_("Create an API key and copy it."), N_("Paste it below, then load the models.")],
+    backstop: N_("In Google Cloud billing, set a budget alert on the project the key belongs to."),
     pricing: "https://ai.google.dev/gemini-api/docs/pricing",
   },
   openrouter: {
-    blurb: "One key for models from many companies, paid from prepaid OpenRouter credits.",
+    blurb: N_("One key for models from many companies, paid from prepaid OpenRouter credits."),
     keyUrl: "https://openrouter.ai/keys",
-    steps: ["Sign in to OpenRouter and buy a few dollars of credits.", "Create a key and copy it.", "Paste it below, then load the models."],
-    backstop: "OpenRouter only spends credits you've bought, and you can set a credit limit on the key itself.",
+    steps: [N_("Sign in to OpenRouter and buy a few dollars of credits."), N_("Create a key and copy it."), N_("Paste it below, then load the models.")],
+    backstop: N_("OpenRouter only spends credits you've bought, and you can set a credit limit on the key itself."),
   },
   ollama: {
-    blurb: "Free models that run on your own computer. Private, and works offline.",
+    blurb: N_("Free models that run on your own computer. Private, and works offline."),
     keyUrl: "https://ollama.com/download",
     steps: [
-      "Install Ollama and start it.",
-      "Download a model, for example by running `ollama pull llama3.2` in a terminal.",
-      "Load the models below and pick one.",
+      N_("Install Ollama and start it."),
+      N_("Download a model, for example by running `ollama pull llama3.2` in a terminal."),
+      N_("Load the models below and pick one."),
     ],
-    backstop: "Local models cost nothing and don't count toward your cap.",
+    backstop: N_("Local models cost nothing and don't count toward your cap."),
   },
 };
 
@@ -71,9 +72,9 @@ function message(e: unknown) {
 }
 
 function priceText(p: Price | null | undefined) {
-  if (!p) return "price unknown";
-  if (p.input === 0 && p.output === 0) return "free";
-  return `$${p.input}/$${p.output} per M tokens`;
+  if (!p) return tr("price unknown");
+  if (p.input === 0 && p.output === 0) return tr("free");
+  return tr("${input}/${output} per M tokens", { input: p.input, output: p.output });
 }
 
 export default function AiSettings({ onChange }: { onChange: () => void }) {
@@ -96,7 +97,7 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
     load().catch((e) => d.toast(message(e), true));
   }, [load, d]);
 
-  if (!status || !draft) return <p className="muted">Loading…</p>;
+  if (!status || !draft) return <p className="muted">{tr("Loading…")}</p>;
 
   const provider = draft.provider;
   const info = status.providers.find((p) => p.id === provider) ?? null;
@@ -144,7 +145,7 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
       if (!provider) return;
       const list = await ai.listModels(provider, draft.baseUrl);
       setModels(list);
-      if (!list.length) d.toast("No models found.", true);
+      if (!list.length) d.toast(tr("No models found."), true);
     });
 
   const saveKey = () =>
@@ -154,14 +155,14 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
       setKey("");
       await load();
       onChange();
-      d.toast(where === "system" ? "Key saved in your system's password storage." : "Key saved for this session only.");
+      d.toast(where === "system" ? tr("Key saved in your system's password storage.") : tr("Key saved for this session only."));
       if (!models) await ai.listModels(provider, draft.baseUrl).then(setModels).catch(() => {});
     });
 
   const removeKey = () =>
     run("key", async () => {
       if (!provider) return;
-      if (!(await d.confirm("Remove the key?", "AI features stop working until you add a key again.", { confirm: "Remove", danger: true })))
+      if (!(await d.confirm(tr("Remove the key?"), tr("AI features stop working until you add a key again."), { confirm: tr("Remove"), danger: true })))
         return;
       await ai.clearKey(provider);
       await load();
@@ -181,7 +182,7 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
       setTestResult(null);
       try {
         const r = await ai.test();
-        setTestResult({ ok: true, text: `Connected. The model replied “${r.reply || "(empty)"}”.` });
+        setTestResult({ ok: true, text: tr("Connected. The model replied “{v0}”.", { v0: r.reply || "(empty)" }) });
       } catch (e) {
         setTestResult({ ok: false, text: message(e) });
       } finally {
@@ -202,12 +203,12 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
     const known = list.some((m) => m.id === current);
     return (
       <>
-        <option value="">Choose a model…</option>
+        <option value="">{tr("Choose a model…")}</option>
         {!known && current && <option value={current}>{current}</option>}
         {list.map((m) => (
           <option key={m.id} value={m.id}>
             {m.name}
-            {m.vision ? " · reads images" : ""}
+            {m.vision ? tr(" · reads images") : ""}
             {m.price ? ` · ${priceText(m.price)}` : ""}
           </option>
         ))}
@@ -224,11 +225,9 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
   return (
     <div className="ai-settings">
       <p className="muted">
-        AI features use your own account with an AI provider, so you pay them directly. Everything else in StudyAid
-        works without AI.
-      </p>
+        {tr("AI features use your own account with an AI provider, so you pay them directly. Everything else in StudyAid works without AI.")}</p>
 
-      <div className="provider-grid" role="radiogroup" aria-label="AI provider">
+      <div className="provider-grid" role="radiogroup" aria-label={tr("AI provider")}>
         {status.providers.map((p) => (
           <button
             key={p.id}
@@ -238,7 +237,7 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
             onClick={() => chooseProvider(p.id)}
           >
             <span className="provider-name">{p.label}</span>
-            <span className="provider-blurb">{GUIDES[p.id].blurb}</span>
+            <span className="provider-blurb">{tr(GUIDES[p.id].blurb)}</span>
           </button>
         ))}
       </div>
@@ -247,31 +246,30 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
         <>
           <ol className="ai-steps">
             {guide.steps.map((s, i) => (
-              <li key={i}>{s}</li>
+              <li key={i}>{tr(s)}</li>
             ))}
           </ol>
           {guide.keyUrl && (
             <button className="link small" onClick={() => openExternal(guide.keyUrl!)}>
-              {info.needsKey ? `Open ${info.label} to get a key ↗` : "Download Ollama ↗"}
+              {info.needsKey ? tr("Open {label} to get a key ↗", { label: info.label }) : tr("Download Ollama ↗")}
             </button>
           )}
 
           {info.needsKey && (
             <div className="setting">
               <div>
-                <div className="setting-name">API key</div>
+                <div className="setting-name">{tr("API key")}</div>
                 <div className="setting-desc">
                   {status.keyStorage === "system"
-                    ? "Saved in your computer's password storage."
+                    ? tr("Saved in your computer's password storage.")
                     : status.keyStorage === "sessionOnly"
-                      ? "Kept for this session only: your system has no password storage StudyAid can use. You'll need to paste it again next time."
-                      : "Not added yet. It's stored in your computer's password storage, not in a file."}
+                      ? tr("Kept for this session only: your system has no password storage StudyAid can use. You'll need to paste it again next time.")
+                      : tr("Not added yet. It's stored in your computer's password storage, not in a file.")}
                 </div>
               </div>
               {status.keyStorage ? (
                 <button disabled={!!busy} onClick={removeKey}>
-                  Remove key
-                </button>
+                  {tr("Remove key")}</button>
               ) : (
                 <form
                   className="key-form"
@@ -283,15 +281,14 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
                   <input
                     type="password"
                     value={key}
-                    placeholder="Paste your key"
+                    placeholder={tr("Paste your key")}
                     autoComplete="off"
                     spellCheck={false}
                     onChange={(e) => setKey(e.target.value)}
-                    aria-label="API key"
+                    aria-label={tr("API key")}
                   />
                   <button className="primary" disabled={!key.trim() || !!busy}>
-                    Save
-                  </button>
+                    {tr("Save")}</button>
                 </form>
               )}
             </div>
@@ -300,8 +297,8 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
           {provider === "ollama" && (
             <div className="setting">
               <div>
-                <div className="setting-name">Ollama address</div>
-                <div className="setting-desc">Leave empty if Ollama runs on this computer.</div>
+                <div className="setting-name">{tr("Ollama address")}</div>
+                <div className="setting-desc">{tr("Leave empty if Ollama runs on this computer.")}</div>
               </div>
               <input
                 type="text"
@@ -315,25 +312,24 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
 
           <div className="setting">
             <div>
-              <div className="setting-name">Models</div>
+              <div className="setting-name">{tr("Models")}</div>
               <div className="setting-desc">
-                A cheaper model for cards, questions and explanations, and a stronger one for grading answers, reading uploaded exams and the assistant.
-              </div>
+                {tr("A cheaper model for cards, questions and explanations, and a stronger one for grading answers, reading uploaded exams and the assistant.")}</div>
             </div>
             <button disabled={!!busy || (info.needsKey && !status.keyStorage && provider !== "openrouter")} onClick={loadModels}>
-              {busy === "models" ? "Loading…" : models ? "Reload models" : "Load models"}
+              {busy === "models" ? tr("Loading…") : models ? tr("Reload models") : tr("Load models")}
             </button>
           </div>
           <div className="model-pickers">
             <label className="field">
-              <span>For cards, questions and explanations</span>
+              <span>{tr("For cards, questions and explanations")}</span>
               <select value={draft.fastModel} onChange={(e) => pickModel("fastModel", e.target.value)}>
                 {modelOptions(draft.fastModel)}
               </select>
               {draft.fastModel && <span className="muted small">{priceText(status.fastPrice)}</span>}
             </label>
             <label className="field">
-              <span>For grading, exams and the assistant</span>
+              <span>{tr("For grading, exams and the assistant")}</span>
               <select value={draft.smartModel} onChange={(e) => pickModel("smartModel", e.target.value)}>
                 {modelOptions(draft.smartModel)}
               </select>
@@ -352,11 +348,11 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
 
           <div className="setting">
             <div>
-              <div className="setting-name">Test connection</div>
+              <div className="setting-name">{tr("Test connection")}</div>
               {testResult && <div className={`setting-desc ${testResult.ok ? "ai-ok" : "ai-error"}`}>{testResult.text}</div>}
             </div>
             <button disabled={!!busy || !status.ready} onClick={test} title={status.problem ?? ""}>
-              {busy === "test" ? "Testing…" : "Test"}
+              {busy === "test" ? tr("Testing…") : tr("Test")}
             </button>
           </div>
         </>
@@ -364,42 +360,35 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
 
       {provider && <TutorSettings draft={draft} save={(next) => void save(next)} />}
 
-      <h3>Spending</h3>
+      <h3>{tr("Spending")}</h3>
       {status.paused && (
         <div className="ai-paused">
-          <span>AI is paused: {status.paused}</span>
+          <span>{tr("AI is paused: {paused}", { paused: status.paused })}</span>
           <button disabled={!!busy} onClick={resume}>
-            Resume AI
-          </button>
+            {tr("Resume AI")}</button>
         </div>
       )}
       <SpendingBar status={status} />
       <div className="setting">
         <div>
-          <div className="setting-name">Monthly cap</div>
+          <div className="setting-name">{tr("Monthly cap")}</div>
           <div className="setting-desc">
-            Before every request, StudyAid works out the most it could cost. If that could take you past the cap, it
-            isn't sent. AI comes back next month, or as soon as you raise the cap.
-          </div>
+            {tr("Before every request, StudyAid works out the most it could cost. If that could take you past the cap, it isn't sent. AI comes back next month, or as soon as you raise the cap.")}</div>
         </div>
         <DollarInput value={draft.monthlyCap} min={0} onCommit={(v) => save({ ...draft, monthlyCap: v ?? 0 })} />
       </div>
       <div className="setting">
         <div>
-          <div className="setting-name">Daily limit (optional)</div>
+          <div className="setting-name">{tr("Daily limit (optional)")}</div>
           <div className="setting-desc">
-            So one long session can't use up the month.
-            {draft.dailyLimit ? ` ${money(status.spentToday)} used today.` : ""}
+            {tr("So one long session can't use up the month.")}{draft.dailyLimit ? tr(" {v0} used today.", { v0: money(status.spentToday) }) : ""}
           </div>
         </div>
         <DollarInput value={draft.dailyLimit} min={0} optional onCommit={(v) => save({ ...draft, dailyLimit: v && v > 0 ? v : null })} />
       </div>
-      {guide && <p className="muted small">Backstop: {guide.backstop}</p>}
+      {guide && <p className="muted small">{tr("Backstop: {backstop}", { backstop: tr(guide.backstop) })}</p>}
       <p className="muted small">
-        Spending is counted from the usage your provider reports for each request. Requests are also limited to a
-        set size, to 12 a minute and to 2 automatic retries, and AI pauses itself if the same request keeps
-        repeating.
-      </p>
+        {tr("Spending is counted from the usage your provider reports for each request. Requests are also limited to a set size, to 12 a minute and to 2 automatic retries, and AI pauses itself if the same request keeps repeating.")}</p>
     </div>
   );
 }
@@ -453,26 +442,23 @@ function PriceEntry({ model, pricingUrl, onSave }: { model: string; pricingUrl?:
   return (
     <div className="price-entry">
       <p className="small">
-        <strong>What does {model} cost?</strong> StudyAid needs the price to keep you under your cap. Copy it from the
-        provider's pricing page, in dollars per million tokens.{" "}
+        <strong>{tr("What does {model} cost?", { model })}</strong> {" "}{tr("StudyAid needs the price to keep you under your cap. Copy it from the provider's pricing page, in dollars per million tokens.")}{" "}
         {pricingUrl && (
           <button className="link small" onClick={() => openExternal(pricingUrl)}>
-            Pricing page ↗
-          </button>
+            {tr("Pricing page ↗")}</button>
         )}
       </p>
       <div className="price-fields">
         <label className="field">
-          <span>Input</span>
-          <input type="number" min={0} step="0.01" value={input} onChange={(e) => setInput(e.target.value)} placeholder="e.g. 0.25" />
+          <span>{tr("Input")}</span>
+          <input type="number" min={0} step="0.01" value={input} onChange={(e) => setInput(e.target.value)} placeholder={tr("e.g. 0.25")} />
         </label>
         <label className="field">
-          <span>Output</span>
-          <input type="number" min={0} step="0.01" value={output} onChange={(e) => setOutput(e.target.value)} placeholder="e.g. 2.00" />
+          <span>{tr("Output")}</span>
+          <input type="number" min={0} step="0.01" value={output} onChange={(e) => setOutput(e.target.value)} placeholder={tr("e.g. 2.00")} />
         </label>
         <button className="primary" disabled={!valid} onClick={() => onSave({ input: i, output: o })}>
-          Save price
-        </button>
+          {tr("Save price")}</button>
       </div>
     </div>
   );

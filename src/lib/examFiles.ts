@@ -7,6 +7,7 @@ import { docxText } from "./office";
 import { openPdf } from "./pdf";
 import type { ExamPart } from "./types";
 
+import { tr } from "../i18n";
 /** Pictures one request can carry (matches the app's limit). */
 export const MAX_PAGES_AS_PICTURES = 20;
 /** Longest side of a page picture, in pixels. */
@@ -100,7 +101,7 @@ export async function readExamPart(paths: string[], label: "paper" | "key"): Pro
       part.images.push(await imagePicture(bytes, ext === "jpg" ? "image/jpeg" : `image/${ext}`));
       part.text += `\n--- ${name}: a photo, see ${label} picture ${part.images.length} ---\n`;
     } else {
-      throw new Error(`${name} can't be read. Save it as a PDF and upload that instead.`);
+      throw new Error(tr("{name} can't be read. Save it as a PDF and upload that instead.", { name }));
     }
   }
   return part;

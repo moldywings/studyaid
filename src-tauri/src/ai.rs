@@ -195,7 +195,13 @@ pub(crate) async fn run<T>(
                 .map_err(|b| b.to_string())?
         };
 
-        let http_req = build_chat(r.kind, &r.base_url, &r.key, &r.model, &req);
+        let http_req = if settings.ai_follows_language {
+            let mut localized = req.clone();
+            localized.system = studyaid_core::ai::with_language(&req.system, &settings.language);
+            build_chat(r.kind, &r.base_url, &r.key, &r.model, &localized)
+        } else {
+            build_chat(r.kind, &r.base_url, &r.key, &r.model, &req)
+        };
         let sent = send(&state.http, &http_req).await;
 
         // Record what was used before releasing the reservation, so the

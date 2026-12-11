@@ -5,6 +5,7 @@
 
 import { inTauri, renderTikz } from "./api";
 
+import { tr } from "../i18n";
 export const RICH_LANGS = ["mermaid", "smiles", "abc", "tikz"];
 
 function dark() {
@@ -43,7 +44,7 @@ async function smiles(block: HTMLElement, src: string) {
   block.append(out);
   await new Promise<void>((resolve, reject) => {
     const drawer = new SD.SmiDrawer({ width: 420, height: 300, bondThickness: 1.2, compactDrawing: false }, {});
-    drawer.draw(src.trim().split(/\s+/)[0], svg, dark() ? "dark" : "light", () => resolve(), (e: unknown) => reject(new Error(`That SMILES couldn't be read${e instanceof Error ? `: ${e.message}` : ""}.`)));
+    drawer.draw(src.trim().split(/\s+/)[0], svg, dark() ? "dark" : "light", () => resolve(), (e: unknown) => reject(new Error(tr("That SMILES couldn't be read{v0}.", { v0: e instanceof Error ? `: ${e.message}` : "" }))));
   });
   return out;
 }
@@ -57,7 +58,7 @@ async function abc(block: HTMLElement, src: string) {
   out.append(paper);
   block.append(out);
   const visual = abcjs.renderAbc(paper, src, { responsive: "resize", add_classes: true, foregroundColor: dark() ? "#ddd" : "#222" });
-  if (!visual?.[0]?.lines?.length) throw new Error("That music couldn't be read as ABC notation.");
+  if (!visual?.[0]?.lines?.length) throw new Error(tr("That music couldn't be read as ABC notation."));
   if (abcjs.synth?.supportsAudio?.()) {
     const play = document.createElement("button");
     play.className = "small rich-play";
@@ -83,7 +84,7 @@ async function abc(block: HTMLElement, src: string) {
 }
 
 async function tikz(_block: HTMLElement, src: string) {
-  if (!inTauri) throw new Error("TikZ drawings are made with LaTeX on your computer, in the desktop app.");
+  if (!inTauri) throw new Error(tr("TikZ drawings are made with LaTeX on your computer, in the desktop app."));
   const svg = await renderTikz(src);
   const out = document.createElement("div");
   out.className = "rich-out rich-tikz";

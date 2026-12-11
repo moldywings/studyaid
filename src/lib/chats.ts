@@ -7,6 +7,7 @@ import { ai, api } from "./api";
 import type { ChatPoint, ChatReview, TreeNode } from "./types";
 import { newNote, today, yaml } from "./web";
 
+import { tr } from "../i18n";
 /** Characters of chat read in one request (matches the desktop side). */
 export const PART_CHARS = 60_000;
 
@@ -214,14 +215,14 @@ const CANT_READ_LINK =
 export async function readChat(input: string): Promise<Chat> {
   const link = pastedLink(input);
   if (!link) return parsePastedChat(input);
-  if (!isChatGptShare(link)) throw new Error("Only ChatGPT share links can be read. For other AIs, copy the chat itself and paste it here.");
+  if (!isChatGptShare(link)) throw new Error(tr("Only ChatGPT share links can be read. For other AIs, copy the chat itself and paste it here."));
   let page;
   try {
     page = await api.webFetch({ url: link });
   } catch {
     throw new Error(CANT_READ_LINK);
   }
-  if (page.status === 404) throw new Error("ChatGPT says that shared chat doesn't exist. Check the link, or whether sharing was turned off.");
+  if (page.status === 404) throw new Error(tr("ChatGPT says that shared chat doesn't exist. Check the link, or whether sharing was turned off."));
   const got = page.status < 400 ? sharedChat(page.text) : null;
   if (!got?.turns.length) throw new Error(CANT_READ_LINK);
   return { ...withText({ with: "ChatGPT", turns: got.turns }), title: got.title, source: link };

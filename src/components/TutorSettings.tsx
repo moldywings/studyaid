@@ -6,6 +6,7 @@ import { serviceKeys, tutor } from "../lib/api";
 import { DEFAULT_TUTOR, type AiSettings, type ServiceKey, type TutorPrompt, type TutorSettings as T } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 
+import { tr } from "../i18n";
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -16,118 +17,114 @@ export default function TutorSettings({ draft, save }: { draft: AiSettings; save
   const which = (v: string, fallback: "smart" | "fast") => (v === "fast" || v === "smart" ? v : v ? "other" : fallback);
   const modelChoice = (value: string, fallback: "smart" | "fast", onPick: (v: string) => void) => (
     <select value={which(value, fallback)} onChange={(e) => onPick(e.target.value)}>
-      <option value="smart">Smart model{draft.smartModel ? ` (${draft.smartModel})` : ""}</option>
-      <option value="fast">Fast model{draft.fastModel ? ` (${draft.fastModel})` : ""}</option>
+      <option value="smart">{tr("Smart model")}{draft.smartModel ? ` (${draft.smartModel})` : ""}</option>
+      <option value="fast">{tr("Fast model")}{draft.fastModel ? ` (${draft.fastModel})` : ""}</option>
       {which(value, fallback) === "other" && <option value="other">{value}</option>}
     </select>
   );
 
   return (
     <div className="tutor-settings">
-      <h3>Tutor</h3>
+      <h3>{tr("Tutor")}</h3>
       <div className="setting">
         <div>
-          <div className="setting-name">Model for lessons</div>
-          <div className="setting-desc">Finds out what you know, plans and teaches. The smart model teaches best.</div>
+          <div className="setting-name">{tr("Model for lessons")}</div>
+          <div className="setting-desc">{tr("Finds out what you know, plans and teaches. The smart model teaches best.")}</div>
         </div>
         {modelChoice(t.model, "smart", (v) => v !== "other" && set({ model: v }))}
       </div>
       <div className="setting">
         <div>
-          <div className="setting-name">Model for side questions</div>
-          <div className="setting-desc">Answers quick questions about a selection, and condenses long lessons.</div>
+          <div className="setting-name">{tr("Model for side questions")}</div>
+          <div className="setting-desc">{tr("Answers quick questions about a selection, and condenses long lessons.")}</div>
         </div>
         {modelChoice(t.sideModel, "fast", (v) => v !== "other" && set({ sideModel: v }))}
       </div>
       <div className="setting">
         <div>
-          <div className="setting-name">Questions</div>
-          <div className="setting-desc">The kind of questions the tutor prefers.</div>
+          <div className="setting-name">{tr("Questions")}</div>
+          <div className="setting-desc">{tr("The kind of questions the tutor prefers.")}</div>
         </div>
         <select value={t.quizStyle} onChange={(e) => set({ quizStyle: e.target.value as T["quizStyle"] })}>
-          <option value="mixed">A mix</option>
-          <option value="multiple_choice">Mostly multiple choice</option>
-          <option value="free_recall">Mostly in my own words</option>
+          <option value="mixed">{tr("A mix")}</option>
+          <option value="multiple_choice">{tr("Mostly multiple choice")}</option>
+          <option value="free_recall">{tr("Mostly in my own words")}</option>
         </select>
       </div>
       <div className="setting">
         <div>
-          <div className="setting-name">Thinking effort</div>
-          <div className="setting-desc">More effort gives better plans and explanations, but each turn is slower and costs more.</div>
+          <div className="setting-name">{tr("Thinking effort")}</div>
+          <div className="setting-desc">{tr("More effort gives better plans and explanations, but each turn is slower and costs more.")}</div>
         </div>
         <select value={t.effort} onChange={(e) => set({ effort: e.target.value as T["effort"] })}>
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
+          <option value="low">{tr("Low")}</option>
+          <option value="medium">{tr("Medium")}</option>
+          <option value="high">{tr("High")}</option>
         </select>
       </div>
       <div className="setting">
         <div>
-          <div className="setting-name">Caching</div>
+          <div className="setting-name">{tr("Caching")}</div>
           <div className="setting-desc">
-            Providers can keep the start of a lesson so it isn't paid for in full every turn. Keeping it for an hour costs
-            a little more up front and pays off when you take long pauses.
-          </div>
+            {tr("Providers can keep the start of a lesson so it isn't paid for in full every turn. Keeping it for an hour costs a little more up front and pays off when you take long pauses.")}</div>
         </div>
         <select value={t.cache} onChange={(e) => set({ cache: e.target.value as T["cache"] })}>
-          <option value="short">A few minutes</option>
-          <option value="long">An hour</option>
-          <option value="none">Off</option>
+          <option value="short">{tr("A few minutes")}</option>
+          <option value="long">{tr("An hour")}</option>
+          <option value="none">{tr("Off")}</option>
         </select>
       </div>
       <div className="setting">
         <div>
-          <div className="setting-name">Condense long lessons after</div>
+          <div className="setting-name">{tr("Condense long lessons after")}</div>
           <div className="setting-desc">
-            When a lesson gets this long (in tokens), the earlier part is summarised so each turn stays cheap. The last
-            part is kept word for word.
-          </div>
+            {tr("When a lesson gets this long (in tokens), the earlier part is summarised so each turn stays cheap. The last part is kept word for word.")}</div>
         </div>
         <NumberField value={t.condenseAfter} min={8000} step={10000} onCommit={(v) => set({ condenseAfter: v })} />
       </div>
       <div className="setting">
         <div>
-          <div className="setting-name">Longest turn</div>
-          <div className="setting-desc">The most the tutor can write at once, in tokens.</div>
+          <div className="setting-name">{tr("Longest turn")}</div>
+          <div className="setting-desc">{tr("The most the tutor can write at once, in tokens.")}</div>
         </div>
         <NumberField value={t.maxTokens} min={1024} step={1024} onCommit={(v) => set({ maxTokens: v })} />
       </div>
       <Toggle
-        name="Add what's taught to the graph"
-        desc="After a lesson (and during long ones), your fast model writes down the ideas taught and how they connect, and they show as the Ideas layer in your graph."
+        name={tr("Add what's taught to the graph")}
+        desc={tr("After a lesson (and during long ones), your fast model writes down the ideas taught and how they connect, and they show as the Ideas layer in your graph.")}
         on={t.extractIdeas}
         set={(v) => set({ extractIdeas: v })}
       />
       <Toggle
-        name="Molecules"
-        desc="Let the tutor draw molecules from SMILES, for chemistry."
+        name={tr("Molecules")}
+        desc={tr("Let the tutor draw molecules from SMILES, for chemistry.")}
         on={t.chemistry}
         set={(v) => set({ chemistry: v })}
       />
-      <Toggle name="Music" desc="Let the tutor write music in ABC notation, with a play button." on={t.music} set={(v) => set({ music: v })} />
+      <Toggle name={tr("Music")} desc={tr("Let the tutor write music in ABC notation, with a play button.")} on={t.music} set={(v) => set({ music: v })} />
       <Toggle
-        name="TikZ drawings"
-        desc="Let the tutor draw with TikZ, CircuiTikZ and PGFPlots. Needs LaTeX on this computer (TeX Live or MiKTeX)."
+        name={tr("TikZ drawings")}
+        desc={tr("Let the tutor draw with TikZ, CircuiTikZ and PGFPlots. Needs LaTeX on this computer (TeX Live or MiKTeX).")}
         on={t.tikz}
         set={(v) => set({ tikz: v })}
       />
       <Toggle
-        name="Web research"
-        desc="Let the tutor search the web and read pages when your library doesn't cover something. It says when it does and cites the page. Searches go to the service you pick, with your own key, and are billed by it (most have a free allowance); they don't count toward your AI limit."
+        name={tr("Web research")}
+        desc={tr("Let the tutor search the web and read pages when your library doesn't cover something. It says when it does and cites the page. Searches go to the service you pick, with your own key, and are billed by it (most have a free allowance); they don't count toward your AI limit.")}
         on={t.research}
         set={(v) => set({ research: v })}
       />
       {t.research && (
         <div className="setting setting-sub">
           <div>
-            <div className="setting-name">Search with</div>
-            <div className="setting-desc">Reading a page needs no key; searching does.</div>
+            <div className="setting-name">{tr("Search with")}</div>
+            <div className="setting-desc">{tr("Reading a page needs no key; searching does.")}</div>
           </div>
           <div className="service-pick">
-            <select value={t.search} onChange={(e) => set({ search: e.target.value as T["search"] })} aria-label="Search service">
-              <option value="tavily">Tavily</option>
-              <option value="brave">Brave Search</option>
-              <option value="exa">Exa</option>
+            <select value={t.search} onChange={(e) => set({ search: e.target.value as T["search"] })} aria-label={tr("Search service")}>
+              <option value="tavily">{tr("Tavily")}</option>
+              <option value="brave">{tr("Brave Search")}</option>
+              <option value="exa">{tr("Exa")}</option>
             </select>
             <ServiceKeyField name={t.search} />
           </div>
@@ -135,17 +132,14 @@ export default function TutorSettings({ draft, save }: { draft: AiSettings; save
       )}
       <div className="setting">
         <div>
-          <div className="setting-name">Dictation</div>
+          <div className="setting-name">{tr("Dictation")}</div>
           <div className="setting-desc">
-            What turns speech into text when you press 🎙 or <kbd>Ctrl</kbd>+<kbd>D</kbd>. Your AI provider works with OpenAI and Gemini; otherwise your system's
-            speech recognition is used where there is one. Deepgram is fast and accurate and billed by Deepgram on your own key. (Offline dictation isn't built in
-            yet; your system's own dictation, Win+H or Fn twice on a Mac, works in any box.)
-          </div>
+            {tr("What turns speech into text when you press 🎙 or")}{" "}<kbd>{tr("Ctrl")}</kbd>+<kbd>{tr("D")}</kbd>{tr(". Your AI provider works with OpenAI and Gemini; otherwise your system's speech recognition is used where there is one. Deepgram is fast and accurate and billed by Deepgram on your own key. (Offline dictation isn't built in yet; your system's own dictation, Win+H or Fn twice on a Mac, works in any box.)")}</div>
         </div>
         <div className="service-pick">
-          <select value={t.dictation} onChange={(e) => set({ dictation: e.target.value as T["dictation"] })} aria-label="Dictation">
-            <option value="">AI provider or system</option>
-            <option value="deepgram">Deepgram</option>
+          <select value={t.dictation} onChange={(e) => set({ dictation: e.target.value as T["dictation"] })} aria-label={tr("Dictation")}>
+            <option value="">{tr("AI provider or system")}</option>
+            <option value="deepgram">{tr("Deepgram")}</option>
           </select>
           {t.dictation === "deepgram" && <ServiceKeyField name="deepgram" />}
         </div>
@@ -169,15 +163,14 @@ function ServiceKeyField({ name }: { name: ServiceKey["name"] }) {
   if (!keys) return null;
   return k?.storage ? (
     <span className="service-key small">
-      {k.label} key saved{k.storage === "sessionOnly" ? " for this session" : ""}.{" "}
+      {tr("{label} key saved", { label: k.label })}{k.storage === "sessionOnly" ? tr(" for this session") : ""}.{" "}
       <button
         className="link small"
         onClick={() =>
           serviceKeys.remove(name).then(load, (e) => d.toast(message(e), true))
         }
       >
-        Remove
-      </button>
+        {tr("Remove")}</button>
     </span>
   ) : (
     <form
@@ -195,8 +188,7 @@ function ServiceKeyField({ name }: { name: ServiceKey["name"] }) {
     >
       <input type="password" placeholder={`${k?.label ?? name} key`} aria-label={`${k?.label ?? name} key`} value={value} onChange={(e) => setValue(e.target.value)} />
       <button className="small" disabled={!value.trim()}>
-        Save
-      </button>
+        {tr("Save")}</button>
     </form>
   );
 }
@@ -264,18 +256,16 @@ function TutorPrompts() {
 
   return (
     <div className="tutor-prompts">
-      <div className="setting-name">The tutor's instructions</div>
+      <div className="setting-name">{tr("The tutor's instructions")}</div>
       <p className="setting-desc">
-        What the tutor is told to do. You can change them for this library; Reset brings back StudyAid's own. Changes apply
-        to the next lesson.
-      </p>
+        {tr("What the tutor is told to do. You can change them for this library; Reset brings back StudyAid's own. Changes apply to the next lesson.")}</p>
       <ul>
         {prompts.map((p) => (
           <li key={p.name}>
             <div className="tutor-prompt-head">
               <span>
                 {p.label}
-                {p.changed && <span className="badge">Changed</span>}
+                {p.changed && <span className="badge">{tr("Changed")}</span>}
               </span>
               {editing !== p.name && (
                 <button
@@ -285,24 +275,21 @@ function TutorPrompts() {
                     setText(p.text);
                   }}
                 >
-                  Edit
-                </button>
+                  {tr("Edit")}</button>
               )}
               {p.changed && editing !== p.name && (
                 <button className="small" onClick={() => void save(p.name, "")}>
-                  Reset
-                </button>
+                  {tr("Reset")}</button>
               )}
             </div>
             {editing === p.name && (
               <>
                 <textarea className="tutor-prompt-text" rows={14} value={text} aria-label={`${p.label} instructions`} onChange={(e) => setText(e.target.value)} />
                 <div className="dialog-buttons">
-                  <button onClick={() => setEditing(null)}>Cancel</button>
-                  <button onClick={() => setText(p.defaultText)}>Use StudyAid's version</button>
+                  <button onClick={() => setEditing(null)}>{tr("Cancel")}</button>
+                  <button onClick={() => setText(p.defaultText)}>{tr("Use StudyAid's version")}</button>
                   <button className="primary" onClick={() => void save(p.name, text)}>
-                    Save
-                  </button>
+                    {tr("Save")}</button>
                 </div>
               </>
             )}

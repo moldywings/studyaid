@@ -36,6 +36,7 @@ import { StartPracticeModal } from "./Practice";
 import { useRenderPages } from "./LessonVisuals";
 import IdeasView from "./IdeasView";
 
+import { tr, plural } from "../i18n";
 export type TabKind =
   | "note"
   | "topic"
@@ -189,29 +190,29 @@ function kindForPath(path: string, tree: TreeNode[]): TabKind {
 function tabTitle(tab: Tab): string {
   switch (tab.kind) {
     case "study":
-      return `Study: ${baseName(tab.path) || "All"}`;
+      return tr("Study: {name}", { name: baseName(tab.path) || tr("All") });
     case "practice":
-      return `Practice: ${baseName(tab.path) || "All"}`;
+      return tr("Practice: {name}", { name: baseName(tab.path) || tr("All") });
     case "quiz":
-      return `Quiz: ${baseName(tab.path)}`;
+      return tr("Quiz: {name}", { name: baseName(tab.path) });
     case "exam":
-      return tab.set ? `Exam: ${baseName(tab.set)}` : "Exam";
+      return tab.set ? tr("Exam: {name}", { name: baseName(tab.set) }) : tr("Exam");
     case "exams":
-      return "Exams";
+      return tr("Exams");
     case "examset":
       return `📝 ${baseName(tab.path)}`;
     case "weak":
-      return "Weak areas";
+      return tr("Weak areas");
     case "stats":
-      return "Stats";
+      return tr("Stats");
     case "graph":
-      return tab.path ? `Graph: ${baseName(tab.path)}` : "Graph";
+      return tab.path ? tr("Graph: {name}", { name: baseName(tab.path) }) : tr("Graph");
     case "prereqs":
-      return `Before ${baseName(tab.path)}`;
+      return tr("Before {name}", { name: baseName(tab.path) });
     case "ideas":
       return `💡 ${baseName(tab.path)}`;
     case "settings":
-      return "Settings";
+      return tr("Settings");
     case "lesson":
       {
         const name = stripExt(baseName(tab.path)).replace(/^\d{4}-\d{2}-\d{2} /, "");
@@ -383,11 +384,11 @@ export default function Workspace({
     const ts = tabsRef.current;
     const idx = ts.findIndex((t) => t.id === id);
     const items: MenuEntry[] = [
-      { label: "Close", hint: "Ctrl+W", onClick: () => closeTab(id) },
-      ...(ts.length > 1 ? [{ label: "Close others", onClick: () => closeTabs((t) => t.id !== id, id) }] : []),
-      ...(idx < ts.length - 1 ? [{ label: "Close tabs to the right", onClick: () => closeTabs((_, i) => i > idx, id) }] : []),
+      { label: tr("Close"), hint: tr("Ctrl+W"), onClick: () => closeTab(id) },
+      ...(ts.length > 1 ? [{ label: tr("Close others"), onClick: () => closeTabs((t) => t.id !== id, id) }] : []),
+      ...(idx < ts.length - 1 ? [{ label: tr("Close tabs to the right"), onClick: () => closeTabs((_, i) => i > idx, id) }] : []),
       "separator",
-      { label: "Close all tabs", hint: "Ctrl+Shift+W", onClick: () => closeTabs(() => true) },
+      { label: tr("Close all tabs"), hint: tr("Ctrl+Shift+W"), onClick: () => closeTabs(() => true) },
     ];
     setTabMenu({ x: e.clientX, y: e.clientY, items });
   };
@@ -409,8 +410,8 @@ export default function Workspace({
         const name = target.split("|")[0].split("#")[0].trim();
         const folder = parentOf(from);
         if (!name || !folder) return;
-        const ok = await d.confirm(`Create "${name}"?`, `There's no note called "${name}" yet. Create it in ${folder}?`, {
-          confirm: "Create note",
+        const ok = await d.confirm(tr("Create \"{name}\"?", { name }), tr("There's no note called \"{name}\" yet. Create it in {folder}?", { name, folder }), {
+          confirm: tr("Create note"),
         });
         if (!ok) return;
         const created = await api.createNote(folder, name);
@@ -467,7 +468,7 @@ export default function Workspace({
             sample = await api.addSampleSubject();
             refresh();
           } catch (e) {
-            d.toast(`Couldn't add the sample subject: ${e instanceof Error ? e.message : e}`, true);
+            d.toast(tr("Couldn't add the sample subject: {v0}", { v0: e instanceof Error ? e.message : e }), true);
           }
         } else {
           sample = treeRef.current.find((n) => n.kind === "topic" && /^Sample Physics( \d+)?$/.test(n.name))?.path ?? null;
@@ -523,15 +524,15 @@ export default function Workspace({
     },
     async importInto(topic) {
       if (!inTauri) {
-        d.toast("Importing files needs the desktop app.");
+        d.toast(tr("Importing files needs the desktop app."));
         return;
       }
-      const files = await dialogs.pickFiles("Import into this topic", IMPORT_EXTENSIONS);
+      const files = await dialogs.pickFiles(tr("Import into this topic"), IMPORT_EXTENSIONS);
       if (!files.length) return;
       try {
         const added = await api.importFiles(topic, files);
         refresh();
-        d.toast(added.length === 1 ? `Imported ${baseName(added[0])}` : `Imported ${added.length} files`);
+        d.toast(added.length === 1 ? tr("Imported {v0}", { v0: baseName(added[0]) }) : tr("Imported {length} files", { length: added.length }));
         const office = added.filter((p) => OFFICE_TYPES.includes(extOf(p)));
         for (const p of office) await actionsRef.current.convertOffice(p);
         const pdfs = added.filter((p) => extOf(p) === "pdf");
@@ -542,7 +543,7 @@ export default function Workspace({
       }
     },
     async newNote(topic) {
-      const name = await d.prompt("New note", { label: "Note name", confirm: "Create" });
+      const name = await d.prompt(tr("New note"), { label: tr("Note name"), confirm: tr("Create") });
       if (!name) return;
       try {
         const path = await api.createNote(topic, name);
@@ -553,9 +554,9 @@ export default function Workspace({
       }
     },
     async newTopic(parent) {
-      const name = await d.prompt(parent ? "New topic" : "New subject", {
-        label: parent ? `Inside ${baseName(parent)}` : "For example Biology or Calculus",
-        confirm: "Create",
+      const name = await d.prompt(parent ? tr("New topic") : tr("New subject"), {
+        label: parent ? tr("Inside {v0}", { v0: baseName(parent) }) : tr("For example Biology or Calculus"),
+        confirm: tr("Create"),
       });
       if (!name) return;
       try {
@@ -568,7 +569,7 @@ export default function Workspace({
     },
     async rename(path) {
       const current = stripExt(baseName(path));
-      const name = await d.prompt("Rename", { initial: current, confirm: "Rename" });
+      const name = await d.prompt(tr("Rename"), { initial: current, confirm: tr("Rename") });
       if (!name || name === current) return;
       try {
         const to = await api.rename(path, name);
@@ -615,7 +616,7 @@ export default function Workspace({
         const msg = await sharePack(topic);
         if (msg) d.toast(msg);
       } catch (e) {
-        d.toast(`Couldn't share ${baseName(topic)}: ${e instanceof Error ? e.message : e}`, true);
+        d.toast(tr("Couldn't share {v0}: {v1}", { v0: baseName(topic), v1: e instanceof Error ? e.message : e }), true);
       }
     },
     async addSharedTopic(file, parent) {
@@ -638,16 +639,16 @@ export default function Workspace({
       setScanReq({ kind: "pdf", path, onDone });
     },
     async convertOffice(path) {
-      d.toast(`Reading ${baseName(path)}…`);
+      d.toast(tr("Reading {v0}…", { v0: baseName(path) }));
       try {
         const r = await importOffice(path);
         refresh();
-        const what = extOf(path) === "pptx" ? `${r.pages} slide${r.pages === 1 ? "" : "s"}` : "the document";
+        const what = extOf(path) === "pptx" ? plural(r.pages, "{n} slide", "{n} slides") : tr("the document");
         const notes: string[] = [];
-        if (r.skipped) notes.push(`${r.skipped} picture${r.skipped === 1 ? " is" : "s are"} in a format notes can't show`);
-        if (r.pdfProblem) notes.push(`no PDF copy: ${r.pdfProblem}`);
-        else if (!r.pdf) notes.push("install LibreOffice to also get an exact PDF copy");
-        d.toast(`Made a note from ${what}${notes.length ? ` (${notes.join("; ")})` : r.pdf ? " and a PDF copy" : ""}.`);
+        if (r.skipped) notes.push(r.skipped === 1 ? tr("1 picture is in a format notes can't show") : tr("{n} pictures are in a format notes can't show", { n: r.skipped }));
+        if (r.pdfProblem) notes.push(tr("no PDF copy: {problem}", { problem: r.pdfProblem }));
+        else if (!r.pdf) notes.push(tr("install LibreOffice to also get an exact PDF copy"));
+        d.toast(tr("Made a note from {what}{v1}.", { what, v1: notes.length ? ` (${notes.join("; ")})` : r.pdf ? tr(" and a PDF copy") : "" }));
         open(r.pdf ?? r.note, { newTab: true });
       } catch (e) {
         fail(e);
@@ -659,9 +660,9 @@ export default function Workspace({
     },
     async trash(path) {
       const ok = await d.confirm(
-        `Move "${stripExt(baseName(path))}" to the trash?`,
-        "It goes to the trash folder inside your vault (.studyaid/trash), so you can get it back.",
-        { confirm: "Move to trash", danger: true },
+        tr("Move \"{v0}\" to the trash?", { v0: stripExt(baseName(path)) }),
+        tr("It goes to the trash folder inside your vault (.studyaid/trash), so you can get it back."),
+        { confirm: tr("Move to trash"), danger: true },
       );
       if (!ok) return;
       try {
@@ -768,7 +769,7 @@ export default function Workspace({
               .importFiles(topic, p.paths)
               .then(async (added) => {
                 refresh();
-                d.toast(`Imported ${added.length} file${added.length === 1 ? "" : "s"} into ${baseName(topic)}`);
+                d.toast(tr("Imported {length} file{v1} into {v2}", { length: added.length, v1: added.length === 1 ? "" : "s", v2: baseName(topic) }));
                 for (const p of added.filter((f) => OFFICE_TYPES.includes(extOf(f)))) await actionsRef.current.convertOffice(p);
                 const pdf = added.find((f) => extOf(f) === "pdf");
                 if (pdf) open(pdf, { newTab: true, fresh: true });
@@ -805,10 +806,10 @@ export default function Workspace({
       style={{ "--sidebar-width": `${sidebarWidth}px`, "--assistant-width": `${assistantWidth}px` } as React.CSSProperties}
     >
       {sidebarOpen && (
-        <ResizeHandle side="left" width={sidebarWidth} min={180} max={640} normal={SIDEBAR_WIDTH} onChange={setSidebarWidth} label="Drag to resize the sidebar" />
+        <ResizeHandle side="left" width={sidebarWidth} min={180} max={640} normal={SIDEBAR_WIDTH} onChange={setSidebarWidth} label={tr("Drag to resize the sidebar")} />
       )}
       {assistantOpen && (
-        <ResizeHandle side="right" width={assistantWidth} min={280} max={960} normal={ASSISTANT_WIDTH} onChange={setAssistantWidth} label="Drag to resize the assistant" />
+        <ResizeHandle side="right" width={assistantWidth} min={280} max={960} normal={ASSISTANT_WIDTH} onChange={setAssistantWidth} label={tr("Drag to resize the assistant")} />
       )}
       {sidebarOpen && (
         <Sidebar
@@ -827,7 +828,7 @@ export default function Workspace({
         <div className="tabbar" role="tablist">
           <button
             className="icon-button sidebar-toggle"
-            title="Toggle sidebar (Ctrl+\)"
+            title={tr("Toggle sidebar (Ctrl+\\)")}
             onClick={() => setSidebarOpen((v) => !v)}
           >
             ☰
@@ -846,7 +847,7 @@ export default function Workspace({
               <span className="tab-title">{tabTitle(t)}</span>
               <button
                 className="tab-close"
-                aria-label="Close tab"
+                aria-label={tr("Close tab")}
                 onClick={(e) => {
                   e.stopPropagation();
                   closeTab(t.id);
@@ -860,11 +861,10 @@ export default function Workspace({
           {tabMenu && <ContextMenu {...tabMenu} onClose={() => setTabMenu(null)} />}
           <button
             className={`assistant-toggle${assistantOpen ? " is-active" : ""}`}
-            title="Assistant (Ctrl+J)"
+            title={tr("Assistant (Ctrl+J)")}
             onClick={() => actions.toggleAssistant()}
           >
-            ✦ Assistant
-          </button>
+            {tr("✦ Assistant")}</button>
         </div>
         <div className="view">
           {!body && <EmptyState onSearch={() => setSearchOpen(true)} onNewSubject={() => actions.newTopic("")} hasContent={tree.length > 0} />}
@@ -1041,23 +1041,22 @@ function EmptyState({ onSearch, onNewSubject, hasContent }: { onSearch: () => vo
     <div className="empty-state">
       {hasContent ? (
         <>
-          <p>Pick a subject or topic in the sidebar.</p>
+          <p>{tr("Pick a subject or topic in the sidebar.")}</p>
           <ul className="shortcut-list">
             <li>
-              <button className="link" onClick={onSearch}>Search your library</button> <kbd>Ctrl</kbd>+<kbd>K</kbd>
+              <button className="link" onClick={onSearch}>{tr("Search your library")}</button> <kbd>{tr("Ctrl")}</kbd>+<kbd>{tr("K")}</kbd>
             </li>
             <li>
-              <button className="link" onClick={onNewSubject}>Add a subject</button>
+              <button className="link" onClick={onNewSubject}>{tr("Add a subject")}</button>
             </li>
           </ul>
         </>
       ) : (
         <>
-          <h2>Your library is empty</h2>
-          <p className="muted">Start with a subject, such as Biology or Calculus. Topics go inside subjects.</p>
+          <h2>{tr("Your library is empty")}</h2>
+          <p className="muted">{tr("Start with a subject, such as Biology or Calculus. Topics go inside subjects.")}</p>
           <button className="primary big" onClick={onNewSubject}>
-            Add your first subject
-          </button>
+            {tr("Add your first subject")}</button>
         </>
       )}
     </div>
@@ -1071,14 +1070,11 @@ function OtherFile({ path, actions }: { path: string; actions: WorkspaceActions 
       <div className="empty-state">
         <h2>{baseName(path)}</h2>
         <p className="muted">
-          StudyAid can turn this into a note with its text, pictures{extOf(path) === "pptx" ? " and speaker notes, slide by slide" : ""}, and,
-          if LibreOffice is installed, an exact PDF copy. The original stays here.
-        </p>
+          {tr("StudyAid can turn this into a note with its text, pictures")}{extOf(path) === "pptx" ? tr(" and speaker notes, slide by slide") : ""}{tr(", and, if LibreOffice is installed, an exact PDF copy. The original stays here.")}</p>
         <div className="dialog-buttons centered">
           <button className="primary" onClick={() => void actions.convertOffice(path)}>
-            Make a note from it
-          </button>
-          <button onClick={() => api.openInSystem(path).catch((e) => d.toast(String(e.message ?? e), true))}>Open in its usual app</button>
+            {tr("Make a note from it")}</button>
+          <button onClick={() => api.openInSystem(path).catch((e) => d.toast(String(e.message ?? e), true))}>{tr("Open in its usual app")}</button>
         </div>
       </div>
     );
@@ -1086,12 +1082,11 @@ function OtherFile({ path, actions }: { path: string; actions: WorkspaceActions 
   return (
     <div className="empty-state">
       <h2>{baseName(path)}</h2>
-      <p className="muted">StudyAid can't show this kind of file yet.</p>
+      <p className="muted">{tr("StudyAid can't show this kind of file yet.")}</p>
       <button
         onClick={() => api.openInSystem(path).catch((e) => d.toast(String(e.message ?? e), true))}
       >
-        Open in its usual app
-      </button>
+        {tr("Open in its usual app")}</button>
     </div>
   );
 }

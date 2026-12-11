@@ -15,7 +15,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import type { PageViewport } from "pdfjs-dist";
 import "../pdf-text-layer.css";
 import { ai, api } from "../lib/api";
-import { money } from "./Ai";
+import { isTiny, money } from "./Ai";
 import { openPdf, pdfjs } from "../lib/pdf";
 import { MIN_PAGE_TEXT } from "../lib/searchable";
 import { manageSelection } from "../lib/textSelection";
@@ -47,6 +47,7 @@ import type { WorkspaceActions } from "./Workspace";
 import { openExternal } from "../lib/external";
 import { LinkPagesModal } from "./LinkPages";
 
+import { tr, plural } from "../i18n";
 /** An entry in the PDF's own contents. */
 interface OutlineItem {
   title: string;
@@ -288,7 +289,7 @@ export default function PdfView({
       await api.writeFile(path, next, !backedUp.current);
       if (!backedUp.current) {
         backedUp.current = true;
-        d.toast("Highlights are saved in the PDF itself. A copy of it as it was is in the trash.");
+        d.toast(tr("Highlights are saved in the PDF itself. A copy of it as it was is in the trash."));
       }
     });
     writes.current = run.catch(() => {});
@@ -396,7 +397,7 @@ export default function PdfView({
   const removeAi = async () => {
     const gone = highlights.filter((h) => h.ai && h.editable);
     if (!gone.length) return;
-    if (!(await d.confirm("Remove the AI's annotations?", `This takes out the ${gone.length} highlights and summaries the AI added and you haven't changed. Yours stay.`, { confirm: "Remove", danger: true })))
+    if (!(await d.confirm(tr("Remove the AI's annotations?"), tr("This takes out the {length} highlights and summaries the AI added and you haven't changed. Yours stay.", { length: gone.length }), { confirm: tr("Remove"), danger: true })))
       return;
     const ids = new Set(gone.map((h) => h.id));
     setHighlights((hs) => hs.filter((h) => !ids.has(h.id)));
@@ -427,7 +428,7 @@ export default function PdfView({
       () => true,
       () => false,
     );
-    if (exists && !(await d.confirm(`Replace ${name}?`, `There's already a note called ${name}. Replace it with the highlights as they are now?`, { confirm: "Replace" })))
+    if (exists && !(await d.confirm(tr("Replace {name}?", { name }), tr("There's already a note called {name}. Replace it with the highlights as they are now?", { name }), { confirm: tr("Replace") })))
       return;
     try {
       const path2 = exists ? target : await api.createNote(topic, name);
@@ -522,7 +523,7 @@ export default function PdfView({
     if (!selection) return;
     const topic = parentOf(path);
     if (!topic) {
-      d.toast("Move this PDF into a subject or topic to make cards from it.", true);
+      d.toast(tr("Move this PDF into a subject or topic to make cards from it."), true);
       return;
     }
     actions.editCard({ topic, back: selection.text, source: `[[${baseName(path)}#page=${selection.page}]]` });
@@ -532,7 +533,7 @@ export default function PdfView({
 
   const topicOrWarn = () => {
     const topic = parentOf(path);
-    if (!topic) d.toast("Move this PDF into a subject or topic to make cards from it.", true);
+    if (!topic) d.toast(tr("Move this PDF into a subject or topic to make cards from it."), true);
     return topic;
   };
 
@@ -558,7 +559,7 @@ export default function PdfView({
       topic,
       material: selection.text,
       source: `[[${baseName(path)}#page=${selection.page}]]`,
-      label: `${baseName(path)}, page ${selection.page}`,
+      label: tr("{v0}, page {page}", { v0: baseName(path), page: selection.page }),
     });
     clearSelection();
   };
@@ -575,14 +576,14 @@ export default function PdfView({
         .replace(/[ \t]+/g, " ")
         .trim();
       if (!text) {
-        d.toast("This page has no selectable text. Use Read the text above the pages to read scanned pages first.", true);
+        d.toast(tr("This page has no selectable text. Use Read the text above the pages to read scanned pages first."), true);
         return;
       }
       (what === "cards" ? actions.generateCards : actions.generateQuestions)({
         topic,
         material: text,
         source: `[[${baseName(path)}#page=${page}]]`,
-        label: `${baseName(path)}, page ${page}`,
+        label: tr("{v0}, page {page}", { v0: baseName(path), page }),
       });
     } catch (e) {
       d.toast(e instanceof Error ? e.message : String(e), true);
@@ -598,7 +599,7 @@ export default function PdfView({
   if (error) {
     return (
       <div className="empty-state">
-        <h2>Couldn't open this PDF</h2>
+        <h2>{tr("Couldn't open this PDF")}</h2>
         <p className="muted">{error}</p>
       </div>
     );
@@ -610,25 +611,24 @@ export default function PdfView({
         {outline.length > 0 && (
           <button
             className={`small${contentsOpen ? " is-on" : ""}`}
-            title="The PDF's contents. Pick an entry to go to it."
+            title={tr("The PDF's contents. Pick an entry to go to it.")}
             onClick={() => setContentsOpen((o) => !o)}
           >
-            ☰ Contents
-          </button>
+            {tr("☰ Contents")}</button>
         )}
         <span className="pdf-title" title={path}>
           {baseName(path)}
         </span>
         {doc ? (
           <span className="pdf-nav">
-            <button className="icon-button" title="Previous page (←)" aria-label="Previous page" disabled={page <= 1} onClick={() => void goTo(page - 1)}>
+            <button className="icon-button" title={tr("Previous page (←)")} aria-label={tr("Previous page")} disabled={page <= 1} onClick={() => void goTo(page - 1)}>
               ‹
             </button>
             <input
               ref={pageBox}
               className="pdf-page-input"
-              aria-label="Page"
-              title="Type a page and press Enter (Ctrl+G)"
+              aria-label={tr("Page")}
+              title={tr("Type a page and press Enter (Ctrl+G)")}
               inputMode="numeric"
               value={pageDraft ?? String(page)}
               onFocus={(e) => e.target.select()}
@@ -644,82 +644,77 @@ export default function PdfView({
                 }
               }}
             />
-            <span className="muted small">of {doc.numPages}</span>
+            <span className="muted small">{tr("of {numPages}", { numPages: doc.numPages })}</span>
             <button
               className="icon-button"
-              title="Next page (→)"
-              aria-label="Next page"
+              title={tr("Next page (→)")}
+              aria-label={tr("Next page")}
               disabled={page >= doc.numPages}
               onClick={() => void goTo(page + 1)}
             >
               ›
             </button>
             {labels?.[page - 1] && (
-              <span className="muted small" title="The page number printed in the book">
-                (printed p. {labels[page - 1]})
-              </span>
+              <span className="muted small" title={tr("The page number printed in the book")}>
+                {tr("(printed p. {v0})", { v0: labels[page - 1] })}</span>
             )}
           </span>
         ) : (
-          <span className="muted small">Loading…</span>
+          <span className="muted small">{tr("Loading…")}</span>
         )}
         <span className="pdf-ai">
-          <span className="muted small">This page:</span>
+          <span className="muted small">{tr("This page:")}</span>
           <button
             className={`small ai-button${actions.ai.ready ? "" : " ai-off"}`}
-            title={actions.ai.ready ? "Write flashcards from the page you're on" : actions.ai.problem ?? ""}
+            title={actions.ai.ready ? tr("Write flashcards from the page you're on") : actions.ai.problem ?? ""}
             disabled={!doc}
             onClick={() => fromPage("cards")}
           >
-            ✦ Cards
-          </button>
+            {tr("✦ Cards")}</button>
           <button
             className={`small ai-button${actions.ai.ready ? "" : " ai-off"}`}
-            title={actions.ai.ready ? "Write practice questions from the page you're on" : actions.ai.problem ?? ""}
+            title={actions.ai.ready ? tr("Write practice questions from the page you're on") : actions.ai.problem ?? ""}
             disabled={!doc}
             onClick={() => fromPage("questions")}
           >
-            ✦ Questions
-          </button>
+            {tr("✦ Questions")}</button>
         </span>
         <button
           className={`small ai-button${actions.ai.ready ? "" : " ai-off"}`}
-          title={actions.ai.ready ? "Have the AI highlight the key ideas and summarize each section" : actions.ai.problem ?? ""}
+          title={actions.ai.ready ? tr("Have the AI highlight the key ideas and summarize each section") : actions.ai.problem ?? ""}
           disabled={!doc}
           onClick={() => setAnnotating(true)}
         >
-          ✦ Annotate
-        </button>
+          {tr("✦ Annotate")}</button>
         <button
           className="small"
-          title="Say which pages of this book a topic is on, so the tutor reads them first"
+          title={tr("Say which pages of this book a topic is on, so the tutor reads them first")}
           disabled={!doc}
           onClick={() => setLinking(true)}
         >
-          📖 Link pages
-        </button>
+          {tr("📖 Link pages")}</button>
         <button
           className={`small${panelOpen ? " is-on" : ""}`}
-          title="Your highlights and notes in this PDF"
+          title={tr("Your highlights and notes in this PDF")}
           onClick={() => setPanelOpen((o) => !o)}
         >
-          Highlights{highlights.length ? ` (${highlights.length})` : ""}
+          {tr("Highlights")}{highlights.length ? ` (${highlights.length})` : ""}
         </button>
         <div className="pdf-zoom">
-          <button className="icon-button" title="Zoom out" onClick={() => step(-1)}>
+          <button className="icon-button" title={tr("Zoom out")} onClick={() => step(-1)}>
             −
           </button>
-          <button className="link small" title="Fit to width" onClick={() => setZoom("fit")}>
-            {zoom === "fit" ? "Fit width" : `${Math.round(scale * 100)}%`}
+          <button className="link small" title={tr("Fit to width")} onClick={() => setZoom("fit")}>
+            {zoom === "fit" ? tr("Fit width") : `${Math.round(scale * 100)}%`}
           </button>
-          <button className="icon-button" title="Zoom in" onClick={() => step(1)}>
+          <button className="icon-button" title={tr("Zoom in")} onClick={() => step(1)}>
             +
           </button>
         </div>
       </div>
       {!freshHidden && doc && scanned < doc.numPages && (
         <div className="pdf-scan-banner pdf-fresh-banner">
-          <span>New PDF. Want the AI to highlight the key ideas and summarize each section, or will you mark it up yourself?</span>
+          <span>{tr("New PDF. Want the AI to highlight the key ideas and summarize each section, or will you mark it up yourself?")}</span>
           <button
             className={`small primary${actions.ai.ready ? "" : " ai-off"}`}
             title={actions.ai.problem ?? undefined}
@@ -728,11 +723,9 @@ export default function PdfView({
               setAnnotating(true);
             }}
           >
-            ✦ Annotate with AI
-          </button>
-          <button className="small" onClick={() => setFreshHidden(true)} title="Select text to highlight it and add notes">
-            I'll do it myself
-          </button>
+            {tr("✦ Annotate with AI")}</button>
+          <button className="small" onClick={() => setFreshHidden(true)} title={tr("Select text to highlight it and add notes")}>
+            {tr("I'll do it myself")}</button>
         </div>
       )}
       {annotating && doc && (
@@ -749,9 +742,7 @@ export default function PdfView({
       {scanned > 0 && !scanHidden && (
         <div className="pdf-scan-banner">
           <span>
-            {scanned === doc?.numPages ? "This PDF is scanned" : `${scanned} page${scanned === 1 ? " is" : "s are"} scanned`}, so the text can't be
-            selected or searched.
-          </span>
+            {scanned === doc?.numPages ? tr("This PDF is scanned") : tr("{scanned} page{v1} scanned", { scanned, v1: scanned === 1 ? " is" : "s are" })}{tr(", so the text can't be selected or searched.")}</span>
           <button
             className="small primary"
             onClick={() =>
@@ -762,9 +753,8 @@ export default function PdfView({
               })
             }
           >
-            Read the text
-          </button>
-          <button className="icon-button" title="Hide" aria-label="Hide" onClick={() => setScanHidden(true)}>
+            {tr("Read the text")}</button>
+          <button className="icon-button" title={tr("Hide")} aria-label={tr("Hide")} onClick={() => setScanHidden(true)}>
             ×
           </button>
         </div>
@@ -774,10 +764,10 @@ export default function PdfView({
       )}
       <div className="pdf-body">
       {contentsOpen && outline.length > 0 && (
-        <aside className="pdf-outline" aria-label="Contents">
+        <aside className="pdf-outline" aria-label={tr("Contents")}>
           <div className="pdf-outline-head">
-            <span>Contents</span>
-            <button className="icon-button" aria-label="Close the contents" onClick={() => setContentsOpen(false)}>
+            <span>{tr("Contents")}</span>
+            <button className="icon-button" aria-label={tr("Close the contents")} onClick={() => setContentsOpen(false)}>
               ×
             </button>
           </div>
@@ -808,38 +798,33 @@ export default function PdfView({
           ))}
         {selection && (
           <div className="selection-action" style={{ left: selection.x, top: selection.y }} onMouseDown={(e) => e.preventDefault()}>
-            <span className="hl-swatches" role="group" aria-label="Highlight">
+            <span className="hl-swatches" role="group" aria-label={tr("Highlight")}>
               {COLOR_NAMES.map((c) => (
                 <button
                   key={c}
                   className={`hl-swatch${c === lastColor ? " is-last" : ""}`}
                   style={{ background: cssColor(COLORS[c]) }}
-                  title={`Highlight ${c}`}
-                  aria-label={`Highlight ${c}`}
+                  title={tr("Highlight {c}", { c })}
+                  aria-label={tr("Highlight {c}", { c })}
                   onClick={() => highlight(c)}
                 />
               ))}
             </span>
-            <button onClick={() => highlight(lastColor, true)} title="Highlight it and write a note">
-              Note
-            </button>
+            <button onClick={() => highlight(lastColor, true)} title={tr("Highlight it and write a note")}>
+              {tr("Note")}</button>
             <span className="selection-sep" />
             <button className="primary" onClick={makeCard}>
-              Make flashcard
-            </button>
-            <button className={actions.ai.ready ? "" : "ai-off"} onClick={explainSelection} title={actions.ai.problem ?? "Explain with AI"}>
-              ✦ Explain
-            </button>
-            <button className={actions.ai.ready ? "" : "ai-off"} onClick={() => fromSelection("cards")} title={actions.ai.problem ?? "Write cards with AI"}>
-              ✦ Cards
-            </button>
+              {tr("Make flashcard")}</button>
+            <button className={actions.ai.ready ? "" : "ai-off"} onClick={explainSelection} title={actions.ai.problem ?? tr("Explain with AI")}>
+              {tr("✦ Explain")}</button>
+            <button className={actions.ai.ready ? "" : "ai-off"} onClick={() => fromSelection("cards")} title={actions.ai.problem ?? tr("Write cards with AI")}>
+              {tr("✦ Cards")}</button>
             <button
               className={actions.ai.ready ? "" : "ai-off"}
               onClick={() => fromSelection("questions")}
-              title={actions.ai.problem ?? "Write practice questions with AI"}
+              title={actions.ai.problem ?? tr("Write practice questions with AI")}
             >
-              ✦ Questions
-            </button>
+              {tr("✦ Questions")}</button>
           </div>
         )}
         {active &&
@@ -937,7 +922,7 @@ function HighlightPopover({
   if (!h.editable) {
     return (
       <div className="hl-popover" style={{ left: x, top: y }}>
-        <p className="muted small">{h.id.startsWith("new-") ? "Saving…" : "This highlight can't be changed here."}</p>
+        <p className="muted small">{h.id.startsWith("new-") ? tr("Saving…") : tr("This highlight can't be changed here.")}</p>
       </div>
     );
   }
@@ -945,7 +930,7 @@ function HighlightPopover({
     <div className="hl-popover" style={{ left: x, top: y }} onMouseDown={(e) => e.stopPropagation()}>
       <div className="hl-popover-row">
         {h.kind === "note" ? (
-          <span className="small muted">{h.ai ? "✦ Summary by the AI" : "Note"}</span>
+          <span className="small muted">{h.ai ? tr("✦ Summary by the AI") : tr("Note")}</span>
         ) : (
         <span className="hl-swatches">
           {COLOR_NAMES.map((c) => (
@@ -958,17 +943,17 @@ function HighlightPopover({
               onClick={() => c !== current && onChange({ color: c })}
             />
           ))}
-          {h.ai && <span className="small muted">✦ AI</span>}
+          {h.ai && <span className="small muted">{tr("✦ AI")}</span>}
         </span>
         )}
-        <button className="icon-button" title="Close" aria-label="Close" onClick={onClose}>
+        <button className="icon-button" title={tr("Close")} aria-label={tr("Close")} onClick={onClose}>
           ×
         </button>
       </div>
       <textarea
         autoFocus={!h.note}
         rows={h.kind === "note" ? 5 : 3}
-        placeholder={h.kind === "note" ? "Write a note…" : "Add a note…"}
+        placeholder={h.kind === "note" ? tr("Write a note…") : tr("Add a note…")}
         value={note}
         onChange={(e) => setNote(e.target.value)}
         onBlur={commit}
@@ -983,11 +968,9 @@ function HighlightPopover({
         {h.kind === "highlight" ? (
           <span className="hl-popover-actions">
             <button className="small" onClick={onCard}>
-              Make flashcard
-            </button>
+              {tr("Make flashcard")}</button>
             <button className="small" onClick={onQuestion}>
-              Make question
-            </button>
+              {tr("Make question")}</button>
           </span>
         ) : (
           <span />
@@ -999,8 +982,7 @@ function HighlightPopover({
             onDelete();
           }}
         >
-          Remove
-        </button>
+          {tr("Remove")}</button>
       </div>
     </div>
   );
@@ -1024,23 +1006,21 @@ function HighlightsPanel({
   const sorted = [...highlights].sort(byPlace);
   const fromAi = highlights.filter((h) => h.ai).length;
   return (
-    <aside className="pdf-highlights-panel" aria-label="Highlights">
+    <aside className="pdf-highlights-panel" aria-label={tr("Highlights")}>
       <div className="pdf-highlights-head">
-        <h3>Highlights</h3>
-        <button className="icon-button" title="Close" aria-label="Close" onClick={onClose}>
+        <h3>{tr("Highlights")}</h3>
+        <button className="icon-button" title={tr("Close")} aria-label={tr("Close")} onClick={onClose}>
           ×
         </button>
       </div>
       {sorted.length ? (
         <>
           <span className="pdf-highlights-buttons">
-            <button className="small" onClick={onCopy} title="Make a note with every highlight, linking back to its page">
-              Copy to a note
-            </button>
+            <button className="small" onClick={onCopy} title={tr("Make a note with every highlight, linking back to its page")}>
+              {tr("Copy to a note")}</button>
             {fromAi > 0 && (
-              <button className="small" onClick={onRemoveAi} title="Take out the highlights and summaries the AI added">
-                Remove AI ones ({fromAi})
-              </button>
+              <button className="small" onClick={onRemoveAi} title={tr("Take out the highlights and summaries the AI added")}>
+                {tr("Remove AI ones ({fromAi})", { fromAi })}</button>
             )}
           </span>
           <ul>
@@ -1048,9 +1028,9 @@ function HighlightsPanel({
               <li key={h.id}>
                 <button className={`hl-item${h.kind === "note" ? " is-note" : ""}`} style={{ borderLeftColor: cssColor(h.rgb) }} onClick={() => onShow(h)}>
                   <span className="muted small">
-                    Page {h.page}
-                    {h.kind === "note" ? " · Summary" : ""}
-                    {h.ai ? " · ✦ AI" : ""}
+                    {tr("Page {page}", { page: h.page })}
+                    {h.kind === "note" ? tr(" · Summary") : ""}
+                    {h.ai ? tr(" · ✦ AI") : ""}
                   </span>
                   {h.text && <span className="hl-item-text">{h.text}</span>}
                   {h.note && <span className={h.kind === "note" ? "hl-item-text" : "hl-item-note"}>{h.note}</span>}
@@ -1060,9 +1040,9 @@ function HighlightsPanel({
           </ul>
         </>
       ) : (
-        <p className="muted small">{loading ? "Looking for highlights…" : "Select some text and pick a colour to highlight it. Highlights you make in other PDF apps show here too."}</p>
+        <p className="muted small">{loading ? tr("Looking for highlights…") : tr("Select some text and pick a colour to highlight it. Highlights you make in other PDF apps show here too.")}</p>
       )}
-      {loading && sorted.length > 0 && <p className="muted small">Still looking through the pages…</p>}
+      {loading && sorted.length > 0 && <p className="muted small">{tr("Still looking through the pages…")}</p>}
     </aside>
   );
 }
@@ -1084,7 +1064,7 @@ function OutlineEntry({ item, onPick, depth }: { item: OutlineItem; onPick: (it:
     <li>
       <div className="pdf-outline-row">
         {kids ? (
-          <button className="pdf-outline-toggle" aria-label={open ? "Collapse" : "Expand"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <button className="pdf-outline-toggle" aria-label={open ? tr("Collapse") : tr("Expand")} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             {open ? "▾" : "▸"}
           </button>
         ) : (
@@ -1204,7 +1184,7 @@ function PdfPage({
           el.className = "pdf-link";
           el.href = "#";
           const url = safeUrl(a.url) ?? safeUrl(a.unsafeUrl);
-          el.title = url ?? "Go to the linked page";
+          el.title = url ?? tr("Go to the linked page");
           Object.assign(el.style, {
             left: `${Math.min(x1, x2)}px`,
             top: `${Math.min(y1, y2)}px`,
@@ -1456,19 +1436,19 @@ function AnnotateModal({
         if (alive.current) setProgress({ done: i + 1, total: plan.batches.length });
       }
       const parts = [
-        doHighlights ? `${highlights} highlight${highlights === 1 ? "" : "s"}` : "",
-        doSummaries ? `${summaries} summar${summaries === 1 ? "y" : "ies"}` : "",
+        doHighlights ? plural(highlights, "{n} highlight", "{n} highlights") : "",
+        doSummaries ? plural(summaries, "{n} summary", "{n} summaries") : "",
       ].filter(Boolean);
       d.toast(
-        `Added ${parts.join(" and ")}${stop.current ? " before stopping" : ""}.` +
-          (missed ? ` ${missed} passage${missed === 1 ? " wasn't" : "s weren't"} found on the page and ${missed === 1 ? "was" : "were"} left out.` : ""),
+        tr("Added {what}", { what: parts.join(tr(" and ")) }) + (stop.current ? tr(" before stopping") : "") + tr(".") +
+          (missed ? (missed === 1 ? tr(" 1 passage wasn't found on the page and was left out.") : tr(" {n} passages weren't found on the page and were left out.", { n: missed })) : ""),
       );
       onClose();
     } catch (e) {
       if (!alive.current) return;
       setError(
         (e instanceof Error ? e.message : String(e)) +
-          (highlights || summaries ? ` What was added before this is kept.` : ""),
+          (highlights || summaries ? tr(" What was added before this is kept.") : ""),
       );
       setProgress(null);
     }
@@ -1476,9 +1456,9 @@ function AnnotateModal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !progress && onClose()}>
-      <div className="modal annotate-modal" role="dialog" aria-label="Annotate with AI">
+      <div className="modal annotate-modal" role="dialog" aria-label={tr("Annotate with AI")}>
         <div className="modal-header">
-          <h2>✦ Annotate {title}</h2>
+          <h2>{tr("✦ Annotate {title}", { title })}</h2>
         </div>
         {progress ? (
           <div className="scan-progress">
@@ -1487,48 +1467,41 @@ function AnnotateModal({
             </div>
             <p className="muted small">
               {progress.done < progress.total
-                ? `Reading ${progress.total > 1 ? `part ${progress.done + 1} of ${progress.total}` : "the pages"}…`
-                : "Saving…"}{" "}
-              Highlights and summaries go into the PDF as each part is done.
-            </p>
+                ? tr("Reading {v0}…", { v0: progress.total > 1 ? `part ${progress.done + 1} of ${progress.total}` : "the pages" })
+                : tr("Saving…")}{" "}
+              {tr("Highlights and summaries go into the PDF as each part is done.")}</p>
             <div className="dialog-buttons">
               <button onClick={() => (stop.current = true)} disabled={stop.current}>
-                Stop after this part
-              </button>
+                {tr("Stop after this part")}</button>
             </div>
           </div>
         ) : (
           <>
             <p className="muted small">
-              The AI marks up the PDF the way a strong student would. Everything it adds is an ordinary highlight or note you can change or remove.
-            </p>
+              {tr("The AI marks up the PDF the way a strong student would. Everything it adds is an ordinary highlight or note you can change or remove.")}</p>
             <label className="checkbox">
               <input type="checkbox" checked={doHighlights} onChange={(e) => setDoHighlights(e.target.checked)} />
               <span>
-                Highlight the key passages{" "}
+                {tr("Highlight the key passages")}{" "}
                 <span className="annotate-legend">
-                  <i style={{ background: cssColor(COLORS.yellow) }} /> main ideas <i style={{ background: cssColor(COLORS.green) }} /> definitions{" "}
-                  <i style={{ background: cssColor(COLORS.blue) }} /> examples and formulas
-                </span>
+                  <i style={{ background: cssColor(COLORS.yellow) }} /> {" "}{tr("main ideas")}{" "}<i style={{ background: cssColor(COLORS.green) }} /> {" "}{tr("definitions")}{" "}
+                  <i style={{ background: cssColor(COLORS.blue) }} /> {" "}{tr("examples and formulas")}</span>
               </span>
             </label>
             <label className="checkbox">
               <input type="checkbox" checked={doSummaries} onChange={(e) => setDoSummaries(e.target.checked)} />
               <span>
-                Summarize each section <span className="annotate-legend">in a note beside its heading</span>
+                {tr("Summarize each section")}{" "}<span className="annotate-legend">{tr("in a note beside its heading")}</span>
               </span>
             </label>
             {n > 1 && (
-              <div className="annotate-range" role="radiogroup" aria-label="Pages">
+              <div className="annotate-range" role="radiogroup" aria-label={tr("Pages")}>
                 <label>
-                  <input type="radio" checked={range === "all"} onChange={() => setRange("all")} /> All {n} pages
-                </label>
+                  <input type="radio" checked={range === "all"} onChange={() => setRange("all")} /> {" "}{tr("All {n} pages", { n })}</label>
                 <label>
-                  <input type="radio" checked={range === "page"} onChange={() => setRange("page")} /> This page ({page})
-                </label>
+                  <input type="radio" checked={range === "page"} onChange={() => setRange("page")} /> {" "}{tr("This page ({page})", { page })}</label>
                 <label>
-                  <input type="radio" checked={range === "some"} onChange={() => setRange("some")} /> Pages
-                  <input
+                  <input type="radio" checked={range === "some"} onChange={() => setRange("some")} /> {" "}{tr("Pages")}<input
                     type="number"
                     min={1}
                     max={n}
@@ -1536,8 +1509,7 @@ function AnnotateModal({
                     onFocus={() => setRange("some")}
                     onChange={(e) => setFrom(Math.max(1, Math.min(n, Number(e.target.value) || 1)))}
                   />
-                  to
-                  <input
+                  {tr("to")}<input
                     type="number"
                     min={1}
                     max={n}
@@ -1551,32 +1523,27 @@ function AnnotateModal({
             {existing > 0 && (
               <label className="checkbox">
                 <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-                Replace the {existing} AI annotation{existing === 1 ? "" : "s"} already on {lo === hi ? "this page" : "these pages"} (ones you changed stay)
-              </label>
+                {tr("Replace the {existing} AI annotation", { existing })}{existing === 1 ? "" : "s"} {" "}{tr("already on")}{" "}{lo === hi ? "this page" : "these pages"} {" "}{tr("(ones you changed stay)")}</label>
             )}
             <p className="muted small annotate-cost">
               {!actions.ai.ready
                 ? actions.ai.problem
                 : nothing
-                  ? "Pick at least one."
+                  ? tr("Pick at least one.")
                   : planError
                     ? planError
                     : !plan
-                      ? "Working out the cost…"
+                      ? tr("Working out the cost…")
                       : !pageCount
-                        ? "None of these pages has text the AI can read. Use Read the text above the pages for scanned pages first."
-                        : `${pageCount} page${pageCount === 1 ? "" : "s"}${plan.batches.length > 1 ? ` in ${plan.batches.length} parts` : ""}. ${
-                            money(plan.cost).startsWith("under") ? `It costs ${money(plan.cost)}` : `It could cost up to ${money(plan.cost)} (usually much less)`
-                          }${
-                            plan.skipped ? `. ${plan.skipped} page${plan.skipped === 1 ? " has" : "s have"} no text and ${plan.skipped === 1 ? "is" : "are"} skipped` : ""
-                          }.`}
-              {overLimit && ` That's more than the ${money(Math.max(0, plan!.remaining ?? 0))} left in your spending limit, so pick fewer pages or raise the limit in Settings.`}
+                        ? tr("None of these pages has text the AI can read. Use Read the text above the pages for scanned pages first.")
+                        : tr("{pageCount} page{v1}{v2}. {v3}{v4}.", { pageCount, v1: pageCount === 1 ? "" : "s", v2: plan.batches.length > 1 ? ` in ${plan.batches.length} parts` : "", v3: isTiny(plan.cost) ? `It costs ${money(plan.cost)}` : `It could cost up to ${money(plan.cost)} (usually much less)`, v4: plan.skipped ? `. ${plan.skipped} page${plan.skipped === 1 ? " has" : "s have"} no text and ${plan.skipped === 1 ? "is" : "are"} skipped` : "" })}
+              {overLimit && tr(" That's more than the {v0} left in your spending limit, so pick fewer pages or raise the limit in Settings.", { v0: money(Math.max(0, plan!.remaining ?? 0)) })}
             </p>
             {error && <p className="ai-error">{error}</p>}
             <div className="dialog-buttons">
-              <button onClick={onClose}>Cancel</button>
+              <button onClick={onClose}>{tr("Cancel")}</button>
               <button className="primary" disabled={!plan || !pageCount || overLimit || nothing} onClick={run}>
-                Annotate {pageCount || ""} page{pageCount === 1 ? "" : "s"}
+                {tr("Annotate")}{" "}{pageCount || ""} {" "}{tr("page")}{pageCount === 1 ? "" : "s"}
               </button>
             </div>
           </>

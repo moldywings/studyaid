@@ -18,6 +18,7 @@ import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr, N_, plural } from "../i18n";
 /** Messages that could cost more than this ask once per chat first. */
 const CONFIRM_ABOVE_USD = 0.1;
 
@@ -40,9 +41,9 @@ interface Message {
 }
 
 const SUGGESTIONS = [
-  "Re-organize the topics in this subject",
-  "Quiz me on this topic",
-  "Make flashcards from this note",
+  N_("Re-organize the topics in this subject"),
+  N_("Quiz me on this topic"),
+  N_("Make flashcards from this note"),
 ];
 
 function message(e: unknown) {
@@ -164,16 +165,16 @@ export default function Assistant({
         const est = await ai.estimateAssistant(turns, library, open, looked);
         if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd) {
           say({
-            text: `This message could take you past your spending limit (${money(Math.max(0, est.remainingUsd))} left), so it wasn't sent. You can raise the limit in Settings.`,
+            text: tr("This message could take you past your spending limit ({v0} left), so it wasn't sent. You can raise the limit in Settings.", { v0: money(Math.max(0, est.remainingUsd)) }),
             error: true,
           });
           return;
         }
         if (round === 0 && est.remainingUsd !== null && est.maxCostUsd > CONFIRM_ABOVE_USD && !confirmedBig.current) {
           const ok = await d.confirm(
-            "Messages here are bigger jobs",
-            `Your whole library outline goes with each message, so one could cost up to ${money(est.maxCostUsd)} (usually much less). You have ${money(est.remainingUsd)} left this month. You won't be asked again in this chat.`,
-            { confirm: "Send" },
+            tr("Messages here are bigger jobs"),
+            tr("Your whole library outline goes with each message, so one could cost up to {v0} (usually much less). You have {v1} left this month. You won't be asked again in this chat.", { v0: money(est.maxCostUsd), v1: money(est.remainingUsd) }),
+            { confirm: tr("Send") },
           );
           if (!ok) {
             setMessages((ms) => ms.filter((m) => m.id !== student.id));
@@ -186,7 +187,7 @@ export default function Assistant({
         if (chat.current !== thisChat) return;
         const looks = r.steps.filter((s) => s.op === "look" && !seen.has(s.path)).slice(0, 8);
         if (looks.length && round < 3) {
-          say({ text: `Looking at ${looks.map((s) => s.path.split("/").pop()).join(", ")}…`, quiet: true });
+          say({ text: tr("Looking at {v0}…", { v0: looks.map((s) => s.path.split("/").pop()).join(", ") }), quiet: true });
           for (const s of looks) {
             seen.add(s.path);
             const body = await lookAt(s.path).catch((e) => `Couldn't open ${s.path}: ${message(e)}`);
@@ -234,13 +235,13 @@ export default function Assistant({
     const r = await applyChanges(changes);
     actions.pathsChanged(r.moves, r.trashed);
     actions.refresh();
-    const n = (k: number) => `${k} change${k === 1 ? "" : "s"}`;
+    const n = (k: number) => plural(k, "{n} change", "{n} changes");
     update(m.id, {
       state: "applied",
       undo: r.undo,
       outcome: r.error
-        ? `Made ${r.done} of ${n(changes.length)}, then stopped: ${r.error}${r.done ? " Undo puts back what was changed." : ""}`
-        : `Done: ${n(r.done)} made.`,
+        ? tr("Made {done} of {total}, then stopped: {error}", { done: r.done, total: n(changes.length), error: r.error }) + (r.done ? tr(" Undo puts back what was changed.") : "")
+        : tr("Done: {n} made.", { n: n(r.done) }),
     });
     if (!r.error) await runNavigation(chosen);
   };
@@ -253,8 +254,8 @@ export default function Assistant({
     update(m.id, {
       state: "undone",
       outcome: r.errors.length
-        ? `Undone, except: ${r.errors.join(" ")} Things moved to the trash are in .studyaid/trash inside your vault.`
-        : "Undone. Your library is back the way it was.",
+        ? tr("Undone, except: {errors} Things moved to the trash are in .studyaid/trash inside your vault.", { errors: r.errors.join(" ") })
+        : tr("Undone. Your library is back the way it was."),
     });
   };
 
@@ -270,16 +271,15 @@ export default function Assistant({
   if (!visible) return <aside className="assistant is-hidden" aria-hidden />;
 
   return (
-    <aside className="assistant" aria-label="Assistant">
+    <aside className="assistant" aria-label={tr("Assistant")}>
       <div className="assistant-header">
-        <strong>✦ Assistant</strong>
+        <strong>{tr("✦ Assistant")}</strong>
         <span className="spacer" />
         {messages.length > 0 && (
-          <button className="link small" onClick={newChat} title="Start over">
-            New chat
-          </button>
+          <button className="link small" onClick={newChat} title={tr("Start over")}>
+            {tr("New chat")}</button>
         )}
-        <button className="icon-button" onClick={onClose} title="Close (Ctrl+J)" aria-label="Close assistant">
+        <button className="icon-button" onClick={onClose} title={tr("Close (Ctrl+J)")} aria-label={tr("Close assistant")}>
           ×
         </button>
       </div>
@@ -287,24 +287,22 @@ export default function Assistant({
       {!status?.ready ? (
         <div className="assistant-body">
           <div className="ai-not-ready">
-            <p>{status?.problem ?? "AI isn't set up yet."}</p>
+            <p>{status?.problem ?? tr("AI isn't set up yet.")}</p>
             <p className="muted small">
-              The assistant uses your own AI account, so you pay your provider directly, with a monthly cap you choose.
-            </p>
+              {tr("The assistant uses your own AI account, so you pay your provider directly, with a monthly cap you choose.")}</p>
             <button className="primary" onClick={onSetup}>
-              Open AI settings
-            </button>
+              {tr("Open AI settings")}</button>
           </div>
         </div>
       ) : (
         <div className="assistant-body" ref={list}>
           {messages.length === 0 && (
             <div className="assistant-intro">
-              <p>Ask for something in your own words. Before anything in your library changes, you'll see the plan and approve it, and you can undo it afterwards.</p>
+              <p>{tr("Ask for something in your own words. Before anything in your library changes, you'll see the plan and approve it, and you can undo it afterwards.")}</p>
               <div className="assistant-suggestions">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s} onClick={() => void send(s)}>
-                    {s}
+                  <button key={s} onClick={() => void send(tr(s))}>
+                    {tr(s)}
                   </button>
                 ))}
               </div>
@@ -322,7 +320,7 @@ export default function Assistant({
               </div>
             ),
           )}
-          {working && <div className="assistant-msg is-assistant is-working">Thinking…</div>}
+          {working && <div className="assistant-msg is-assistant is-working">{tr("Thinking…")}</div>}
         </div>
       )}
 
@@ -338,7 +336,7 @@ export default function Assistant({
             ref={input}
             value={draft}
             rows={2}
-            placeholder="Ask or tell the assistant…"
+            placeholder={tr("Ask or tell the assistant…")}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -348,8 +346,7 @@ export default function Assistant({
             }}
           />
           <button className="primary" type="submit" disabled={working || !draft.trim()}>
-            Send
-          </button>
+            {tr("Send")}</button>
         </form>
       )}
     </aside>
@@ -388,7 +385,7 @@ function Plan({
             )}
             {s.step.op === "append_note" || (s.step.op === "create_note" && s.step.text.trim()) ? (
               <details>
-                <summary className="muted small">Text</summary>
+                <summary className="muted small">{tr("Text")}</summary>
                 <pre className="assistant-text">{s.step.text.trim()}</pre>
               </details>
             ) : null}
@@ -413,26 +410,25 @@ function Plan({
                 )}
               </div>
             ) : null}
-            {s.problem && m.ticked![i] && <div className="small ai-error">Can't do this: {s.problem}.</div>}
+            {s.problem && m.ticked![i] && <div className="small ai-error">{tr("Can't do this: {problem}.", { problem: s.problem })}</div>}
           </li>
         ))}
       </ol>
       {proposed && (
         <div className="assistant-plan-buttons">
-          <button onClick={onCancel}>Cancel</button>
+          <button onClick={onCancel}>{tr("Cancel")}</button>
           <button className="primary" disabled={!ready} onClick={onApply}>
-            {ready === 1 ? "Make this change" : `Make ${ready} changes`}
+            {ready === 1 ? tr("Make this change") : tr("Make {ready} changes", { ready })}
           </button>
         </div>
       )}
-      {m.state === "applying" && <p className="muted small">Making changes…</p>}
-      {m.state === "undoing" && <p className="muted small">Undoing…</p>}
-      {m.state === "cancelled" && <p className="muted small">Cancelled. Nothing was changed.</p>}
+      {m.state === "applying" && <p className="muted small">{tr("Making changes…")}</p>}
+      {m.state === "undoing" && <p className="muted small">{tr("Undoing…")}</p>}
+      {m.state === "cancelled" && <p className="muted small">{tr("Cancelled. Nothing was changed.")}</p>}
       {m.outcome && <p className={`small${/stopped|except/.test(m.outcome) ? " ai-error" : " muted"}`}>{m.outcome}</p>}
       {m.state === "applied" && hasChanges && !!m.undo?.length && (
         <button className="small" onClick={onUndo}>
-          Undo
-        </button>
+          {tr("Undo")}</button>
       )}
     </div>
   );

@@ -33,6 +33,7 @@ pub mod stats;
 pub mod tutor;
 pub mod vault;
 pub mod weak;
+pub mod worksheets;
 
 pub use error::{Error, Result};
 pub use vault::Vault;

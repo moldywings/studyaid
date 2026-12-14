@@ -60,6 +60,11 @@ import type {
   LessonInfo,
   Material,
   TutorPrompt,
+  TextbookProblem,
+  Worksheet,
+  WorksheetAnswer,
+  WorksheetItem,
+  WorksheetQuestion,
 } from "./types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -184,7 +189,7 @@ export const api = {
     path: string;
     correct: boolean;
     score?: number;
-    mode: "quiz" | "exam" | "graded";
+    mode: "quiz" | "exam" | "graded" | "worksheet";
     exam?: string;
     why?: string;
     myAnswer?: string;
@@ -204,6 +209,14 @@ export const api = {
   /** For a graded paper: the exam uploaded earlier that holds its answer key (null for none). */
   setExamKeyExam: (path: string, keyExam: string | null) => call<ExamSet>("set_exam_key_exam", { path, keyExam }),
   examRuns: () => call<ExamRun[]>("exam_runs"),
+  createWorksheet: (topic: string, name: string, items: WorksheetItem[]) => call<Worksheet>("create_worksheet", { topic, name, items }),
+  listWorksheets: (topic: string) => call<Worksheet[]>("list_worksheets", { topic }),
+  readWorksheet: (path: string) => call<Worksheet>("read_worksheet", { path }),
+  /** Records a grading in the worksheet's note (results as Markdown). */
+  saveWorksheetResults: (path: string, score: number, total: number, results: string) =>
+    call<Worksheet>("save_worksheet_results", { path, score, total, results }),
+  /** Copies a vault file to a place on the computer outside the vault. */
+  exportFile: (path: string, dest: string) => call<void>("export_file", { path, dest }),
 
   /** Writes a topic, with everything in it, to a shared-topic file at `dest`. */
   exportPack: (topic: string, dest: string) => call<ExportResult>("export_pack", { topic, dest }),
@@ -254,7 +267,7 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_questions", { material, topic, count, kinds }),
   generateQuestions: (material: string, topic: string, count: number, kinds: QuestionKind[]) =>
     call<{ questions: QuestionFields[]; costUsd: number }>("ai_generate_questions", { material, topic, count, kinds }),
-  gradeWritten: (answers: { question: string; expected: string; given: string }[]) =>
+  gradeWritten: (answers: { question: string; expected: string; given: string; language?: string | null }[]) =>
     call<{ grades: Grade[]; costUsd: number }>("ai_grade_written", { answers }),
   gradePhoto: (question: string, expected: string, photos: { mediaType: string; data: string }[]) =>
     call<Grade & { transcription: string; costUsd: number }>("ai_grade_photo", { question, expected, photos }),
@@ -269,6 +282,14 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_modeled", { examples, topics, count }),
   modeledQuestions: (examples: ExampleQuestion[], topics: string[], count: number) =>
     call<{ questions: ExamQuestion[]; costUsd: number }>("ai_modeled_questions", { examples, topics, count }),
+  estimateWorksheet: (questions: WorksheetQuestion[], work: ExamPart) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_worksheet", { questions, work }),
+  gradeWorksheet: (questions: WorksheetQuestion[], work: ExamPart) =>
+    call<{ answers: WorksheetAnswer[]; costUsd: number }>("ai_grade_worksheet", { questions, work }),
+  estimateTextbook: (book: string, topics: string[], pages: ExamPart, count: number) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_textbook", { book, topics, pages, count }),
+  textbookProblems: (book: string, topics: string[], pages: ExamPart, count: number) =>
+    call<{ problems: TextbookProblem[]; costUsd: number }>("ai_textbook_problems", { book, topics, pages, count }),
   estimateAssistant: (turns: AssistantTurn[], library: string, open: string, looked = "") =>
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_assistant", { turns, library, open, looked }),
   assistant: (turns: AssistantTurn[], library: string, open: string, looked = "") =>
@@ -389,6 +410,14 @@ export const dialogs = {
     const { open } = await import("@tauri-apps/plugin-dialog");
     const r = await open({ multiple: false, title: "Add a shared topic", filters: [{ name: "StudyAid shared topic", extensions: ["studypack"] }] });
     return typeof r === "string" ? r : null;
+  },
+  /** Where to save a copy of a file the app made, such as a worksheet PDF. Null in the browser preview. */
+  async saveAs(title: string, name: string, extension: string, kind: string): Promise<string | null> {
+    if (!inTauri) return null;
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const r = await save({ title, defaultPath: name, filters: [{ name: kind, extensions: [extension] }] });
+    if (!r) return null;
+    return r.toLowerCase().endsWith(`.${extension}`) ? r : `${r}.${extension}`;
   },
   async pickFiles(title: string, extensions: string[]): Promise<string[]> {
     if (!inTauri) return [];

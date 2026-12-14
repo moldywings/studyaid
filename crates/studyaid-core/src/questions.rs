@@ -35,6 +35,10 @@
 //!   Placeholders can hold whole expressions such as `{{2*a}}`. The app makes
 //!   fresh numbers each time and checks answers itself.
 //!
+//! - `code`: the student writes code. `## Answer` holds a model solution in
+//!   a fenced code block, and the `language` property names the language
+//!   (`python`, `cpp`, ...). Grading needs AI, or the student marks it.
+//!
 //! Every kind may have a `## Explanation`, shown after a wrong answer.
 
 use std::collections::HashMap;
@@ -58,6 +62,7 @@ pub enum QuestionKind {
     ShortAnswer,
     FillBlank,
     Template,
+    Code,
 }
 
 impl QuestionKind {
@@ -68,6 +73,7 @@ impl QuestionKind {
             QuestionKind::ShortAnswer => "short-answer",
             QuestionKind::FillBlank => "fill-blank",
             QuestionKind::Template => "template",
+            QuestionKind::Code => "code",
         }
     }
 
@@ -84,6 +90,7 @@ impl QuestionKind {
                 "short-answer" | "short" | "written" => QuestionKind::ShortAnswer,
                 "fill-blank" | "fill-in-the-blank" | "cloze" => QuestionKind::FillBlank,
                 "template" | "templated" | "problem" => QuestionKind::Template,
+                "code" | "coding" | "programming" | "write-code" => QuestionKind::Code,
                 _ => return None,
             },
         )
@@ -91,7 +98,7 @@ impl QuestionKind {
 
     /// Whether the app can mark it without AI.
     pub fn grades_offline(self) -> bool {
-        self != QuestionKind::ShortAnswer
+        !matches!(self, QuestionKind::ShortAnswer | QuestionKind::Code)
     }
 }
 
@@ -128,6 +135,8 @@ pub struct Question {
     pub exam: Option<String>,
     /// The question's number on the exam paper, such as "4" or "4b".
     pub number: Option<String>,
+    /// For a code question: the programming language, such as "python".
+    pub language: Option<String>,
 }
 
 /// What the editor sends when a question is created or changed.
@@ -160,6 +169,9 @@ pub struct QuestionInput {
     pub covers: Option<String>,
     #[serde(default)]
     pub number: Option<String>,
+    /// For a code question: the programming language.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 pub const DEFAULT_DECIMALS: u32 = 2;
@@ -289,6 +301,7 @@ impl Question {
             created: None,
             exam: None,
             number: None,
+            language: clean_language(g.language.as_deref()),
         }
     }
 
@@ -301,7 +314,7 @@ impl Question {
         let section = |k: &str| sections.get(k).cloned().unwrap_or_default();
         let choices = parse_choices(&section("choices"));
         let variables = list_items(&section("variables"));
-        let answer = section("answer");
+        let mut answer = section("answer");
         let kind = doc
             .get_str("kind")
             .and_then(|k| QuestionKind::from_id(&k))
@@ -322,6 +335,9 @@ impl Question {
             doc.get_str(key)
                 .and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok())
         };
+        if kind == QuestionKind::Code {
+            answer = unfence(&answer);
+        }
         let location = paths::parent(paths::parent(path));
         let (topic, exam) = match crate::exams::exam_owner(location) {
             Some(owner) => (
@@ -353,6 +369,11 @@ impl Question {
                 .get_str("number")
                 .map(|n| n.trim().to_string())
                 .filter(|n| !n.is_empty()),
+            language: if kind == QuestionKind::Code {
+                clean_language(doc.get_str("language").as_deref())
+            } else {
+                None
+            },
         })
     }
 
@@ -404,7 +425,7 @@ impl Question {
                 inst.prompt = fill_placeholders(&self.prompt, &vars)?;
                 inst.explanation = fill_placeholders(&self.explanation, &vars)?;
             }
-            QuestionKind::ShortAnswer => {}
+            QuestionKind::ShortAnswer | QuestionKind::Code => {}
         }
         Ok(inst)
     }
@@ -448,7 +469,7 @@ impl Question {
                 Some(false) => "False".into(),
                 None => self.answer.clone(),
             },
-            QuestionKind::ShortAnswer => self.answer.clone(),
+            QuestionKind::ShortAnswer | QuestionKind::Code => self.answer.clone(),
             QuestionKind::FillBlank => blanks(&self.prompt)
                 .iter()
                 .map(|alts| alts.first().cloned().unwrap_or_default())
@@ -519,7 +540,7 @@ impl Question {
                     },
                 )
             }
-            QuestionKind::ShortAnswer => None,
+            QuestionKind::ShortAnswer | QuestionKind::Code => None,
         };
         Ok(Grade {
             correct,
@@ -574,7 +595,7 @@ impl Question {
                     self.expected(seed)?;
                 }
             }
-            QuestionKind::ShortAnswer => {}
+            QuestionKind::ShortAnswer | QuestionKind::Code => {}
         }
         Ok(())
     }
@@ -958,6 +979,41 @@ pub fn hash(s: &str) -> u64 {
     h
 }
 
+/// A language name as written in a code fence: lower case, one word
+/// (`C++` becomes `cpp`, `C#` becomes `csharp`).
+pub fn clean_language(lang: Option<&str>) -> Option<String> {
+    let l = lang?.trim().trim_start_matches("```").trim().to_ascii_lowercase();
+    let l = match l.as_str() {
+        "c++" | "cplusplus" | "c plus plus" => "cpp".to_string(),
+        "c#" | "c sharp" => "csharp".to_string(),
+        "js" | "node" | "nodejs" => "javascript".to_string(),
+        "ts" => "typescript".to_string(),
+        "py" | "python3" => "python".to_string(),
+        "shell" | "sh" | "terminal" => "bash".to_string(),
+        _ => l.split_whitespace().next().unwrap_or("").to_string(),
+    };
+    let ok = !l.is_empty() && l.len() <= 20 && l.chars().all(|c| c.is_ascii_alphanumeric() || "+#-_.".contains(c));
+    ok.then_some(l)
+}
+
+/// Code without the fence around it, if the whole text is one fenced block.
+pub fn unfence(text: &str) -> String {
+    let t = text.trim();
+    for fence in ["~~~~", "```", "~~~"] {
+        if let Some(rest) = t.strip_prefix(fence) {
+            if let Some(body) = rest.strip_suffix(fence) {
+                if let Some(nl) = body.find('\n') {
+                    let inner = &body[nl + 1..];
+                    if !inner.contains(&format!("\n{fence}")) {
+                        return inner.trim_end_matches(['\n', '\r']).to_string();
+                    }
+                }
+            }
+        }
+    }
+    text.trim_matches('\n').to_string()
+}
+
 fn slug(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars() {
@@ -1010,6 +1066,14 @@ fn body_of(input: &QuestionInput) -> String {
             section(&mut s, "Answer", a);
         }
         QuestionKind::ShortAnswer => section(&mut s, "Answer", &input.answer),
+        QuestionKind::Code => {
+            let code = unfence(&input.answer);
+            if !code.trim().is_empty() {
+                let lang = clean_language(input.language.as_deref()).unwrap_or_default();
+                let fence = if code.contains("```") { "~~~~" } else { "```" };
+                section(&mut s, "Answer", &format!("{fence}{lang}\n{}\n{fence}", code.trim_end()));
+            }
+        }
         QuestionKind::FillBlank => {}
         QuestionKind::Template => {
             let bullets = |lines: &[String]| {
@@ -1170,6 +1234,10 @@ impl Vault {
             doc.remove("decimals");
             doc.remove("unit");
         }
+        match clean_language(input.language.as_deref()) {
+            Some(l) if input.kind == QuestionKind::Code => doc.set("language", l),
+            _ => doc.remove("language"),
+        }
         doc.body = body_of(input);
         // Check the question as it will be read back, before writing it.
         let check = Question::from_markdown(&rel, &doc.to_markdown())?;
@@ -1286,7 +1354,29 @@ mod tests {
             source: None,
             covers: None,
             number: None,
+            language: None,
         }
+    }
+
+    #[test]
+    fn code_questions_keep_their_language_and_solution() {
+        let (_d, v, today) = setup();
+        let mut i = input("Physics", QuestionKind::Code, "Write a function `double(x)` that returns twice x.");
+        i.answer = "```python\ndef double(x):\n    return 2 * x\n```".into();
+        i.language = Some("Python3".into());
+        let q = v.save_question(&i, today).unwrap();
+        assert_eq!(q.kind, QuestionKind::Code);
+        assert_eq!(q.language.as_deref(), Some("python"));
+        assert_eq!(q.answer, "def double(x):\n    return 2 * x");
+        let text = std::fs::read_to_string(v.abs(&q.path).unwrap()).unwrap();
+        assert!(text.contains("language: python"));
+        assert!(text.contains("## Answer\n```python\ndef double(x):"));
+        // Graded by AI or the student, like a short answer.
+        let g = q.grade(1, &Response { text: "def double(x): return x+x".into(), ..Default::default() }).unwrap();
+        assert_eq!(g.correct, None);
+        assert_eq!(g.expected, "def double(x):\n    return 2 * x");
+        assert_eq!(clean_language(Some("C++")).as_deref(), Some("cpp"));
+        assert_eq!(QuestionKind::from_id("coding"), Some(QuestionKind::Code));
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 import type { AiSettings, Card, CardInput, DeckSummary, Hit, ModelInfo, ProviderKind, Rating, Schedule, Settings, TreeNode } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
-import type { ExamGroup, ExamPart, ExamRun, ExamSet, KeyQuestion, QuestionFields, QuestionInput, Response } from "./types";
+import type { ExamGroup, ExamPart, ExamRun, ExamSet, KeyQuestion, QuestionFields, QuestionInput, Response, Worksheet } from "./types";
 import * as Q from "./mockQuestions";
 import * as G from "./mockGraph";
 import { tutorCommands } from "./mockTutor";
@@ -219,6 +219,10 @@ function seed() {
       "- [ ] Make cards for organelles #todo",
       "",
       "%% This comment is hidden when reading. %%",
+      "",
+      "## Textbook pages",
+      "",
+      "- [[Biology Textbook.pdf#page=3-6]]",
     ].join("\n"),
   );
   put("Biology/Cell Biology/Lecture 3 - The Cell Cycle.pdf", samplePdf());
@@ -257,6 +261,8 @@ function seed() {
     "Math/Calculus 2/Exponential growth.md",
     "# Exponential growth\n\nWhen a population grows at a rate proportional to its size, $\\frac{dN}{dt} = kN$, so $N = N_0 e^{kt}$. The doubling time is $T = \\ln 2 / k$. Bacteria cells dividing in a dish are the classic example: the population doubles every doubling time until growth slows.\n",
   );
+  put("Programming/Programming.md", "# Programming\n");
+  put("Programming/Python/Python.md", "# Python\n\nLists, loops, functions and strings in Python 3.\n\n```python\ndef greet(name):\n    return f\"Hello, {name}!\"\n```\n");
   card("Math/Calculus 1", "power-rule", "What is $\\frac{d}{dx} x^n$?", "$n x^{n-1}$");
 }
 seed();
@@ -278,7 +284,7 @@ function children(dir: string): TreeNode[] {
     if (!d || parent(d) !== dir) continue;
     const name = base(d);
     if (name === "Cards" || name === "Questions" || name === "Attachments" || name === "Lessons") continue;
-    if (name === "Exams" && [...dirs].some((x) => Q.examOwner(x) !== null && x.startsWith(`${d}/`))) continue;
+    if (name === "Exams" && [...dirs].some((x) => (Q.examOwner(x) !== null || /\/Exams\/Worksheets\/[^/]+$/.test(x)) && x.startsWith(`${d}/`))) continue;
     const note = files.has(join(d, `${name}.md`)) ? join(d, `${name}.md`) : undefined;
     const cardCount = [...files.keys()].filter((f) => parent(f) === join(d, "Cards")).length;
     topics.push({ name, path: d, kind: "topic", note, cardCount, children: children(d) });
@@ -481,6 +487,27 @@ function examRuns(): ExamRun[] {
 // Which files of each uploaded exam are the paper and the key (the desktop
 // app keeps this in the exam's note).
 const examFiles = new Map<string, { paper: string[]; key: string[] }>();
+
+function readWorksheet(path: string): Worksheet {
+  const name = base(path);
+  const note = `${path}/${name}.md`;
+  const text = (files.get(note) as string | undefined) ?? "";
+  const prop = (k: string) => new RegExp(`\\n${k}: (.*)`).exec(text)?.[1]?.trim() ?? null;
+  const items = [...text.matchAll(/^ {2}- (.+)#(\d+)$/gm)].map((m) => ({ path: m[1], seed: Number(m[2]) }));
+  const inside = [...files.keys()].filter((f) => parent(f) === path && f !== note).sort();
+  return {
+    path,
+    name,
+    topic: path.replace(/\/Exams\/Worksheets\/[^/]+$/, ""),
+    created: prop("created"),
+    note,
+    items,
+    pdf: inside.find((f) => f === `${path}/${name}.pdf`) ?? null,
+    solved: inside.filter((f) => f !== `${path}/${name}.pdf`),
+    graded: prop("graded"),
+    score: prop("score"),
+  };
+}
 
 function readExam(path: string): ExamSet {
   const name = base(path);
@@ -877,6 +904,38 @@ const commands: Record<string, (a: any) => unknown> = {
     if (!dirs.has(path) || Q.examOwner(path) === null) fail(`${path} was not found`);
     return readExam(path);
   },
+  create_worksheet: ({ topic, name, items }: { topic: string; name: string; items: { path: string; seed: number }[] }) => {
+    const n = name.trim();
+    if (!n || /[\\/:*?"<>|#^[\]]/.test(n)) fail(`invalid name: ${name}`);
+    if (!items.length) fail("A worksheet needs at least one question.");
+    const path = `${topic}/Exams/Worksheets/${n}`;
+    if (dirs.has(path)) fail(`${path} already exists`);
+    mkdirs(path);
+    files.set(
+      `${path}/${n}.md`,
+      `---\ntype: worksheet\ncreated: ${today()}\nquestions:\n${items.map((i) => `  - ${i.path}#${i.seed}`).join("\n")}\n---\n# ${n}\n\nA worksheet of ${items.length} questions from [[${base(topic)}]].\n`,
+    );
+    return readWorksheet(path);
+  },
+  list_worksheets: ({ topic }: { topic: string }) =>
+    [...dirs]
+      .filter((d) => parent(d) === `${topic}/Exams/Worksheets`)
+      .map(readWorksheet)
+      .sort((a, b) => (b.created ?? "").localeCompare(a.created ?? "") || b.name.localeCompare(a.name)),
+  read_worksheet: ({ path }: { path: string }) => {
+    if (!dirs.has(path)) fail(`${path} was not found`);
+    return readWorksheet(path);
+  },
+  save_worksheet_results: ({ path, score, total, results }: { path: string; score: number; total: number; results: string }) => {
+    const w = readWorksheet(path);
+    let text = (files.get(w.note) as string) ?? "";
+    text = text.replace(/\ngraded: .*|\nscore: .*/g, "").replace(/\n---\n/, `\ngraded: ${today()}\nscore: ${Math.round(score * 10) / 10} / ${total}\n---\n`);
+    const at = text.indexOf("\n## Results");
+    if (at >= 0) text = text.slice(0, at);
+    files.set(w.note, `${text.trimEnd()}\n\n## Results (${today()})\n\n${results.trim()}\n`);
+    return readWorksheet(path);
+  },
+  export_file: () => undefined,
   create_exam: ({ topic, name, group }: { topic: string; name: string; group: ExamGroup }) => {
     const n = name.trim();
     if (!n || /[\\/:*?"<>|#^[\]]/.test(n)) fail(`invalid name: ${name}`);
@@ -1272,6 +1331,60 @@ const aiCommands: Record<string, (a: any) => unknown> = {
       return { number: String((i % examples.length) + 1), topic: e.topic, kind: "short-answer", prompt: `(New, like ${e.label}) ${e.prompt.replace(/\d+/g, (d) => String(Number(d) + i + 1))}`, choices: [], answer: e.answer || "Preview answer", explanation: "Preview: modeled on a past exam problem.", variables: [], conditions: [], decimals: null, unit: null };
     });
     return { questions, costUsd: aiCharge(0.01) };
+  },
+  ai_estimate_worksheet: ({ questions }: { questions: unknown[] }) => {
+    aiReady();
+    return { maxCostUsd: 0.004 * questions.length + 0.02, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // The preview can't read handwriting: it marks about two in three right.
+  ai_grade_worksheet: async ({ questions }: { questions: { number: string; kind: string; choices: string[]; blanks: number; expected: string }[] }) => {
+    aiReady();
+    await wait(800);
+    const answers = questions.map((q, i) => {
+      const right = i % 3 !== 1;
+      const choice = q.kind === "true-false" ? [right ? q.expected : q.expected === "True" ? "False" : "True"] : [];
+      if (q.kind === "multiple-choice") {
+        const at = q.choices.findIndex((c) => q.expected.split("; ").includes(c));
+        choice.push(String.fromCharCode(65 + (right ? Math.max(0, at) : (at + 1) % Math.max(1, q.choices.length))));
+      }
+      return {
+        number: q.number,
+        answer: right ? q.expected : "(preview) a different answer",
+        working: "",
+        choices: choice,
+        blanks: q.kind === "fill-blank" ? (right ? q.expected.split("; ") : ["?"]) : [],
+        score: right ? 1 : 0.3,
+        correct: right,
+        expected: q.expected,
+        feedback: right ? "Preview: looks right." : "Preview: in the desktop app your AI reads your handwriting and says where it went wrong.",
+      };
+    });
+    return { answers, costUsd: aiCharge(0.02) };
+  },
+  ai_estimate_textbook: ({ count }: { count: number }) => {
+    aiReady();
+    return { maxCostUsd: 0.01 * count + 0.02, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  ai_textbook_problems: async ({ topics, count, pages }: { topics: string[]; count: number; pages: { text: string } }) => {
+    aiReady();
+    await wait(600);
+    const pageNos = [...pages.text.matchAll(/page (\d+)/g)].map((m) => Number(m[1]));
+    const problems = Array.from({ length: Math.min(count, 4) }, (_, i) => ({
+      number: `${pageNos[0] ?? 1}.${i + 1}`,
+      page: pageNos[i % Math.max(1, pageNos.length)] ?? 1,
+      topic: topics[0] ?? "",
+      kind: i % 2 ? "short-answer" : "true-false",
+      prompt: i % 2 ? `(Preview: problem ${i + 1} copied from the book) Describe what happens in this stage of the cell cycle.` : `(Preview: problem ${i + 1} copied from the book) Cells grow between divisions.`,
+      choices: [],
+      answer: i % 2 ? "The cell copies its DNA and grows." : "True",
+      explanation: "Preview: in the desktop app this is the book's own problem and answer.",
+      variables: [],
+      conditions: [],
+      decimals: null,
+      unit: null,
+      language: null,
+    }));
+    return { problems, costUsd: aiCharge(0.01) };
   },
   ai_grade_photo: async () => {
     aiReady();

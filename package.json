@@ -20,6 +20,7 @@
     "@types/d3-force": "^3.0.10",
     "abcjs": "^6.7.3",
     "d3-force": "^3.0.1",
+    "html-to-image": "^1.11.13",
     "jszip": "^3.10.2",
     "katex": "^0.19.1",
     "mammoth": "^1.13.0",

@@ -669,6 +669,7 @@ mod tests {
             source: None,
             covers: covers.map(Into::into),
             number: Some(number.into()),
+            language: None,
         }
     }
 

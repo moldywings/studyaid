@@ -247,7 +247,7 @@ export function parseQuestion(fs: MockFs, path: string): Question {
     kind: (props.kind as QuestionKind) ?? "short-answer",
     prompt: prompt.join("\n").trim(),
     choices,
-    answer: get("answer"),
+    answer: props.kind === "code" ? unfence(get("answer")) : get("answer"),
     explanation: get("explanation"),
     variables: items("variables"),
     conditions: items("conditions"),
@@ -255,7 +255,14 @@ export function parseQuestion(fs: MockFs, path: string): Question {
     unit: props.unit || null,
     source: props.source || null,
     created: props.created || null,
+    language: props.kind === "code" ? props.language || null : null,
   };
+}
+
+/** Code without the fence around it, if the whole text is one fenced block. */
+export function unfence(text: string) {
+  const m = /^(```+|~~~+)[^\n]*\n([\s\S]*?)\n?\1\s*$/.exec(text.trim());
+  return m ? m[2] : text.trim();
 }
 
 function body(q: QuestionFields) {
@@ -266,6 +273,7 @@ function body(q: QuestionFields) {
   if (q.kind === "multiple-choice") section("Choices", q.choices.filter((c) => c.text.trim()).map((c) => `- [${c.correct ? "x" : " "}] ${c.text.trim()}`).join("\n"));
   if (q.kind === "true-false") section("Answer", parseBool(q.answer) ? "True" : parseBool(q.answer) === false ? "False" : "");
   if (q.kind === "short-answer") section("Answer", q.answer);
+  if (q.kind === "code" && q.answer.trim()) section("Answer", `\`\`\`${q.language ?? ""}\n${unfence(q.answer)}\n\`\`\``);
   if (q.kind === "template") {
     section("Variables", q.variables.filter((v) => v.trim()).map((v) => `- ${v.trim()}`).join("\n"));
     section("Conditions", q.conditions.filter((v) => v.trim()).map((v) => `- ${v.trim()}`).join("\n"));
@@ -297,6 +305,7 @@ export function writeQuestion(fs: MockFs, input: QuestionInput & { id?: string; 
     examOwner(input.topic) !== null && input.number ? `number: "${input.number}"` : "",
     input.kind === "template" ? `decimals: ${input.decimals ?? 2}` : "",
     input.kind === "template" && input.unit ? `unit: ${input.unit}` : "",
+    input.kind === "code" && input.language ? `language: ${input.language.trim().toLowerCase()}` : "",
   ].filter(Boolean);
   const text = `---\n${props.join("\n")}\n---\n${body(input)}`;
   const prev = fs.files.get(path);
@@ -373,6 +382,30 @@ export function seedQuestions(fs: MockFs) {
     kind: "short-answer",
     prompt: "Why does a muscle cell have more mitochondria than a skin cell?",
     answer: "Muscle cells use much more energy, so they need more mitochondria to make ATP.",
+  });
+  add("Programming/Python", {
+    kind: "code",
+    language: "python",
+    prompt: "Write a function `count_vowels(s)` that returns how many vowels (a, e, i, o, u, upper or lower case) are in the string `s`.\n\n```python\ncount_vowels(\"Hello World\")  # 3\n```",
+    answer: "def count_vowels(s):\n    return sum(1 for ch in s.lower() if ch in \"aeiou\")",
+    explanation: "Lower-case the string once, then count the characters that are vowels.",
+  });
+  add("Programming/Python", {
+    kind: "short-answer",
+    prompt: "What does this code print?\n\n```python\nnums = [3, 1, 4, 1, 5]\nprint(sorted(set(nums))[:3])\n```",
+    answer: "[1, 3, 4]",
+    explanation: "`set` removes the repeated 1, `sorted` gives [1, 3, 4, 5], and `[:3]` keeps the first three.",
+  });
+  add("Programming/Python", {
+    kind: "multiple-choice",
+    prompt: "What is the value of `x` after this runs?\n\n```python\nx = 10\nfor i in range(3):\n    x -= i\n```",
+    choices: [
+      { text: "7", correct: true },
+      { text: "4", correct: false },
+      { text: "10", correct: false },
+      { text: "1", correct: false },
+    ],
+    explanation: "`range(3)` is 0, 1, 2, so x becomes 10 − 0 − 1 − 2 = 7.",
   });
   add("Math/Calculus 1", {
     kind: "template",

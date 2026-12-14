@@ -396,6 +396,9 @@ export function GenerateQuestionsModal({
                         {(q.kind === "true-false" || q.kind === "short-answer") && (
                           <p className="muted small">{tr("Answer: {answer}", { answer: q.answer })}</p>
                         )}
+                        {q.kind === "code" && q.answer && (
+                          <Markdown text={`${tr("Model solution:")}\n\n\`\`\`${q.language ?? ""}\n${q.answer}\n\`\`\``} sourcePath={req.topic} />
+                        )}
                         {q.kind === "template" && (
                           <p className="muted small mono">
                             {q.variables.join(" · ")} → {q.answer}

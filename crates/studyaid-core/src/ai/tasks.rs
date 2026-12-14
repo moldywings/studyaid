@@ -244,6 +244,9 @@ pub struct GeneratedQuestion {
     pub decimals: Option<u32>,
     #[serde(default)]
     pub unit: Option<String>,
+    /// For a code question: the programming language.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 fn questions_schema() -> Value {
@@ -255,7 +258,7 @@ fn questions_schema() -> Value {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "kind": {"type": "string", "enum": ["multiple-choice", "true-false", "short-answer", "fill-blank", "template"]},
+                        "kind": {"type": "string", "enum": ["multiple-choice", "true-false", "short-answer", "fill-blank", "template", "code"]},
                         "prompt": {"type": "string"},
                         "choices": {
                             "type": "array",
@@ -271,9 +274,10 @@ fn questions_schema() -> Value {
                         "variables": {"type": "array", "items": {"type": "string"}},
                         "conditions": {"type": "array", "items": {"type": "string"}},
                         "decimals": {"type": "integer"},
-                        "unit": {"type": "string"}
+                        "unit": {"type": "string"},
+                        "language": {"type": "string"}
                     },
-                    "required": ["kind", "prompt", "choices", "answer", "explanation", "variables", "conditions", "decimals", "unit"],
+                    "required": ["kind", "prompt", "choices", "answer", "explanation", "variables", "conditions", "decimals", "unit", "language"],
                     "additionalProperties": false
                 }
             }
@@ -301,9 +305,12 @@ Kinds, and which fields each uses (leave the others empty: "" or [] or 0):
   - Formulas use + - * / ^ ( ), comparisons, and sqrt, abs, sin, cos, tan (radians), sind, cosd, tand (degrees), asin, acos, atan, ln, log10, log(x, base), exp, round(x, places), floor, ceil, min, max, gcd, lcm, pi and e.
   - Choose ranges that give sensible, realistic numbers, and add conditions to rule out impossible cases such as dividing by zero.
   - In "explanation", show the method using placeholders, as in "Speed = {{d}} / {{t}} = {{d/t}} km/h."
+- "code": the student writes code in a code box. "prompt" says exactly what to write (a function, a few lines, a command or a query), with its inputs and expected behavior, and any starter code or example in a fenced code block. "answer" is a correct, idiomatic solution: just the code, with no fence around it. "language" is the language in lower case, as in a code fence: "python", "cpp", "c", "java", "javascript", "typescript", "csharp", "sql", "bash" and so on. Use "code" only for programming material. Every other kind leaves "language" "".
+
+When the material is about programming (a language such as Python or C++, an algorithm, a library, the command line, SQL), test it the way a programming course does: mix "code" questions that ask for a short function, a few lines or a command with questions about reading code: show a short snippet (under about 15 lines) in a fenced code block with its language, and ask what it prints or returns ("short-answer", "fill-blank" or "multiple-choice"), what it does in words ("short-answer"), or where the bug is and how to fix it. Snippets must be correct and runnable as shown unless the question is about a bug, and an output asked for must be exactly what the code prints.
 
 Answer with JSON only, in exactly this shape:
-{"questions": [{"kind": "...", "prompt": "...", "choices": [{"text": "...", "correct": false}], "answer": "...", "explanation": "...", "variables": [], "conditions": [], "decimals": 0, "unit": ""}]}"#;
+{"questions": [{"kind": "...", "prompt": "...", "choices": [{"text": "...", "correct": false}], "answer": "...", "explanation": "...", "variables": [], "conditions": [], "decimals": 0, "unit": "", "language": ""}]}"#;
 
 pub fn questions_request(
     material: &str,
@@ -320,13 +327,16 @@ pub fn questions_request(
             "short-answer",
             "fill-blank",
             "template",
+            "code",
         ];
     }
-    let template_note = if kinds.contains(&"template") {
-        " Use \"template\" only for problems that involve calculating a number."
-    } else {
-        ""
-    };
+    let mut template_note = String::new();
+    if kinds.contains(&"template") {
+        template_note.push_str(" Use \"template\" only for problems that involve calculating a number.");
+    }
+    if kinds.contains(&"code") {
+        template_note.push_str(" Use \"code\" only if the material is about programming.");
+    }
     ChatRequest {
         system: graphs::with_guide(QUESTIONS_SYSTEM),
         user: format!(
@@ -350,6 +360,12 @@ fn clean_question(q: &mut GeneratedQuestion) {
     q.variables.retain(|v| !v.trim().is_empty());
     q.conditions.retain(|c| !c.trim().is_empty());
     q.unit = q.unit.take().filter(|u| !u.trim().is_empty());
+    if q.kind == QuestionKind::Code {
+        q.language = crate::questions::clean_language(q.language.as_deref());
+        q.answer = crate::questions::unfence(&q.answer);
+    } else {
+        q.language = None;
+    }
     if q.kind != QuestionKind::Template {
         q.variables.clear();
         q.conditions.clear();
@@ -500,14 +516,17 @@ Kinds, and which fields each uses (leave the others empty: "" or [] or 0):
 - "true-false": "answer" is "True" or "False".
 - "fill-blank": the blank is written in "prompt" as {{answer}}, with accepted alternatives separated by |.
 - "template": a question whose answer is one number. "answer" is that number, or a plain calculation such as 3/4; "variables" and "conditions" stay empty; "decimals" is how many decimal places it should be checked to (0 for whole numbers); "unit" is its unit, or "".
+- "code": a question that asks the student to write code (a function, a program, a command or a query). "answer" is the key's code with no fence around it; "language" is its language in lower case ("python", "cpp", "java", "sql"...). Code shown in a question goes in a fenced code block with its language, exactly as printed.
 - "short-answer": anything else, such as an explanation, a proof, several values or a multi-step answer. "answer" is the model answer from the key, including the key's working.
+
+Every kind but "code" leaves "language" "".
 
 "topic" is the topic from the list that the question tests, copied exactly, or "" if none fits.
 
 Use Markdown, and LaTeX between $...$ (inline) or $$...$$ (display) for math.
 
 Answer with JSON only, in exactly this shape:
-{"questions": [{"number": "1", "topic": "...", "kind": "...", "prompt": "...", "choices": [{"text": "...", "correct": false}], "answer": "...", "explanation": "...", "variables": [], "conditions": [], "decimals": 0, "unit": ""}]}"#;
+{"questions": [{"number": "1", "topic": "...", "kind": "...", "prompt": "...", "choices": [{"text": "...", "correct": false}], "answer": "...", "explanation": "...", "variables": [], "conditions": [], "decimals": 0, "unit": "", "language": ""}]}"#;
 
 /// Reads an uploaded exam and its answer key into questions. `topics` are
 /// the topics a question can be filed under.
@@ -624,33 +643,7 @@ pub fn parse_exam_questions(text: &str, topics: &[String], existing: &[KeyQuesti
         if q.prompt.is_empty() {
             continue;
         }
-        if Question::preview(q).validate().is_err() {
-            if q.kind == QuestionKind::MultipleChoice {
-                let letters = "ABCDEFGHIJ".chars();
-                let listed: Vec<String> = q
-                    .choices
-                    .iter()
-                    .zip(letters)
-                    .map(|(c, l)| format!("{l}. {}", c.text))
-                    .collect();
-                if q.answer.is_empty() {
-                    q.answer = q
-                        .choices
-                        .iter()
-                        .filter(|c| c.correct)
-                        .map(|c| c.text.clone())
-                        .collect::<Vec<_>>()
-                        .join("; ");
-                }
-                if !listed.is_empty() {
-                    q.prompt = format!("{}\n\n{}", q.prompt, listed.join("\n"));
-                }
-            } else if q.kind == QuestionKind::FillBlank {
-                q.prompt = q.prompt.replace("{{", "").replace("}}", "");
-            }
-            q.kind = QuestionKind::ShortAnswer;
-            clean_question(q);
-        }
+        make_markable(q);
         e.number = e.number.trim().trim_end_matches(['.', ')']).trim().to_string();
         e.my_answer = e.my_answer.trim().to_string();
         e.feedback = e.feedback.trim().to_string();
@@ -726,7 +719,7 @@ pub fn modeled_request(examples: &[ExampleQuestion], topics: &[String], count: u
     let kinds_at = QUESTIONS_SYSTEM.find("Kinds, and which fields").unwrap_or(0);
     let kinds_end = QUESTIONS_SYSTEM.find("Answer with JSON only").unwrap_or(QUESTIONS_SYSTEM.len());
     let system = graphs::with_guide(&format!(
-        "{MODELED_SYSTEM}{}Answer with JSON only, in exactly this shape:\n{{\"questions\": [{{\"number\": \"1\", \"topic\": \"...\", \"kind\": \"...\", \"prompt\": \"...\", \"choices\": [{{\"text\": \"...\", \"correct\": false}}], \"answer\": \"...\", \"explanation\": \"...\", \"variables\": [], \"conditions\": [], \"decimals\": 0, \"unit\": \"\"}}]}}",
+        "{MODELED_SYSTEM}{}Answer with JSON only, in exactly this shape:\n{{\"questions\": [{{\"number\": \"1\", \"topic\": \"...\", \"kind\": \"...\", \"prompt\": \"...\", \"choices\": [{{\"text\": \"...\", \"correct\": false}}], \"answer\": \"...\", \"explanation\": \"...\", \"variables\": [], \"conditions\": [], \"decimals\": 0, \"unit\": \"\", \"language\": \"\"}}]}}",
         &QUESTIONS_SYSTEM[kinds_at..kinds_end]
     ));
     let mut used = 0;
@@ -823,13 +816,18 @@ pub struct WrittenAnswer {
     #[serde(default)]
     pub expected: String,
     pub given: String,
+    /// When the answer is code: its language.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 const GRADE_SYSTEM: &str = "You grade a student's answers to practice questions.
 
 For each answer, decide how much of it is right, from 0 (wrong or blank) to 1 (fully right). Judge the meaning, not the wording: different phrasing, spelling slips and extra correct detail are fine. Compare against the model answer when there is one, but accept other correct answers too. An answer counts as correct when its score is 0.7 or more.
 
-Write feedback to the student in one to three sentences: what was right, what was missing or wrong, and the key point to remember. Use Markdown, and LaTeX between $...$ for math.
+When the student's answer is code, judge whether it would compile or run and do what was asked, for the inputs the question implies: accept any correct approach, naming and style, and take off only a little for a slip that doesn't change what it does (a missing semicolon or import). Code that wouldn't work, or gives wrong results for some inputs, is mostly wrong; say which line or case fails.
+
+Write feedback to the student in one to three sentences: what was right, what was missing or wrong, and the key point to remember. Use Markdown, and LaTeX between $...$ for math; put code in backticks or a fenced code block.
 
 Answer with JSON only, in exactly this shape, with one grade per answer in the same order:
 {\"grades\": [{\"score\": 0.5, \"correct\": false, \"feedback\": \"...\"}]}";
@@ -866,8 +864,14 @@ pub fn grade_request(answers: &[WrittenAnswer]) -> ChatRequest {
         } else {
             a.expected.trim().to_string()
         };
+        let code = a
+            .language
+            .as_deref()
+            .and_then(|l| crate::questions::clean_language(Some(l)))
+            .map(|l| format!(" code=\"{l}\""))
+            .unwrap_or_default();
         user.push_str(&format!(
-            "\n<answer number=\"{}\">\n<question>\n{}\n</question>\n<model_answer>\n{expected}\n</model_answer>\n<student_answer>\n{}\n</student_answer>\n</answer>\n",
+            "\n<answer number=\"{}\"{code}>\n<question>\n{}\n</question>\n<model_answer>\n{expected}\n</model_answer>\n<student_answer>\n{}\n</student_answer>\n</answer>\n",
             i + 1,
             a.question.trim(),
             a.given.trim(),
@@ -995,6 +999,342 @@ pub fn parse_photo_grade(text: &str) -> Result<PhotoGrade, String> {
     })
 }
 
+// ---- Worksheets -----------------------------------------------------------
+
+/// One question on a worksheet, as it was printed, with its right answer.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorksheetQuestion {
+    /// Its number on the worksheet.
+    pub number: String,
+    pub kind: QuestionKind,
+    /// The question as printed (template numbers filled in, blanks numbered).
+    pub prompt: String,
+    /// Multiple choice: the choices as printed, in order (A, B, C...).
+    #[serde(default)]
+    pub choices: Vec<String>,
+    /// Fill in the blank: how many blanks.
+    #[serde(default)]
+    pub blanks: usize,
+    pub expected: String,
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+/// What the AI read and judged for one worksheet question.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorksheetAnswer {
+    pub number: String,
+    /// The student's final answer, as written ("" if blank).
+    pub answer: String,
+    /// Their working, briefly ("" if none).
+    #[serde(default)]
+    pub working: String,
+    /// Multiple choice and true/false: the letters (or True/False) marked.
+    #[serde(default)]
+    pub choices: Vec<String>,
+    /// Fill in the blank: what was written in each blank, in order.
+    #[serde(default)]
+    pub blanks: Vec<String>,
+    #[serde(flatten)]
+    pub grade: Grade,
+}
+
+const WORKSHEET_SYSTEM: &str = r#"You grade a student's worksheet. The app printed it; the student worked on it on paper or a tablet, and the pictures attached are their solved pages, in order. The questions, as printed and numbered, and their correct answers are listed in <questions>.
+
+For every question in the list, find the student's work for it by its number and report:
+- "number": the question's number, as listed.
+- "answer": the student's final answer, as written (use LaTeX between $...$ for math, and keep code exactly as written, with its line breaks). "" if they left it blank.
+- "working": their working or reasoning, briefly, or "".
+- "choices": for multiple choice, the letters they circled, ticked or wrote ("B", or several for "select all"); for true/false, "True" or "False". [] otherwise or if none is marked.
+- "blanks": for fill in the blank, what they wrote in each numbered blank, in order. [] otherwise.
+- "score": from 0 to 1. Compare with the correct answer and judge the meaning, not the wording; accept other correct answers. For a problem with working, check the steps too: partial credit for a sound method with a slip, little for a right answer with no valid working when working was needed. Code is right when it would run and do what was asked; take off only a little for a slip that doesn't change what it does. Blank or unreadable is 0.
+- "correct": true when the score is 0.7 or more.
+- "feedback": one to three sentences to the student: what was right, where it goes wrong (the first wrong step, or the line of code at fault) and the key point. If you couldn't find or read their work for it, say so.
+
+Report every listed question once, in order, even if you can't find its work. Don't grade anything that isn't listed.
+
+Answer with JSON only, in exactly this shape:
+{"answers": [{"number": "1", "answer": "...", "working": "...", "choices": [], "blanks": [], "score": 0.5, "correct": false, "feedback": "..."}]}"#;
+
+fn worksheet_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "answers": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "number": {"type": "string"},
+                        "answer": {"type": "string"},
+                        "working": {"type": "string"},
+                        "choices": {"type": "array", "items": {"type": "string"}},
+                        "blanks": {"type": "array", "items": {"type": "string"}},
+                        "score": {"type": "number"},
+                        "correct": {"type": "boolean"},
+                        "feedback": {"type": "string"}
+                    },
+                    "required": ["number", "answer", "working", "choices", "blanks", "score", "correct", "feedback"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["answers"],
+        "additionalProperties": false
+    })
+}
+
+/// Grades a solved worksheet from pictures of its pages. `work` is any text
+/// the uploaded files had, which says where each picture comes from.
+pub fn worksheet_grade_request(questions: &[WorksheetQuestion], work: ExamPart) -> ChatRequest {
+    let mut listed = String::new();
+    for q in questions {
+        let mut block = format!(
+            "<question number=\"{}\" kind=\"{}\"{}>\n{}\n",
+            q.number.trim(),
+            q.kind.id(),
+            q.language
+                .as_deref()
+                .and_then(|l| crate::questions::clean_language(Some(l)))
+                .map(|l| format!(" language=\"{l}\""))
+                .unwrap_or_default(),
+            q.prompt.trim()
+        );
+        for (i, c) in q.choices.iter().enumerate() {
+            let letter = (b'A' + (i as u8).min(25)) as char;
+            block.push_str(&format!("{letter}. {}\n", c.trim()));
+        }
+        if q.blanks > 0 {
+            block.push_str(&format!("({} numbered blanks)\n", q.blanks));
+        }
+        let expected = if q.expected.trim().is_empty() { "(none given)" } else { q.expected.trim() };
+        block.push_str(&format!("<correct_answer>\n{expected}\n</correct_answer>\n</question>\n\n"));
+        listed.push_str(&block);
+    }
+    let pictures = work.images.len();
+    let text = work.text.trim();
+    ChatRequest {
+        system: WORKSHEET_SYSTEM.into(),
+        user: format!(
+            "<questions>\n{listed}</questions>\n\nThe student's solved worksheet is in the {pictures} attached picture{}, in order.{}",
+            if pictures == 1 { "" } else { "s" },
+            if text.is_empty() { String::new() } else { format!("\n\n<uploaded_files>\n{text}\n</uploaded_files>") }
+        ),
+        max_tokens: (2_000 + 450 * questions.len() as u32).min(32_000),
+        json_schema: Some(worksheet_schema()),
+        quick: false,
+        images: work.images,
+    }
+}
+
+/// Reads the grades, one per question in `questions` order; a question the
+/// model left out counts as not found (score 0).
+pub fn parse_worksheet_grades(text: &str, questions: &[WorksheetQuestion]) -> Result<Vec<WorksheetAnswer>, String> {
+    #[derive(Deserialize)]
+    struct One {
+        #[serde(default)]
+        number: String,
+        #[serde(default)]
+        answer: String,
+        #[serde(default)]
+        working: String,
+        #[serde(default)]
+        choices: Vec<String>,
+        #[serde(default)]
+        blanks: Vec<String>,
+        #[serde(default)]
+        score: f64,
+        #[serde(default)]
+        correct: bool,
+        #[serde(default)]
+        feedback: String,
+    }
+    #[derive(Deserialize)]
+    struct Answer {
+        answers: Vec<One>,
+    }
+    let a: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid grading JSON ({e})"))?;
+    if a.answers.is_empty() {
+        return Err("no answers were found on the worksheet".into());
+    }
+    let norm = |n: &str| n.trim().trim_end_matches(['.', ')']).trim().to_ascii_lowercase();
+    let mut out = Vec::new();
+    for (i, q) in questions.iter().enumerate() {
+        let found = a
+            .answers
+            .iter()
+            .find(|x| norm(&x.number) == norm(&q.number))
+            .or_else(|| a.answers.get(i).filter(|x| x.number.trim().is_empty()));
+        out.push(match found {
+            Some(x) => WorksheetAnswer {
+                number: q.number.clone(),
+                answer: x.answer.trim().to_string(),
+                working: x.working.trim().to_string(),
+                choices: x.choices.iter().map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect(),
+                blanks: x.blanks.iter().map(|b| b.trim().to_string()).collect(),
+                grade: Grade {
+                    expected: q.expected.clone(),
+                    ..clean_grade(x.score, x.correct, x.feedback.clone())
+                },
+            },
+            None => WorksheetAnswer {
+                number: q.number.clone(),
+                answer: String::new(),
+                working: String::new(),
+                choices: vec![],
+                blanks: vec![],
+                grade: Grade {
+                    correct: Some(false),
+                    score: 0.0,
+                    expected: q.expected.clone(),
+                    feedback: "Your work for this question wasn't found on the pages you uploaded.".into(),
+                },
+            },
+        });
+    }
+    Ok(out)
+}
+
+// ---- Problems from a textbook ---------------------------------------------
+
+/// Most problems copied from a textbook in one request.
+pub const MAX_TEXTBOOK_PROBLEMS: u32 = 25;
+
+/// A problem printed in a textbook, copied as a question.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextbookProblem {
+    /// The book's number for it ("3.12", "Exercise 4"), or "".
+    #[serde(default)]
+    pub number: String,
+    /// The page it's printed on (0 when unknown).
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub topic: String,
+    #[serde(flatten)]
+    pub question: GeneratedQuestion,
+}
+
+const TEXTBOOK_SYSTEM: &str = r#"You copy practice problems out of a student's textbook, so their exams can use only the book's own problems.
+
+You get the text of some pages of the book (scanned pages come as pictures). Copy the problems the book itself sets for students: exercises, problems, review and practice questions, "check your understanding" and end-of-section or end-of-chapter questions. Don't copy worked examples whose solution is printed right after them, and don't write problems of your own. Keep each problem's wording, numbers and choices as printed; fix only obvious scanning errors. When problems share a setup (a passage, table, figure or "Problems 3 to 5 use..."), repeat what each needs in its prompt. If one depends on a figure, redraw graphs and charts with a "plot" or "chart" block (see "Drawing graphs and charts" below), and describe any other figure in square brackets. Code shown in a problem goes in a fenced code block with its language.
+
+Spread your picks over the pages and kinds of problem, and prefer ones whose answer can be checked. Take each answer from the book's answer section or solutions when they are in the pages given; otherwise work it out yourself and begin the explanation with "Not in the book's answers." Keep explanations short.
+
+"number" is the book's number for the problem as printed ("12", "3.4", "Review 7"), or "". "page" is the page number it's printed on, from the page markers in the text. "topic" is the topic from the list that it tests, copied exactly, or "".
+
+"#;
+
+/// Asks for up to `count` problems copied from the pages in `pages`.
+pub fn textbook_request(book: &str, topics: &[String], pages: ExamPart, count: u32) -> ChatRequest {
+    let count = count.clamp(1, MAX_TEXTBOOK_PROBLEMS);
+    let kinds_at = QUESTIONS_SYSTEM.find("Kinds, and which fields").unwrap_or(0);
+    let kinds_end = QUESTIONS_SYSTEM.find("Answer with JSON only").unwrap_or(QUESTIONS_SYSTEM.len());
+    let system = graphs::with_guide(&format!(
+        "{TEXTBOOK_SYSTEM}{}Answer with JSON only, in exactly this shape:\n{{\"questions\": [{{\"number\": \"3.4\", \"page\": 41, \"topic\": \"...\", \"kind\": \"...\", \"prompt\": \"...\", \"choices\": [{{\"text\": \"...\", \"correct\": false}}], \"answer\": \"...\", \"explanation\": \"...\", \"variables\": [], \"conditions\": [], \"decimals\": 0, \"unit\": \"\", \"language\": \"\"}}]}}",
+        &QUESTIONS_SYSTEM[kinds_at..kinds_end]
+    ));
+    let mut schema = exam_schema(false);
+    let item = &mut schema["properties"]["questions"]["items"];
+    item["properties"]["page"] = json!({"type": "integer"});
+    item["required"].as_array_mut().expect("required is a list").insert(0, json!("page"));
+    let topic_list = topics
+        .iter()
+        .map(|t| format!("- {}", t.trim_matches('/')))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let pictures = pages.images.len();
+    let mut user = format!(
+        "Topics:\n{topic_list}\n\nCopy up to {count} problems from these pages of {book}. Fewer is fine if the pages have fewer.\n\n<textbook_pages>\n{}\n</textbook_pages>\n",
+        pages.text.trim()
+    );
+    if pictures > 0 {
+        user.push_str(&format!(
+            "\n{pictures} scanned page{} attached as pictures, in order; the text says which page each is.\n",
+            if pictures == 1 { " is" } else { "s are" }
+        ));
+    }
+    ChatRequest {
+        system,
+        user,
+        max_tokens: 2_000 + 700 * count,
+        json_schema: Some(schema),
+        quick: false,
+        images: pages.images,
+    }
+}
+
+/// Reads the copied problems. Like an uploaded exam's, one that can't be
+/// marked automatically becomes a short answer rather than being dropped.
+pub fn parse_textbook(text: &str, topics: &[String], max: u32) -> Result<Vec<TextbookProblem>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        questions: Vec<TextbookProblem>,
+    }
+    let answer: Answer = serde_json::from_str(strip_fence(text))
+        .map_err(|e| format!("the answer wasn't valid question JSON ({e})"))?;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for mut p in answer.questions {
+        let q = &mut p.question;
+        q.variables.clear();
+        q.conditions.clear();
+        clean_question(q);
+        if q.prompt.is_empty() || !seen.insert(q.prompt.to_lowercase()) {
+            continue;
+        }
+        make_markable(q);
+        p.number = p.number.trim().trim_end_matches(['.', ')']).trim().to_string();
+        let t = p.topic.trim().trim_matches('/');
+        p.topic = topics.iter().find(|x| x.as_str() == t).cloned().unwrap_or_default();
+        out.push(p);
+        if out.len() >= max.clamp(1, MAX_TEXTBOOK_PROBLEMS) as usize {
+            break;
+        }
+    }
+    if out.is_empty() {
+        return Err("no problems were found on those pages".into());
+    }
+    Ok(out)
+}
+
+/// Turns a copied question the app couldn't mark (a multiple choice with
+/// no right choice, a fill-in with no blanks) into a short answer.
+fn make_markable(q: &mut GeneratedQuestion) {
+    if Question::preview(q).validate().is_ok() {
+        return;
+    }
+    if q.kind == QuestionKind::MultipleChoice {
+        let letters = "ABCDEFGHIJ".chars();
+        let listed: Vec<String> = q
+            .choices
+            .iter()
+            .zip(letters)
+            .map(|(c, l)| format!("{l}. {}", c.text))
+            .collect();
+        if q.answer.is_empty() {
+            q.answer = q
+                .choices
+                .iter()
+                .filter(|c| c.correct)
+                .map(|c| c.text.clone())
+                .collect::<Vec<_>>()
+                .join("; ");
+        }
+        if !listed.is_empty() {
+            q.prompt = format!("{}\n\n{}", q.prompt, listed.join("\n"));
+        }
+    } else if q.kind == QuestionKind::FillBlank {
+        q.prompt = q.prompt.replace("{{", "").replace("}}", "");
+    }
+    q.kind = QuestionKind::ShortAnswer;
+    clean_question(q);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1076,11 +1416,13 @@ mod tests {
                 question: "Q1".into(),
                 expected: "A1".into(),
                 given: "a1".into(),
+                language: None,
             },
             WrittenAnswer {
                 question: "Q2".into(),
                 expected: String::new(),
                 given: "?".into(),
+                language: None,
             },
         ];
         let r = grade_request(&answers);
@@ -1280,4 +1622,67 @@ mod tests {
         assert_eq!(qs[3].question.kind, QuestionKind::ShortAnswer);
         assert_eq!(qs[3].question.answer, "water moves");
     }
+    #[test]
+    fn worksheet_grades_line_up_with_the_questions() {
+        let qs = vec![
+            WorksheetQuestion { number: "1".into(), kind: QuestionKind::MultipleChoice, prompt: "Pick".into(), choices: vec!["x".into(), "y".into()], blanks: 0, expected: "y".into(), language: None },
+            WorksheetQuestion { number: "2".into(), kind: QuestionKind::Code, prompt: "Write add".into(), choices: vec![], blanks: 0, expected: "def add(a, b): return a + b".into(), language: Some("Python".into()) },
+            WorksheetQuestion { number: "3".into(), kind: QuestionKind::ShortAnswer, prompt: "Why?".into(), choices: vec![], blanks: 0, expected: "".into(), language: None },
+        ];
+        let r = worksheet_grade_request(&qs, ExamPart { text: String::new(), images: vec![] });
+        assert!(r.user.contains("A. x\nB. y"));
+        assert!(r.user.contains("kind=\"code\" language=\"python\""));
+        let g = parse_worksheet_grades(
+            r#"{"answers":[{"number":"2.","answer":"def add(a,b): return a+b","working":"","choices":[],"blanks":[],"score":0.9,"correct":true,"feedback":"Good."},{"number":"1","answer":"B","working":"","choices":["B"],"blanks":[],"score":1,"correct":true,"feedback":""}]}"#,
+            &qs,
+        )
+        .unwrap();
+        assert_eq!(g.len(), 3);
+        assert_eq!(g[0].choices, vec!["B".to_string()]);
+        assert_eq!(g[1].grade.correct, Some(true));
+        assert_eq!(g[1].grade.expected, "def add(a, b): return a + b");
+        assert_eq!(g[2].grade.correct, Some(false), "a question left out counts as not found");
+        assert!(parse_worksheet_grades(r#"{"answers":[]}"#, &qs).is_err());
+    }
+
+    #[test]
+    fn textbook_problems_are_copied_and_kept_markable() {
+        let topics = vec!["Physics/Motion".to_string()];
+        let r = textbook_request("Physics.pdf", &topics, ExamPart { text: "--- page 41 ---\n1. A car...".into(), images: vec![] }, 100);
+        assert!(r.user.contains("up to 25 problems"));
+        assert!(r.json_schema.unwrap()["properties"]["questions"]["items"]["required"].as_array().unwrap().contains(&json!("page")));
+        let ps = parse_textbook(
+            r#"{"questions":[
+                {"number":"3.4.","page":41,"topic":"Physics/Motion","kind":"multiple-choice","prompt":"Which is a vector?","choices":[{"text":"Speed","correct":false},{"text":"Velocity","correct":false}],"answer":"","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":"","language":""},
+                {"number":"5","page":42,"topic":"Nope","kind":"template","prompt":"A car goes 100 km in 2 h. Speed?","choices":[],"answer":"50","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":"km/h","language":""}
+            ]}"#,
+            &topics,
+            10,
+        )
+        .unwrap();
+        assert_eq!(ps.len(), 2);
+        assert_eq!(ps[0].number, "3.4");
+        assert_eq!(ps[0].page, 41);
+        assert_eq!(ps[0].question.kind, QuestionKind::ShortAnswer, "no right choice: kept as a short answer");
+        assert!(ps[0].question.prompt.contains("B. Velocity"));
+        assert_eq!(ps[1].topic, "");
+    }
+
+    #[test]
+    fn programming_material_gets_code_questions() {
+        let r = questions_request("Python lists", "Python", 5, &[]);
+        assert!(r.user.contains("code") && r.system.contains("\"code\": the student writes code"));
+        let qs = parse_questions(
+            r#"{"questions":[{"kind":"code","prompt":"Write a function that doubles x.","choices":[],"answer":"```python\ndef double(x):\n    return 2 * x\n```","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":"","language":"Python"},
+            {"kind":"short-answer","prompt":"What does `print(1+1)` print?","choices":[],"answer":"2","explanation":"","variables":[],"conditions":[],"decimals":0,"unit":"","language":"python"}]}"#,
+            5,
+        )
+        .unwrap();
+        assert_eq!(qs[0].language.as_deref(), Some("python"));
+        assert_eq!(qs[0].answer, "def double(x):\n    return 2 * x");
+        assert_eq!(qs[1].language, None);
+        let g = grade_request(&[WrittenAnswer { question: "Q".into(), expected: "A".into(), given: "B".into(), language: Some("C++".into()) }]);
+        assert!(g.user.contains("code=\"cpp\""));
+    }
+
 }

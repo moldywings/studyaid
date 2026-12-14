@@ -214,7 +214,7 @@ export interface GeneratedCard {
 
 export type ExplainStyle = "simpler" | "example" | "analogy";
 
-export type QuestionKind = "multiple-choice" | "true-false" | "short-answer" | "fill-blank" | "template";
+export type QuestionKind = "multiple-choice" | "true-false" | "short-answer" | "fill-blank" | "template" | "code";
 
 export const QUESTION_KINDS: { id: QuestionKind; label: string }[] = [
   { id: "multiple-choice", label: N_("Multiple choice") },
@@ -222,6 +222,24 @@ export const QUESTION_KINDS: { id: QuestionKind; label: string }[] = [
   { id: "short-answer", label: N_("Short answer") },
   { id: "fill-blank", label: N_("Fill in the blank") },
   { id: "template", label: N_("Math problem (new numbers each time)") },
+  { id: "code", label: N_("Write code (programming topics)") },
+];
+
+/** Languages offered for code questions (any other name works too). */
+export const CODE_LANGUAGES: { id: string; label: string }[] = [
+  { id: "python", label: "Python" },
+  { id: "cpp", label: "C++" },
+  { id: "c", label: "C" },
+  { id: "java", label: "Java" },
+  { id: "javascript", label: "JavaScript" },
+  { id: "typescript", label: "TypeScript" },
+  { id: "csharp", label: "C#" },
+  { id: "go", label: "Go" },
+  { id: "rust", label: "Rust" },
+  { id: "sql", label: "SQL" },
+  { id: "bash", label: "Bash" },
+  { id: "r", label: "R" },
+  { id: "matlab", label: "MATLAB" },
 ];
 
 export interface Choice {
@@ -240,6 +258,8 @@ export interface QuestionFields {
   conditions: string[];
   decimals: number | null;
   unit: string | null;
+  /** For a code question: its programming language, such as "python". */
+  language?: string | null;
 }
 
 export interface Question extends QuestionFields {
@@ -859,4 +879,54 @@ export interface ServiceKey {
   name: "tavily" | "brave" | "exa" | "deepgram";
   label: string;
   storage: "system" | "sessionOnly" | null;
+}
+
+/** One question on a worksheet, and the version of it that was printed. */
+export interface WorksheetItem {
+  path: string;
+  seed: number;
+}
+
+/** A quiz printed to solve on paper, kept in `<topic>/Exams/Worksheets/<name>/`. */
+export interface Worksheet {
+  path: string;
+  name: string;
+  topic: string;
+  created: string | null;
+  note: string;
+  items: WorksheetItem[];
+  /** The blank worksheet PDF, once made. */
+  pdf: string | null;
+  /** Solved work that was uploaded. */
+  solved: string[];
+  graded: string | null;
+  /** "7.5 / 10" from the last grading. */
+  score: string | null;
+}
+
+/** A worksheet question as printed, sent with the solved pages for grading. */
+export interface WorksheetQuestion {
+  number: string;
+  kind: QuestionKind;
+  prompt: string;
+  choices: string[];
+  blanks: number;
+  expected: string;
+  language: string | null;
+}
+
+/** What the AI read on the solved worksheet for one question, and its grade. */
+export interface WorksheetAnswer extends Grade {
+  number: string;
+  answer: string;
+  working: string;
+  choices: string[];
+  blanks: string[];
+}
+
+/** A practice problem copied out of a textbook. */
+export interface TextbookProblem extends QuestionFields {
+  number: string;
+  page: number;
+  topic: string;
 }

@@ -106,6 +106,7 @@ fn question(topic: &str, kind: QuestionKind, prompt: &str) -> QuestionInput {
         source: None,
         covers: None,
         number: None,
+        language: None,
     }
 }
 

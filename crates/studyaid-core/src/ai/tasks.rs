@@ -219,6 +219,73 @@ pub fn explain_request(passage: &str, context: &str, style: ExplainStyle) -> Cha
     }
 }
 
+// ---- Diagrams ---------------------------------------------------------------
+
+const DIAGRAM_SYSTEM: &str = "You draw one diagram for a student's notes, from their description, as a Mermaid block (see \"Drawing graphs, charts and diagrams\" below; only the diagram part applies).
+
+Answer with only the diagram: one fenced code block with the language \"mermaid\", nothing before or after it. Pick the kind that fits (usually a flowchart; a mindmap for how ideas branch from one topic; a timeline for dates). If the student gives a diagram to change, keep what they didn't ask to change. Be accurate: use the surrounding note for the facts and the student's own terms, and fix steps that are plainly wrong.";
+
+/// Asks for a Mermaid diagram from a description, optionally changing an
+/// existing one and using the note around it for context.
+pub fn diagram_request(description: &str, current: &str, context: &str) -> ChatRequest {
+    let current = current.trim();
+    let current = if current.is_empty() {
+        String::new()
+    } else {
+        format!("\n\nThe diagram so far, to change:\n<diagram>\n{current}\n</diagram>")
+    };
+    let context = context.trim();
+    let context = if context.is_empty() {
+        String::new()
+    } else {
+        // The note can be long; its start says what it's about.
+        let cut: String = context.chars().take(12_000).collect();
+        format!("\n\nThe note it goes in:\n<note>\n{cut}\n</note>")
+    };
+    ChatRequest {
+        system: graphs::with_guide(DIAGRAM_SYSTEM),
+        user: format!("Draw: {}{current}{context}", description.trim()),
+        max_tokens: 2_000,
+        json_schema: None,
+        quick: true,
+        images: vec![],
+    }
+}
+
+/// The Mermaid source in a model's answer: the first mermaid block, or the
+/// whole answer when it's bare Mermaid.
+pub fn parse_diagram(text: &str) -> Result<String, String> {
+    let t = text.trim();
+    let body = if let Some(at) = t.find("```") {
+        let rest = &t[at + 3..];
+        let rest = rest.split_once('\n').map(|(_, r)| r).unwrap_or("");
+        rest.split("```").next().unwrap_or("")
+    } else {
+        t
+    };
+    let body = body.trim_matches('\n').trim_end();
+    let first = body.trim_start().split_whitespace().next().unwrap_or("");
+    const KINDS: [&str; 12] = [
+        "flowchart",
+        "graph",
+        "mindmap",
+        "timeline",
+        "sequenceDiagram",
+        "stateDiagram",
+        "stateDiagram-v2",
+        "classDiagram",
+        "erDiagram",
+        "journey",
+        "pie",
+        "gantt",
+    ];
+    if KINDS.contains(&first) {
+        Ok(body.to_string())
+    } else {
+        Err("it didn't contain a diagram".into())
+    }
+}
+
 // ---- Practice questions ---------------------------------------------------
 
 pub const MAX_QUESTIONS: u32 = 20;
@@ -507,7 +574,7 @@ The answer key is an exam the student uploaded earlier; its problems are listed 
 
 const EXAM_SYSTEM: &str = r#"You turn a student's exam or quiz, and its answer key, into questions for their study app, so they can take it again and have it graded.
 
-Copy every question on the paper, in order. Keep the wording, numbers and choices as printed; fix only obvious scanning errors. Make one entry for each part that has its own answer, numbered as on the paper ("3", "3b", "4ii"). When parts share a setup (a passage, table or scenario), repeat what each part needs in its prompt. If a question shows a graph of functions or a chart of data, redraw it with a "plot" or "chart" block (see "Drawing graphs and charts" below), reading the functions, points and axis ranges off the paper as closely as you can. If it depends on any other diagram or picture you can't reproduce, describe what it shows in the prompt, in square brackets. Leave out instructions to the candidate, mark allocations and blank answer lines.
+Copy every question on the paper, in order. Keep the wording, numbers and choices as printed; fix only obvious scanning errors. Make one entry for each part that has its own answer, numbered as on the paper ("3", "3b", "4ii"). When parts share a setup (a passage, table or scenario), repeat what each part needs in its prompt. If a question shows a graph of functions or a chart of data, redraw it with a "plot" or "chart" block (see "Drawing graphs, charts and diagrams" below), reading the functions, points and axis ranges off the paper as closely as you can. If it shows a flowchart, tree or other boxes-and-arrows diagram, redraw it with a "mermaid" block. If it depends on any other diagram or picture you can't reproduce, describe what it shows in the prompt, in square brackets. Leave out instructions to the candidate, mark allocations and blank answer lines.
 
 Take each answer from the answer key, matched by question number. If the key has no answer for a question, or there is no key, work out the answer yourself and begin the explanation with "Not in the answer key." Keep explanations short: why the answer is right, using the key's working when it shows some.
 
@@ -1221,7 +1288,7 @@ pub struct TextbookProblem {
 
 const TEXTBOOK_SYSTEM: &str = r#"You copy practice problems out of a student's textbook, so their exams can use only the book's own problems.
 
-You get the text of some pages of the book (scanned pages come as pictures). Copy the problems the book itself sets for students: exercises, problems, review and practice questions, "check your understanding" and end-of-section or end-of-chapter questions. Don't copy worked examples whose solution is printed right after them, and don't write problems of your own. Keep each problem's wording, numbers and choices as printed; fix only obvious scanning errors. When problems share a setup (a passage, table, figure or "Problems 3 to 5 use..."), repeat what each needs in its prompt. If one depends on a figure, redraw graphs and charts with a "plot" or "chart" block (see "Drawing graphs and charts" below), and describe any other figure in square brackets. Code shown in a problem goes in a fenced code block with its language.
+You get the text of some pages of the book (scanned pages come as pictures). Copy the problems the book itself sets for students: exercises, problems, review and practice questions, "check your understanding" and end-of-section or end-of-chapter questions. Don't copy worked examples whose solution is printed right after them, and don't write problems of your own. Keep each problem's wording, numbers and choices as printed; fix only obvious scanning errors. When problems share a setup (a passage, table, figure or "Problems 3 to 5 use..."), repeat what each needs in its prompt. If one depends on a figure, redraw graphs and charts with a "plot" or "chart" block and flowcharts or trees with a "mermaid" block (see "Drawing graphs, charts and diagrams" below), and describe any other figure in square brackets. Code shown in a problem goes in a fenced code block with its language.
 
 Spread your picks over the pages and kinds of problem, and prefer ones whose answer can be checked. Take each answer from the book's answer section or solutions when they are in the pages given; otherwise work it out yourself and begin the explanation with "Not in the book's answers." Keep explanations short.
 
@@ -1685,4 +1752,21 @@ mod tests {
         assert!(g.user.contains("code=\"cpp\""));
     }
 
+    #[test]
+    fn diagrams_come_out_of_the_answer() {
+        let fenced =
+            "Here you go:\n\n```mermaid\nflowchart TD\n  A[\"x\"] --> B[\"y\"]\n```\nDone.";
+        assert_eq!(
+            parse_diagram(fenced).unwrap(),
+            "flowchart TD\n  A[\"x\"] --> B[\"y\"]"
+        );
+        assert_eq!(
+            parse_diagram("mindmap\n  root((\"Cells\"))").unwrap(),
+            "mindmap\n  root((\"Cells\"))"
+        );
+        assert!(parse_diagram("Sorry, I can't.").is_err());
+        let r = diagram_request("the water cycle", "flowchart LR\n A --> B", "# Weather");
+        assert!(r.system.contains("```mermaid"));
+        assert!(r.user.contains("<diagram>") && r.user.contains("<note>"));
+    }
 }

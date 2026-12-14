@@ -629,14 +629,22 @@ body.is-resizing {
 .view-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 10px;
   margin-left: auto;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.view-actions button {
+  white-space: nowrap;
 }
 .save-status {
   font-size: 12px;
   color: var(--text-faint);
 }
 .breadcrumb {
+  min-width: 0;
   color: var(--text-muted);
   font-size: 13px;
   overflow: hidden;
@@ -5488,6 +5496,109 @@ h1 .graded-pill {
 }
 .rich-error {
   margin-top: 4px;
+}
+.rich-block {
+  position: relative;
+}
+.rich-edit {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.rich-block:hover .rich-edit,
+.rich-edit:focus-visible {
+  opacity: 1;
+}
+.rich-block.is-failed .rich-edit {
+  position: static;
+  opacity: 1;
+  margin-top: 6px;
+}
+
+/* The diagram editor */
+.modal.diagram-modal {
+  max-width: 980px;
+  height: min(680px, 90vh);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.modal.diagram-modal h2 {
+  margin-bottom: 0;
+}
+.diagram-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.diagram-kinds .chip {
+  cursor: pointer;
+}
+.diagram-ask {
+  display: flex;
+  gap: 8px;
+}
+.diagram-ask input {
+  flex: 1;
+}
+.diagram-modal .ai-error {
+  margin: 0;
+}
+.diagram-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+}
+.diagram-source {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.diagram-source textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre;
+}
+.diagram-source p {
+  margin: 6px 0 0;
+}
+.diagram-preview {
+  margin: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.diagram-preview .rich-out {
+  max-width: 100%;
+}
+.diagram-preview.is-failed {
+  justify-content: flex-start;
+  align-items: stretch;
+}
+.diagram-modal .dialog-buttons {
+  margin-top: 0;
+}
+@media (max-width: 720px) {
+  .diagram-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
 }
 
 /* ---- Ideas taught in lessons ----------------------------------------------- */

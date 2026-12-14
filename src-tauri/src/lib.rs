@@ -920,6 +920,7 @@ pub fn run() {
             ai::ai_estimate_exam,
             ai::ai_read_exam,
             ai::ai_explain,
+            ai::ai_diagram,
             ai::ai_transcribe,
             tutor::tutor_start,
             tutor::tutor_get,

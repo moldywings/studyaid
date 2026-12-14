@@ -1626,6 +1626,22 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     await wait(500);
     return { text: "I think you divide the change in speed by the time it took", costUsd: aiCharge(0.0001 * seconds) };
   },
+  ai_diagram: async ({ description, current }: { description: string; current: string; context: string }) => {
+    aiReady();
+    await wait(600);
+    const cost = aiCharge(0.001);
+    // The browser preview has no model: a cycle built from the description's words.
+    const steps = description
+      .split(/,|;|\bthen\b|->|→/i)
+      .map((w) => w.trim().replace(/"/g, ""))
+      .filter(Boolean)
+      .slice(0, 6);
+    const names = steps.length > 1 ? steps : ["Evaporation", "Condensation", "Precipitation", "Collection"];
+    const ids = names.map((_, i) => String.fromCharCode(65 + i));
+    const lines = names.map((n, i) => `  ${ids[i]}["${n}"] --> ${ids[(i + 1) % names.length]}`);
+    const text = current.trim() && steps.length <= 1 ? current : `flowchart LR\n${lines.join("\n")}`;
+    return { text, costUsd: cost };
+  },
   ai_explain: async ({ passage, style }: { passage: string; style: string }) => {
     aiReady();
     await wait(600);

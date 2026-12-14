@@ -18,7 +18,7 @@ const OPEN_CHARS: usize = 12_000;
 const LOOKED_CHARS: usize = 20_000;
 /// The outline is cut shorter once there's looked-at material, to make room.
 const LIBRARY_CHARS_LOOKING: usize = 20_000;
-const CONVERSATION_CHARS: usize = 14_000;
+const CONVERSATION_CHARS: usize = 12_000;
 /// A single message longer than this is cut.
 const MESSAGE_CHARS: usize = 4_000;
 
@@ -188,7 +188,7 @@ When re-organizing, keep every note, file and topic: group, move, rename and reo
 
 The student approves library changes before they happen and can undo them, so propose the whole change at once rather than asking permission first. If the request is unclear or would mean deleting work, ask in the reply and leave "steps" empty. If you can't do something with these steps (for example, changing a PDF or seeing a picture), say so plainly; but you can read every note, PDF and text file and add flashcards and questions anywhere, so never say you can't.
 
-Notes, flashcards and questions can hold graphs and charts, drawn as described under "Drawing graphs and charts" below. When the student asks for a graph or chart, add it to a note with create_note or append_note (or put it in the card or question it belongs to). Questions and cards about a graph include the graph, drawn.
+Notes, flashcards and questions can hold graphs, charts and diagrams (flowcharts, cycles, mind maps, timelines), drawn as described under "Drawing graphs, charts and diagrams" below. When the student asks for a graph, chart, diagram or flowchart, add it to a note with create_note or append_note (or put it in the card or question it belongs to), or show it in the reply if they only want to see it. Questions and cards about a graph or diagram include it, drawn.
 
 The reply is shown in a chat panel: one to three short sentences in plain language, saying what the steps will do or answering the question. Use Markdown only when it helps, and LaTeX between $...$ for math. Don't list the steps in the reply; the app shows them.
 

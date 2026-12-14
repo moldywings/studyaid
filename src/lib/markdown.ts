@@ -317,3 +317,26 @@ export function renderMarkdown(text: string): string {
 export function renderSnippet(text: string): string {
   return renderMarkdown(text);
 }
+
+/** A Mermaid diagram's place in a note: where its text starts and ends. */
+export interface DiagramSpan {
+  start: number;
+  end: number;
+  source: string;
+}
+
+/** The Mermaid blocks in a note, in order (including "graph" blocks that hold Mermaid, as they're drawn). */
+export function diagramsIn(text: string): DiagramSpan[] {
+  const out: DiagramSpan[] = [];
+  const re = /^([ \t]*)(`{3,}|~{3,})[ \t]*([\w-]*)[^\n]*\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm;
+  for (let m: RegExpExecArray | null; (m = re.exec(text)); ) {
+    const lang = m[3].toLowerCase();
+    const body = m[4];
+    const mermaidLike = /^\s*(graph|flowchart)\s+(TD|TB|LR|RL|BT)\b/.test(body);
+    if (lang !== "mermaid" && !(PLOT_ALIASES.includes(lang) && mermaidLike)) continue;
+    const start = m.index + m[0].indexOf("\n") + 1;
+    out.push({ start, end: start + body.length, source: body });
+  }
+  return out;
+}
+

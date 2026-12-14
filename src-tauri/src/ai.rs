@@ -827,6 +827,26 @@ pub async fn ai_explain(
     })
 }
 
+/// A diagram for a note, drawn from the student's description.
+#[tauri::command]
+pub async fn ai_diagram(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    description: String,
+    current: String,
+    context: String,
+) -> CmdResult<ExplainResult> {
+    let req = tasks::diagram_request(&description, &current, &context);
+    let (text, cost) = run(&app, &state, "diagram", Tier::Fast, req, None, |r| {
+        tasks::parse_diagram(&r.text)
+    })
+    .await?;
+    Ok(ExplainResult {
+        text,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuestionsResult {

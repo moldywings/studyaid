@@ -323,6 +323,9 @@ export const ai = {
   transcribe: (wav: string, seconds: number) => call<{ text: string; costUsd: number }>("ai_transcribe", { wav, seconds }),
   explain: (passage: string, context: string, style: ExplainStyle) =>
     call<{ text: string; costUsd: number }>("ai_explain", { passage, context, style }),
+  /** A Mermaid diagram from a description; `current` is one to change. */
+  drawDiagram: (description: string, current: string, context: string) =>
+    call<{ text: string; costUsd: number }>("ai_diagram", { description, current, context }),
 };
 
 /** The tutor. Lessons run on their own once started; `lesson-updated` and

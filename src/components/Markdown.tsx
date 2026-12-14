@@ -10,6 +10,8 @@ import { mountRich } from "../lib/richBlocks";
 import { clock, SEEK_EVENT, takeSeek, watchUrl, youtubeId, youtubeStart } from "../lib/youtube";
 import type { WorkspaceActions } from "./Workspace";
 
+import { tr } from "../i18n";
+
 const IMAGE_TYPES: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -25,15 +27,21 @@ export default function Markdown({
   sourcePath,
   actions,
   className = "",
+  onEditDiagram,
 }: {
   text: string;
   /** The file the Markdown came from, for resolving relative links. */
   sourcePath: string;
   actions?: WorkspaceActions;
   className?: string;
+  /** Shows an Edit button on each diagram; gets the diagram's text and its place among the diagrams. */
+  onEditDiagram?: (source: string, index: number) => void;
 }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
   const ref = useRef<HTMLDivElement>(null);
+  const editDiagram = useRef(onEditDiagram);
+  editDiagram.current = onEditDiagram;
+  const canEditDiagrams = !!onEditDiagram;
 
   // Mark links whose target doesn't exist, and load embedded images.
   useEffect(() => {
@@ -84,6 +92,20 @@ export default function Markdown({
     // Function graphs, and charts of the table just above.
     const stopPlots = [...el.querySelectorAll<HTMLElement>(".plot-block")].map((b) => mountPlot(b, b.dataset.src ?? ""));
     const stopRich = [...el.querySelectorAll<HTMLElement>(".rich-block")].map((b) => mountRich(b, b.dataset.lang ?? "", b.dataset.src ?? ""));
+    const edits: HTMLElement[] = [];
+    if (canEditDiagrams)
+      el.querySelectorAll<HTMLElement>('.rich-block[data-lang="mermaid"]').forEach((b, i) => {
+        const edit = document.createElement("button");
+        edit.className = "small rich-edit";
+        edit.textContent = tr("Edit diagram");
+        edit.onclick = (e) => {
+          e.stopPropagation();
+          editDiagram.current?.(b.dataset.src ?? "", i);
+        };
+        edit.ondblclick = (e) => e.stopPropagation();
+        b.append(edit);
+        edits.push(edit);
+      });
     el.querySelectorAll<HTMLElement>(".chart-block").forEach((b) => {
       let prev = b.previousElementSibling;
       while (prev && prev.tagName !== "TABLE" && !prev.querySelector("table") && !prev.matches(".plot-block, h1, h2, h3, h4, h5, h6, hr")) prev = prev.previousElementSibling;
@@ -96,8 +118,9 @@ export default function Markdown({
       stopVideos.forEach((stop) => stop());
       stopPlots.forEach((stop) => stop());
       stopRich.forEach((stop) => stop());
+      edits.forEach((b) => b.remove());
     };
-  }, [html, sourcePath]);
+  }, [html, sourcePath, canEditDiagrams]);
 
   return (
     <div

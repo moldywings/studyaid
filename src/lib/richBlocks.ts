@@ -22,10 +22,90 @@ function failed(block: HTMLElement, why: string) {
 
 let mermaidId = 0;
 
+const OPENERS: [string, string][] = [["([", "])"], ["[[", "]]"], ["((", "))"], ["{{", "}}"], ["[(", ")]"], ["[", "]"], ["(", ")"], ["{", "}"]];
+
+/**
+ * A flowchart with the slips people (and AI models) usually make fixed:
+ * labels with brackets, quotes or colons that Mermaid only reads when the
+ * label is in quotes. Other kinds of diagram come back as they are.
+ */
+export function repairMermaid(src: string): string {
+  const lines = src.split("\n");
+  const head = lines.findIndex((l) => l.trim() && !l.trim().startsWith("%%"));
+  if (head < 0 || !/^\s*(flowchart|graph)\b/.test(lines[head])) return src;
+  return lines
+    .map((line, n) => {
+      if (n <= head || line.trim().startsWith("%%")) return line;
+      let out = "";
+      let i = 0;
+      while (i < line.length) {
+        const ch = line[i];
+        // An arrow's label: -->|label|
+        if (ch === "|" && /[-=.]>?\s*$/.test(out)) {
+          const close = line.indexOf("|", i + 1);
+          if (close > i) {
+            out += `|${quoted(line.slice(i + 1, close))}|`;
+            i = close + 1;
+            continue;
+          }
+        }
+        // A box: id[label], id(label), id{label} and the double shapes.
+        const open = /\w$/.test(out) ? OPENERS.find(([o]) => line.startsWith(o, i)) : undefined;
+        if (open) {
+          const end = closing(line, i + open[0].length, open[1]);
+          if (end > 0) {
+            out += open[0] + quoted(line.slice(i + open[0].length, end)) + open[1];
+            i = end + open[1].length;
+            continue;
+          }
+        }
+        out += ch;
+        i++;
+      }
+      return out;
+    })
+    .join("\n");
+}
+
+/** Where `close` ends a label that starts at `from`, skipping brackets inside it. */
+function closing(line: string, from: number, close: string): number {
+  let depth = 0;
+  let inQuote = false;
+  for (let i = from; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') inQuote = !inQuote;
+    if (inQuote) continue;
+    if (depth === 0 && line.startsWith(close, i)) return i;
+    if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) depth = Math.max(0, depth - 1);
+  }
+  return -1;
+}
+
+function quoted(label: string): string {
+  const t = label.trim();
+  if (/^".*"$/.test(t)) return t;
+  return `"${t.replace(/"/g, "#quot;")}"`;
+}
+
 async function mermaid(_block: HTMLElement, src: string) {
   const m = (await import("mermaid")).default;
   m.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark() ? "dark" : "default", fontFamily: "inherit" });
-  const { svg } = await m.render(`mermaid-${++mermaidId}`, src);
+  // Check before drawing: a failed render leaves Mermaid's error picture in the page.
+  let text = src;
+  if (!(await m.parse(text, { suppressErrors: true }))) {
+    // Try again with the usual slips fixed; the note itself is left as it is.
+    const fixed = repairMermaid(src);
+    if (fixed !== src && (await m.parse(fixed, { suppressErrors: true }))) text = fixed;
+    else await m.parse(src); // throws, with the reason
+  }
+  const id = `mermaid-${++mermaidId}`;
+  let svg: string;
+  try {
+    ({ svg } = await m.render(id, text));
+  } finally {
+    document.getElementById(`d${id}`)?.remove();
+  }
   const out = document.createElement("div");
   out.className = "rich-out";
   // Mermaid cleans its own output in strict mode.

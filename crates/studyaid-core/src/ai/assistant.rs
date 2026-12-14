@@ -15,9 +15,16 @@ pub const MAX_STEPS: usize = 60;
 /// Characters of each part of the request kept, newest conversation first.
 const LIBRARY_CHARS: usize = 36_000;
 const OPEN_CHARS: usize = 12_000;
-const LOOKED_CHARS: usize = 20_000;
+/// Room for looked-at material is what's left of `TOTAL_CHARS` once the
+/// rest is in, but never less than this.
+const LOOKED_MIN_CHARS: usize = 12_000;
+/// The whole request (system prompt included) stays under this, so it
+/// passes `tasks::check_size` (about 30,000 tokens at 2.5 characters each).
+const TOTAL_CHARS: usize = 72_000;
 /// The outline is cut shorter once there's looked-at material, to make room.
-const LIBRARY_CHARS_LOOKING: usize = 20_000;
+const LIBRARY_CHARS_LOOKING: usize = 14_000;
+/// Rounds of looking the app allows before it asks for a final answer.
+pub const LOOK_ROUNDS: usize = 4;
 const CONVERSATION_CHARS: usize = 12_000;
 /// A single message longer than this is cut.
 const MESSAGE_CHARS: usize = 4_000;
@@ -180,7 +187,7 @@ Steps, and the fields each one uses (leave the others empty: "" or []):
 - "make_cards" / "make_questions": open the app's flashcard or question writer on the note at "path"; the app asks the student how many. Use these when the student wants cards made from a whole note and hasn't said what goes on them.
 - "add_card": add one flashcard to the topic "parent": "text" is its front, "answer" its back (Markdown, LaTeX between $...$). Use one step per card. Use this when the student tells you what the cards should say, or asks you to turn something you've seen (a note, a PDF, a table) into cards, and put each card in the topic it belongs to.
 - "add_question": add one practice question to the topic "parent": "text" is the question and "answer" its answer. For multiple choice, "names" lists the choices and "answer" is the correct one, copied exactly; otherwise leave "names" empty ("true" or "false" as the answer makes a true/false question, anything else a short answer).
-- "look": see what's at "path" before answering: a note's text and where its links go; a topic's own note (its overview page, often with a course or exam description), its prerequisites, related topics, what needs it first, what's inside it, and its flashcards and practice questions (so you can avoid adding ones it already has); a PDF's text; or a text file. Use it whenever answering needs the content of notes, overviews, links or PDFs you haven't seen. Answer with only "look" steps (up to 8, everything you need at once) and a short reply saying what you're looking at; the app sends their contents back in <looked_at> and asks again. You get at most 3 rounds of looking. Never tell the student to paste something that's in their library: look at it.
+- "look": see what's at "path" before answering: a note's text and where its links go; a topic's own note (its overview page, often with a course or exam description), its prerequisites, related topics, what needs it first, what's inside it, and its flashcards and practice questions (so you can avoid adding ones it already has); a PDF's text; or a text file. For a PDF, "name" can name pages to read ("59-73", or "3, 7-9"); with "name" empty, a long PDF shows only an outline (each page's first line), so look again with the pages you need. Use it whenever answering needs the content of notes, overviews, links or PDFs you haven't seen. Answer with only "look" steps (up to 8, everything you need at once) and a short reply saying what you're looking at; the app sends their contents back in <looked_at> and asks again. You get at most 4 rounds of looking. Never tell the student to paste something that's in their library: look at it.
 
 Steps run in order, and later steps see the effect of earlier ones: after creating "Biology/Genetics", you can move things into it, and after a rename or move, use the new path. Use the exact paths from the outline. Each topic has its own note ("its note" in the outline, named after the topic), shown as the topic's page; it moves and renames with its topic, so don't move, rename or trash it on its own, but you can add to it.
 
@@ -189,6 +196,8 @@ When re-organizing, keep every note, file and topic: group, move, rename and reo
 The student approves library changes before they happen and can undo them, so propose the whole change at once rather than asking permission first. If the request is unclear or would mean deleting work, ask in the reply and leave "steps" empty. If you can't do something with these steps (for example, changing a PDF or seeing a picture), say so plainly; but you can read every note, PDF and text file and add flashcards and questions anywhere, so never say you can't.
 
 Notes, flashcards and questions can hold graphs, charts and diagrams (flowcharts, cycles, mind maps, timelines), drawn as described under "Drawing graphs, charts and diagrams" below. When the student asks for a graph, chart, diagram or flowchart, add it to a note with create_note or append_note (or put it in the card or question it belongs to), or show it in the reply if they only want to see it. Questions and cards about a graph or diagram include it, drawn.
+
+Every answer either asks to look (only "look" steps) or finishes the job: never answer with just a promise ("I'll read pages 59-73 and write the note") and no steps, because nothing happens after that. If you need to read something first, that answer is the "look" steps. Once you have what you need, give the steps that do the work (for a note, "create_note" with its whole text).
 
 The reply is shown in a chat panel: one to three short sentences in plain language, saying what the steps will do or answering the question. Use Markdown only when it helps, and LaTeX between $...$ for math. Don't list the steps in the reply; the app shows them.
 
@@ -238,28 +247,30 @@ pub fn request(turns: &[Turn], library: &str, open: &str, looked: &str) -> ChatR
     } else {
         cut(open, OPEN_CHARS, "the rest is left out")
     };
+    let system = super::graphs::with_guide(SYSTEM);
+    let library = cut(
+        library,
+        if looked.trim().is_empty() { LIBRARY_CHARS } else { LIBRARY_CHARS_LOOKING },
+        "the outline is too long; the rest is left out",
+    );
+    let conversation = kept.join("\n\n");
     let looked = if looked.trim().is_empty() {
         String::new()
     } else {
+        let used = system.len() + library.len() + open.len() + conversation.len() + 400;
         format!(
             "<looked_at>\n{}\n</looked_at>\n\n",
             cut(
                 looked,
-                LOOKED_CHARS,
-                "the rest of what you looked at is left out"
+                TOTAL_CHARS.saturating_sub(used).max(LOOKED_MIN_CHARS),
+                "the rest of what you looked at is left out; look again at fewer pages to see it"
             )
         )
     };
     ChatRequest {
-        system: super::graphs::with_guide(SYSTEM),
+        system,
         user: format!(
-            "<library>\n{}\n</library>\n\n<open>\n{open}\n</open>\n\n{looked}<conversation>\n{}\n</conversation>\n\nAnswer the student's last message.",
-            cut(
-                library,
-                if looked.is_empty() { LIBRARY_CHARS } else { LIBRARY_CHARS_LOOKING },
-                "the outline is too long; the rest is left out"
-            ),
-            kept.join("\n\n"),
+            "<library>\n{library}\n</library>\n\n<open>\n{open}\n</open>\n\n{looked}<conversation>\n{conversation}\n</conversation>\n\nAnswer the student's last message.",
         ),
         max_tokens: 6_000,
         json_schema: Some(schema()),
@@ -356,6 +367,22 @@ mod tests {
             speaker,
             text: text.into(),
         }
+    }
+
+    #[test]
+    fn lots_of_looked_at_material_still_fits_one_request() {
+        let big = "x".repeat(200_000);
+        let r = request(
+            &[turn(Speaker::Student, &"y".repeat(20_000))],
+            &big,
+            &big,
+            &big,
+        );
+        check_size(&r).unwrap();
+        // Most of the room goes to what was looked at.
+        let looked = r.user.split("<looked_at>").nth(1).unwrap().split("</looked_at>").next().unwrap();
+        assert!(looked.len() > 20_000, "{}", looked.len());
+        assert!(r.user.contains("look again at fewer pages"));
     }
 
     #[test]

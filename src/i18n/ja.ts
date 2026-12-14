@@ -1855,6 +1855,8 @@ const ja: Record<string, string> = {
   "This is taking longer than usual. Big libraries and slow models can take a few minutes. If it seems stuck, stop it and try again.": "いつもより時間がかかっています。ライブラリが大きい場合や遅いモデルでは数分かかることがあります。止まっているようなら、停止してもう一度お試しください。",
   "Open {v0}": "{v0} を開く",
   "Close {v0}": "{v0} を閉じる",
+  "{name}, pages {pages}": "{name}（{pages} ページ）",
+  "The assistant kept asking to read more instead of answering, so it was stopped. Try asking for a smaller part, like fewer pages.": "アシスタントが回答せずに読み込みを繰り返したため、停止しました。ページ数を減らすなど、範囲を小さくして頼んでみてください。",
 };
 
 export default ja;

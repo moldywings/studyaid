@@ -691,9 +691,16 @@ fn graph(state: State<AppState>, with_notes: bool) -> CmdResult<studyaid_core::g
 }
 
 #[tauri::command]
-fn look(state: State<AppState>, path: String) -> CmdResult<String> {
-    with_vault(&state, |v| v.look(&path))
+fn look(state: State<AppState>, path: String, pages: Option<String>) -> CmdResult<String> {
+    match pages.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        // Pages asked for by name get more room than a first look.
+        Some(p) => with_vault(&state, |v| v.look_with(&path, Some(p), LOOK_PAGES_CHARS)),
+        None => with_vault(&state, |v| v.look(&path)),
+    }
 }
+
+/// Most characters of a PDF's named pages the assistant gets at once.
+const LOOK_PAGES_CHARS: usize = 30_000;
 
 #[tauri::command]
 fn graph_layout(state: State<AppState>) -> CmdResult<serde_json::Value> {

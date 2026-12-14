@@ -46,12 +46,12 @@ export function outline(tree: TreeNode[]): string {
 /** What the assistant sees of a note, topic, PDF or text file. A PDF whose
  *  text hasn't been read yet is read here first. */
 export async function lookAt(path: string, opts: LookOptions = {}): Promise<string> {
-  const seen = await api.look(path);
+  const seen = await api.look(path, opts.pages);
   if (extOf(path) !== "pdf" || !/hasn't read its text yet/.test(seen)) return seen;
   try {
     const pages = await readPdfText(await api.readBytes(path), opts.onPage, opts.signal);
     await api.savePdfText(path, pages);
-    return await api.look(path);
+    return await api.look(path, opts.pages);
   } catch (e) {
     if (opts.signal?.aborted) throw e;
     return seen;
@@ -63,6 +63,8 @@ export interface LookOptions {
   onPage?: (done: number, total: number) => void;
   /** Stops reading a PDF. */
   signal?: AbortSignal;
+  /** For a PDF, the pages to show ("59-73"). */
+  pages?: string;
 }
 
 /** What the student has open, with a note's text. */

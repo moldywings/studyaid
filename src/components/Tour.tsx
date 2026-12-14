@@ -30,7 +30,7 @@ export function tourSteps(actions: WorkspaceActions, sample: string | null): Tou
     {
       target: ".topic-action-groups",
       title: tr("A topic page"),
-      body: tr("Every topic has its own notes, files, flashcards and practice questions, and its buttons are grouped by what they do. Study reviews the cards that are due (then offers to practise them all), Quiz checks you on the questions, the tutor teaches, and Import brings in PDFs, slides and documents."),
+      body: tr("Every topic has its own notes, files, flashcards and practice questions, and its buttons are grouped by what they do. Study reviews the cards that are due (then offers to practice them all), Quiz checks you on the questions, the tutor teaches, and Import brings in PDFs, slides and documents."),
       side: "bottom",
       before: () => motion && actions.open(motion, { kind: "topic" }),
     },

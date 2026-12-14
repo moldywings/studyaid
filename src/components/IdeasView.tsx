@@ -102,7 +102,7 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
 
   const pickedText = () => [...picked].map((id) => byId.get(id)?.text).filter((t): t is string => !!t);
   const learn = () => actions.learn(topic, { focus: pickedText() });
-  const practise = () => actions.practiceWithTutor(topic, { about: "These ideas", focus: pickedText() });
+  const practice = () => actions.practiceWithTutor(topic, { about: "These ideas", focus: pickedText() });
   /** Cards that cue each idea several ways, through the usual card review. */
   const cueCards = () => {
     const chosen = picked.size ? [...picked].map((id) => byId.get(id)).filter((p): p is Proposition => !!p) : (k?.propositions ?? []);
@@ -135,8 +135,8 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
           <button onClick={() => actions.graph(topic)}>{tr("Show in graph")}</button>
           <button disabled={!k?.propositions.length} onClick={cueCards} title={tr("Flashcards that cue each idea several ways (the ticked ones, or all)")}>
             {tr("🃏 Cue cards")}</button>
-          <button disabled={!picked.size} onClick={practise} title={tr("Practise problems on the ideas you ticked")}>
-            {tr("🎯 Practise these")}</button>
+          <button disabled={!picked.size} onClick={practice} title={tr("Practice problems on the ideas you ticked")}>
+            {tr("🎯 Practice these")}</button>
           <button className="primary" disabled={!picked.size} onClick={learn} title={tr("Start a lesson that covers the ideas you ticked")}>
             {tr("🎓 Learn these")}{picked.size ? ` (${picked.size})` : ""}
           </button>

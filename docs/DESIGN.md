@@ -141,7 +141,7 @@ Speed = distance ÷ time = {{d}} ÷ {{t}} = {{v}} km/h.
   question pool and the sidebar tree. Choices keep the paper's order.
 - **Reading an exam** (`ai/tasks.rs::exam_request`): the paper and key are read in the app with PDF.js. Pages with
   text are sent as text; scanned or handwritten pages and photos are sent as pictures (at most 1,600 px, at most 20
-  per request) and labelled in the text ("key picture 2") so the model can match them. The stronger model copies each
+  per request) and labeled in the text ("key picture 2") so the model can match them. The stronger model copies each
   question, takes the answer from the key by number (or works it out and says "Not in the answer key"), chooses a
   kind and files it under one of the topic's subtopics. Questions with a single numeric answer become templates with
   no variables, so they're checked automatically. Anything that can't be marked automatically becomes a short answer
@@ -450,7 +450,7 @@ A cut-off answer is continued twice at most.
 A lesson is two files: `Topic/Lessons/<date> <goal>.md`, a readable record rewritten after every step (frontmatter
 `lesson: <id>`), and `.studyaid/lessons/<id>.json`, its state. The `Lessons` folder is hidden from the tree, can't be
 used as a topic name and is left out of shared topics. When a request reaches the "condense after" size (60k tokens
-by default), the earlier part is summarised by the cheaper model, cutting at one of the tutor's messages so that
+by default), the earlier part is summarized by the cheaper model, cutting at one of the tutor's messages so that
 about 20k tokens are kept word for word and no tool call is separated from its result; what was taken out is kept in
 `<id>.archive.jsonl`. A lesson that was working when the app closed opens as interrupted, with a Continue button.
 Every request goes through the spending guard like any other; a lesson waits and retries when requests come too
@@ -518,7 +518,7 @@ Practice sessions. A practice session is a lesson with `practice` set (`Vault::c
 `Lessons/<date> Practice <what>.md`), phase `practice`, its own instructions (the "practice" prompt) and its own
 tools: the reading tools, `known_ideas`, `update_profile`, `ask_question`, `figure`, `demo`, `show_image`, plus
 `problem`, `conclude` and `finish_practice`. `problem` takes a mode (recall, discrimination, composition), a template
-(plain, reverse, discriminate, probe_premises), the ideas it practises, the prompt, the answer kind (text, drawing or
+(plain, reverse, discriminate, probe_premises), the ideas it practices, the prompt, the answer kind (text, drawing or
 code), a drawing's background (the id of a figure or image shown earlier) or code (starter and tests: an expression
 and the expected value, compared as JSON with a small tolerance for numbers), and the solution, which is required
 and kept from the window until the problem is concluded. Only one problem is open at a time. Its tool result is
@@ -528,7 +528,7 @@ or work. `Lesson::submit_work` takes the text, code and test results, and a draw
 reveals the solution; `finish_practice` is refused while a problem is open. Next problem and End practice are
 messages from the learner. Starting points: the topic page, a weak area (its most-missed items, with why marks were
 lost), an exam's misses (their prompts), ideas ticked on the Ideas page, and dots picked in the graph; each opens a
-dialog where the learner can say what to practise.
+dialog where the learner can say what to practice.
 
 Code runs in `src/lib/runner.html`, served by the desktop app from `studyaid-demo://localhost/runner` (and loaded as
 `srcdoc` in the browser preview) in an iframe with `sandbox="allow-scripts"`. Its policy allows inline and evaluated
@@ -581,7 +581,7 @@ doesn't break a streak until it's over.
 
 Notes are rendered with markdown-it plus small plugins for Obsidian syntax and KaTeX for math. **Raw HTML in notes is
 not rendered**, so a note pasted from the web can't run scripts inside the app (which has access to your files).
-Mermaid and plugin blocks such as Dataview are shown as labelled code for now. Web links open in the system browser; YouTube links written as `![](…)` become a player.
+Mermaid and plugin blocks such as Dataview are shown as labeled code for now. Web links open in the system browser; YouTube links written as `![](…)` become a player.
 
 ## Roadmap
 

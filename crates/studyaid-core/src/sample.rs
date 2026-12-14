@@ -145,7 +145,7 @@ impl Vault {
         card(
             &motion,
             "What is speed?",
-            "Distance travelled divided by the time taken.",
+            "Distance traveled divided by the time taken.",
         )?;
         card(
             &motion,

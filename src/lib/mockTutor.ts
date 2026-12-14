@@ -2,6 +2,7 @@
 // questions, makes a plan and finishes, so the lesson screen can be tried
 // (and tested) without a model. Nothing here is used by the desktop app.
 
+import * as Q from "./mockQuestions";
 import type { Knowledge, KnowledgeAdded, KnowledgeSource, Lesson, ProblemWork, LessonAnswer, LessonEntry, LessonInfo, LessonQuestion, Material, PlanStep, TutorPrompt } from "./types";
 
 type Fail = (msg: string) => never;
@@ -18,6 +19,16 @@ const lessons = new Map<string, Mock>();
 /** Pages the window was asked to render. */
 const renders = new Map<string, (png: string | null) => void>();
 let store: (path: string, bytes: Uint8Array) => void = () => {};
+
+/** Saves a base64 picture in a lesson's Media folder; gives its file name. */
+function saveMedia(note: string, base64: string, ext: string): string {
+  const name = `work${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  store(`${note.slice(0, note.lastIndexOf("/"))}/Media/${name}`, bytes);
+  return name;
+}
 
 const VT_FIGURE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 260" width="420" height="260" font-family="Arial, sans-serif" font-size="14">
 <line x1="50" y1="220" x2="400" y2="220" stroke="#222" stroke-width="2"/><line x1="50" y1="220" x2="50" y2="20" stroke="#222" stroke-width="2"/>
@@ -368,7 +379,7 @@ const SCRIPT: Turn[] = [
     text: () => "That's it: you can read acceleration from numbers and from a graph, which is what the goal asked for.",
     after: (m) => {
       const summary =
-        "Acceleration is the change in velocity per second, $a = \\Delta v / \\Delta t$, and it's the slope of a velocity–time graph. Practise next: graphs where the line bends, and negative slopes.";
+        "Acceleration is the change in velocity per second, $a = \\Delta v / \\Delta t$, and it's the slope of a velocity–time graph. Practice next: graphs where the line bends, and negative slopes.";
       m.lesson.summary = summary;
       m.lesson.transcript.push({ type: "divider", text: "Lesson finished" });
       m.lesson.transcript.push({ type: "tutor", text: `**Summary.** ${summary}` });
@@ -610,13 +621,19 @@ export function tutorCommands(
       );
       return view(m);
     },
-    tutor_submit_work: ({ note, work, drawing }: { note: string; work: ProblemWork; drawing: string | null }) => {
+    tutor_submit_work: ({ note, work, drawing, pictures }: { note: string; work: ProblemWork; drawing: string | null; pictures?: string[] }) => {
       const m = find(note, fail);
       const p = openProblem(m);
       if (!p) fail("There's no problem open.");
       if (m.lesson.running) fail("Wait for the tutor to finish before handing in work.");
-      if (!work.text.trim() && !work.code?.trim() && !drawing) fail("There's nothing to hand in yet.");
-      const w: ProblemWork = { text: work.text.trim(), drawing: null, code: work.code ?? null, results: work.results ?? null };
+      if (!work.text.trim() && !work.code?.trim() && !drawing && !pictures?.length) fail("There's nothing to hand in yet.");
+      const w: ProblemWork = {
+        text: work.text.trim(),
+        drawing: null,
+        code: work.code ?? null,
+        results: work.results ?? null,
+        attachments: (pictures ?? []).map((p) => saveMedia(note, p, "jpg")),
+      };
       if (drawing) {
         const name = `drawing${nextId++}.png`;
         const bin = atob(drawing);
@@ -702,11 +719,13 @@ export function tutorCommands(
         .filter((m) => m.lesson.topic === topic)
         .map(info)
         .reverse(),
-    tutor_answer: ({ note, answer }: { note: string; answer: LessonAnswer }) => {
+    tutor_answer: ({ note, answer, pictures }: { note: string; answer: LessonAnswer; pictures?: string[] }) => {
       const m = find(note, fail);
       const q = lastAnswer(m);
       if (m.lesson.status.kind !== "question" || !q || q.answer) fail("There's no question waiting for an answer.");
-      if (!answer.dontKnow && answer.choice == null && !answer.text?.trim()) fail('Answer the question, or choose "I don\'t know".');
+      const pics = answer.dontKnow ? [] : (pictures ?? []);
+      if (!answer.dontKnow && answer.choice == null && !answer.text?.trim() && !pics.length) fail('Answer the question, or choose "I don\'t know".');
+      answer = { ...answer, confidence: answer.confidence === 50 ? null : answer.confidence, attachments: pics.map((p) => saveMedia(note, p, "jpg")) };
       q.answer = answer;
       if (q.kind === "multiple_choice") q.right = !answer.dontKnow && answer.choice === q.correct;
       run(m);
@@ -780,6 +799,37 @@ export function tutorCommands(
         answer: "A short answer on the side. In the desktop app your fast model answers this, and the tutor is told you asked.",
       });
       count(m, 800, 60);
+      update(m);
+      return view(m);
+    },
+    tutor_exit: ({ note, keep }: { note: string; keep: boolean }) => {
+      const m = find(note, fail);
+      m.timers.forEach((t) => window.clearTimeout(t));
+      m.timers = [];
+      m.lesson.running = false;
+      m.lesson.draft = "";
+      for (let i = Q.attempts.length - 1; i >= 0; i--) if (Q.attempts[i].path.startsWith(`${note}#`)) Q.attempts.splice(i, 1);
+      if (!keep) {
+        lessons.delete(note);
+        return null;
+      }
+      const results: [string, string, boolean][] = [];
+      for (const e of m.lesson.transcript) {
+        if (e.type === "question" && e.answer && e.kind !== "choose" && (e.right !== null || e.answer.dontKnow)) results.push([e.id, e.prompt, e.right === true]);
+        if (e.type === "problem" && e.verdict) results.push([e.id, e.prompt, e.verdict === "solved"]);
+      }
+      if (m.lesson.status.kind !== "done") {
+        const right = results.filter((r) => r[2]).length;
+        m.lesson.transcript.push({ type: "divider", text: m.lesson.practice ? "Practice ended early" : "Lesson ended early" });
+        if (!m.lesson.summary)
+          m.lesson.summary = results.length
+            ? `Ended early after ${results.length} answer${results.length === 1 ? "" : "s"}, ${right} right.`
+            : "Ended early, before anything was answered.";
+        m.lesson.phase = "done";
+        m.lesson.status = { kind: "done" };
+      }
+      for (const [id, prompt, right] of results)
+        Q.attempts.push({ date: new Date().toISOString().slice(0, 10), path: `${note}#${id}`, topic: m.lesson.topic, correct: right, kind: "lesson", label: prompt.split("\n")[0] });
       update(m);
       return view(m);
     },

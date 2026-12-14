@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ResizeHandle from "./ResizeHandle";
-import { ai, api, dialogs, inTauri } from "../lib/api";
+import { ai, api, dialogs, inTauri, tutor } from "../lib/api";
 import { baseName, extOf, isInside, movePath, parentOf, stripExt } from "../lib/paths";
 import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
@@ -122,7 +122,7 @@ export interface WorkspaceActions {
   learn(topic: string, opts?: { goal?: string; focus?: string[] }): void;
   /** The ideas taught in a topic, and their chains. */
   ideasView(topic: string): void;
-  /** A practice session with the tutor (asks what to practise). */
+  /** A practice session with the tutor (asks what to practice). */
   practiceWithTutor(topic: string, opts?: { about?: string; focus?: string[] }): void;
   /** A topic's prerequisites laid out from foundations to advanced. */
   prereqView(topic: string): void;
@@ -146,6 +146,8 @@ export interface WorkspaceActions {
   /** Keeps open tabs pointing at things that were moved or renamed, and
    *  closes tabs for things moved to the trash. */
   pathsChanged(moves: { from: string; to: string }[], trashed: string[]): void;
+  /** Closes the tabs showing `path`. */
+  closePath(path: string): void;
   /** Makes a searchable PDF from photos in a topic (all of them, or these). */
   photosToPdf(topic: string, photos?: string[]): void;
   /** Reads the scanned pages of a PDF so their text can be selected and searched. */
@@ -362,7 +364,22 @@ export default function Workspace({
     setActive(id);
   }, []);
 
-  const closeTab = (id: number) => {
+  // Closing an unfinished lesson asks first: save it, scrap it, or keep going.
+  // The lesson's own view shows the question, so its tab comes to the front.
+  const [exitAsk, setExitAsk] = useState<{ id: number; n: number } | null>(null);
+  const unfinishedLessons = async (ts: Tab[]): Promise<Tab[]> => {
+    const lessons = ts.filter((t) => t.kind === "lesson");
+    const done = await Promise.all(lessons.map((t) => tutor.get(t.path).then((l) => l.status.kind === "done", () => true)));
+    return lessons.filter((_, i) => !done[i]);
+  };
+  const askToExit = (id: number) => {
+    setActive(id);
+    setExitAsk((x) => ({ id, n: (x?.n ?? 0) + 1 }));
+  };
+
+  const closeTab = async (id: number) => {
+    const tab = tabsRef.current.find((t) => t.id === id);
+    if (tab && (await unfinishedLessons([tab])).length) return askToExit(id);
     const ts = tabsRef.current;
     const idx = ts.findIndex((t) => t.id === id);
     const rest = ts.filter((t) => t.id !== id);
@@ -372,10 +389,12 @@ export default function Workspace({
 
   /** Closes several tabs at once; `keep` stays open (and becomes active if
    *  the active tab closes). */
-  const closeTabs = (which: (t: Tab, i: number) => boolean, keep?: number) => {
+  const closeTabs = async (which: (t: Tab, i: number) => boolean, keep?: number) => {
     const ts = tabsRef.current;
-    const rest = ts.filter((t, i) => !which(t, i));
+    const open = new Set((await unfinishedLessons(ts.filter(which))).map((t) => t.id));
+    const rest = ts.filter((t, i) => open.has(t.id) || !which(t, i));
     setTabs(rest);
+    if (open.size) return askToExit([...open][0]);
     if (!rest.some((t) => t.id === activeRef.current)) setActive(keep ?? rest[rest.length - 1]?.id ?? null);
   };
 
@@ -601,6 +620,11 @@ export default function Workspace({
         setTabs(rest);
         if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
       }
+    },
+    closePath(path) {
+      const rest = tabsRef.current.filter((t) => t.path !== path);
+      setTabs(rest);
+      if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
     },
     photosToPdf(topic, photos) {
       setScanReq({ kind: "photos", topic, photos });
@@ -901,7 +925,15 @@ export default function Workspace({
           {body?.kind === "stats" && <StatsView key={body.id} actions={actions} />}
           {body?.kind === "graph" && <GraphView key={body.id} focus={body.path} actions={actions} />}
           {body?.kind === "lesson" && (
-            <LessonView key={`${body.id}:${body.path}`} note={body.path} actions={actions} status={aiStatus} onSetup={openAiSettings} onSpent={refreshAi} />
+            <LessonView
+              key={`${body.id}:${body.path}`}
+              note={body.path}
+              actions={actions}
+              status={aiStatus}
+              onSetup={openAiSettings}
+              onSpent={refreshAi}
+              exitAsk={exitAsk?.id === body.id ? exitAsk.n : 0}
+            />
           )}
           {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
           {body?.kind === "ideas" && <IdeasView key={`${body.id}:${body.path}`} topic={body.path} actions={actions} />}

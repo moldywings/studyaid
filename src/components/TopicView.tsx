@@ -82,7 +82,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             <h3 className="action-group-title">{tr("Flashcards")}</h3>
             <div className="topic-actions">
               {toStudy > 0 || !summary?.total ? (
-                <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title={tr("Review the flashcards that are due. Once you're done you can practise all of them.")}>
+                <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title={tr("Review the flashcards that are due. Once you're done you can practice all of them.")}>
                   {toStudy > 0 ? tr("Study ({due} due, {new} new)", { due: summary!.due, new: summary!.new }) : tr("Study")}
                 </button>
               ) : (
@@ -115,8 +115,8 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                 title={tr("Learn with the tutor: it finds out what you know, then teaches the shortest route to your goal")}
               >
                 {tr("🎓 Learn")}</button>
-              <button onClick={() => actions.practiceWithTutor(topic)} title={tr("Practise problems with the tutor, weakest ideas first")}>
-                {tr("🎯 Practise")}</button>
+              <button onClick={() => actions.practiceWithTutor(topic)} title={tr("Practice problems with the tutor, weakest ideas first")}>
+                {tr("🎯 Practice")}</button>
               <button onClick={() => actions.ideasView(topic)} title={tr("The ideas taught in this topic and how they connect")}>
                 {tr("💡 Ideas")}</button>
             </div>

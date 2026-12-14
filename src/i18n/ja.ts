@@ -1769,6 +1769,16 @@ const ja: Record<string, string> = {
   "Throws it away as if it never happened: the lesson goes to the trash, nothing is recorded, and any change it made to your learner profile is undone.": "なかったことにします。レッスンはゴミ箱に移動し、何も記録されず、学習者プロフィールへの変更も元に戻ります。",
   "Working…": "処理中…",
   "Keep going": "続ける",
+  "Trying again ({n} of {total})…": "もう一度試しています（{n}/{total} 回目）…",
+  "The last try failed: {error}": "前回の試行は失敗しました：{error}",
+  "the model": "モデル",
+  "Getting ready…": "準備中…",
+  "Reading the text of {name} (page {n} of {total})…": "{name} のテキストを読み込み中（{n}/{total} ページ）…",
+  "Reading {name}…": "{name} を読み込み中…",
+  "Waiting for {model} to answer…": "{model} の回答を待っています…",
+  "Waiting for {model} to answer, with what it looked at (round {n})…": "{model} の回答を待っています（確認した内容を送信、{n} 回目）…",
+  "Stopped after {time}. Nothing was changed.": "{time} で停止しました。何も変更されていません。",
+  "This is taking longer than usual. Big libraries and slow models can take a few minutes. If it seems stuck, stop it and try again.": "いつもより時間がかかっています。ライブラリが大きい場合や遅いモデルでは数分かかることがあります。止まっているようなら、停止してもう一度お試しください。",
 };
 
 export default ja;

@@ -900,6 +900,7 @@ pub fn run() {
             ai::ai_estimate_cards,
             ai::ai_estimate_assistant,
             ai::ai_assistant,
+            ai::ai_cancel,
             ai::ai_estimate_annotate,
             ai::ai_annotate,
             ai::ai_estimate_review_chat,

@@ -103,10 +103,12 @@ export async function photosToPdf(paths: string[], onProgress?: Progress): Promi
 }
 
 /** Each page's text, from the PDF's own text. */
-async function pageTexts(task: ReturnType<typeof openPdf>): Promise<string[]> {
+async function pageTexts(task: ReturnType<typeof openPdf>, onProgress?: Progress, signal?: AbortSignal): Promise<string[]> {
   const pdf = await task.promise;
   const out: string[] = [];
   for (let n = 1; n <= pdf.numPages; n++) {
+    signal?.throwIfAborted();
+    onProgress?.(n - 1, pdf.numPages);
     const page = await pdf.getPage(n);
     const content = await page.getTextContent();
     out.push(
@@ -121,11 +123,11 @@ async function pageTexts(task: ReturnType<typeof openPdf>): Promise<string[]> {
   return out;
 }
 
-/** Reads a PDF's text for search. */
-export async function readPdfText(bytes: Uint8Array): Promise<string[]> {
+/** Reads a PDF's text for search. `signal` stops it between pages. */
+export async function readPdfText(bytes: Uint8Array, onProgress?: Progress, signal?: AbortSignal): Promise<string[]> {
   const task = openPdf(bytes.slice());
   try {
-    return await pageTexts(task);
+    return await pageTexts(task, onProgress, signal);
   } finally {
     await task.destroy();
   }

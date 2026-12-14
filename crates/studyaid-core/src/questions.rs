@@ -469,7 +469,7 @@ impl Question {
     }
 
     /// Marks an answer. Short answers come back ungraded (`correct: None`):
-    /// they need AI or the student's own judgement.
+    /// they need AI or the student's own judgment.
     pub fn grade(&self, seed: u64, response: &Response) -> std::result::Result<Grade, String> {
         let expected = self.expected(seed)?;
         let correct = match self.kind {

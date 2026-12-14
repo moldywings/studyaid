@@ -36,6 +36,8 @@ use crate::{paths, Error, Result, Vault};
 /// and left out of shared topics: lessons are personal).
 pub use crate::vault::LESSONS_DIR;
 pub const PROFILE_NOTE: &str = "Learner profile.md";
+/// Right and wrong answers from lessons, for weak areas.
+pub const LESSONS_LOG: &str = "lessons.jsonl";
 const STATE_DIR: &str = "lessons";
 /// Kept word for word when a lesson is condensed.
 pub const KEEP_TAIL_TOKENS: u64 = 20_000;
@@ -92,8 +94,11 @@ pub struct Answer {
     pub dont_know: bool,
     /// 0 to 100.
     pub confidence: Option<u8>,
-    /// Thinking out loud.
+    /// Thinking out loud (on multiple choice; a free recall answer holds
+    /// its own reasoning).
     pub thinking: Option<String>,
+    /// Photos or PDF pages of their work, saved in the lesson's Media folder.
+    pub attachments: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -116,7 +121,8 @@ pub struct QuestionItem {
     pub step: Option<String>,
     #[serde(default)]
     pub answer: Option<Answer>,
-    /// For multiple choice, once answered.
+    /// For multiple choice, once answered; for free recall, once the tutor
+    /// has graded it (passed as `last_grade` on its next call).
     #[serde(default)]
     pub right: Option<bool>,
 }
@@ -158,6 +164,8 @@ pub struct Work {
     pub code: Option<String>,
     /// What the tests said.
     pub results: Option<String>,
+    /// Photos or PDF pages of their work, saved in the lesson's Media folder.
+    pub attachments: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -378,6 +386,13 @@ pub struct Lesson {
     /// A practice session rather than a lesson.
     #[serde(default)]
     pub practice: bool,
+    /// The topic's learner profile as it was before this lesson first changed
+    /// it ("" when there was none), so scrapping the lesson can put it back.
+    #[serde(default)]
+    pub profile_before: Option<String>,
+    /// Ended by the learner before the tutor finished.
+    #[serde(default)]
+    pub ended_early: bool,
 }
 
 /// What to do after the model's answer.
@@ -431,6 +446,15 @@ pub struct LessonInfo {
 
 fn now() -> DateTime<FixedOffset> {
     Local::now().fixed_offset()
+}
+
+/// The file extension and media type of an attached picture: JPEG or PNG.
+fn picture_kind(bytes: &[u8]) -> (&'static str, &'static str) {
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        ("jpg", "image/jpeg")
+    } else {
+        ("png", "image/png")
+    }
 }
 
 pub fn short(s: &str, n: usize) -> String {
@@ -549,6 +573,8 @@ impl Lesson {
             notes: Vec::new(),
             extracted_chars: 0,
             practice: false,
+            profile_before: None,
+            ended_early: false,
         }
     }
 
@@ -562,7 +588,7 @@ impl Lesson {
             about
         };
         let mut l = Lesson::from_material(topic, about, &[]);
-        let mut first = format!("Practice session in: {topic}\nWhat I want to practise: {about}\n");
+        let mut first = format!("Practice session in: {topic}\nWhat I want to practice: {about}\n");
         let focus: Vec<&String> = focus
             .iter()
             .filter(|f| !f.trim().is_empty())
@@ -683,6 +709,7 @@ impl Lesson {
                 Block::ToolUse {
                     id, name, input, ..
                 } => {
+                    self.apply_grade(input);
                     let (content, is_error) = if name == tools::PROBLEM {
                         if turn.asked || turn.problem {
                             (
@@ -758,7 +785,11 @@ impl Lesson {
             self.status = Status::Working;
             return Next::Outside;
         }
-        self.end_turn(turn)
+        let next = self.end_turn(turn);
+        if next == Next::Done {
+            let _ = v.log_lesson(self, today);
+        }
+        next
     }
 
     /// Takes the results of the outside calls and finishes the turn.
@@ -801,7 +832,11 @@ impl Lesson {
             }
         }
         self.updated = now();
-        self.end_turn(turn)
+        let next = self.end_turn(turn);
+        if next == Next::Done {
+            let _ = v.log_lesson(self, Local::now().date_naive());
+        }
+        next
     }
 
     /// What follows once every tool has its result.
@@ -1225,7 +1260,18 @@ impl Lesson {
 
     /// Work handed in on the open problem. `drawing` is a PNG, saved next to
     /// the session's note and sent to the tutor as a picture.
-    pub fn submit_work(&mut self, v: &Vault, mut work: Work, drawing: Option<&[u8]>) -> Result<()> {
+    pub fn submit_work(&mut self, v: &Vault, work: Work, drawing: Option<&[u8]>) -> Result<()> {
+        self.submit_work_with(v, work, drawing, &[])
+    }
+
+    /// Like `submit_work`, with photos or PDF pages of the work attached.
+    pub fn submit_work_with(
+        &mut self,
+        v: &Vault,
+        mut work: Work,
+        drawing: Option<&[u8]>,
+        pictures: &[Vec<u8>],
+    ) -> Result<()> {
         if matches!(self.status, Status::Working | Status::Question) {
             return Err(Error::Refused(
                 "Wait for the tutor to finish before handing in work.".into(),
@@ -1237,7 +1283,8 @@ impl Lesson {
         let id = p.id.clone();
         work.text = work.text.trim().to_string();
         work.code = work.code.filter(|c| !c.trim().is_empty());
-        if work.text.is_empty() && work.code.is_none() && drawing.is_none() {
+        work.attachments.clear();
+        if work.text.is_empty() && work.code.is_none() && drawing.is_none() && pictures.is_empty() {
             return Err(Error::Refused("There's nothing to hand in yet.".into()));
         }
         let mut msg = format!("The learner handed in work on problem {id}.");
@@ -1257,6 +1304,20 @@ impl Lesson {
             work.drawing = Some(name);
             msg.push_str("\nTheir drawing is attached.");
             blocks.extend(visual::picture_of(png, "image/png"));
+        }
+        if !pictures.is_empty() {
+            for bytes in pictures {
+                let (ext, media) = picture_kind(bytes);
+                let name = visual::save_media(v, &self.note, bytes, ext)
+                    .map_err(|e| Error::Refused(format!("Your picture couldn't be saved: {e}")))?;
+                work.attachments.push(name);
+                blocks.extend(visual::picture_of(bytes, media));
+            }
+            let _ = write!(
+                msg,
+                "\nThey attached {} of their work.",
+                if pictures.len() == 1 { "a picture".to_string() } else { format!("{} pictures", pictures.len()) }
+            );
         }
         msg.push_str("\nJudge it against your committed solution.");
         for e in &mut self.transcript {
@@ -1343,6 +1404,10 @@ impl Lesson {
                 let dir = paths::join(&self.topic, LESSONS_DIR);
                 fs::create_dir_all(v.abs(&dir).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;
+                if self.profile_before.is_none() {
+                    self.profile_before =
+                        Some(v.read_text(&tools::profile_path(&self.topic)).unwrap_or_default());
+                }
                 let body = format!(
                     "# Learner profile\n\nThe tutor keeps this up to date, and reads it before every lesson in {}. You can edit it.\n\n{}\n",
                     paths::file_name(&self.topic),
@@ -1648,12 +1713,106 @@ impl Lesson {
         Ok(format!("Showed image {id}. The picture after these results is what the learner sees (marks are on a 0 to 1000 grid over the shown part). If the crop or a mark is off, call show_image again with id \"{id}\"."))
     }
 
+    /// Sets the grade of the last ungraded free recall answer, from a
+    /// `last_grade` the tutor passed on a tool call.
+    fn apply_grade(&mut self, input: &Value) {
+        let grade = str_field(input, "last_grade");
+        let right = match grade.as_str() {
+            "right" => true,
+            "partly" | "wrong" => false,
+            _ => return,
+        };
+        if let Some(q) = self.transcript.iter_mut().rev().find_map(|e| match e {
+            Entry::Question(q)
+                if q.kind == QuestionKind::FreeRecall
+                    && q.right.is_none()
+                    && q.answer.as_ref().is_some_and(|a| !a.dont_know) =>
+            {
+                Some(q)
+            }
+            _ => None,
+        }) {
+            q.right = Some(right);
+        }
+    }
+
+    /// What the learner got right and wrong: graded questions and concluded
+    /// problems, as (id, what it asked, right).
+    pub fn results(&self) -> Vec<(String, String, bool)> {
+        let mut out = Vec::new();
+        for e in &self.transcript {
+            match e {
+                Entry::Question(q) => {
+                    let Some(a) = &q.answer else { continue };
+                    let right = match (q.kind, q.right) {
+                        (QuestionKind::Choose, _) => continue,
+                        (_, Some(r)) => r,
+                        // "I don't know" on free recall is a miss.
+                        (_, None) if a.dont_know => false,
+                        _ => continue,
+                    };
+                    out.push((q.id.clone(), q.prompt.clone(), right));
+                }
+                Entry::Problem(p) => {
+                    let Some(v) = &p.verdict else { continue };
+                    out.push((p.id.clone(), p.prompt.clone(), v == "solved"));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Ends the lesson where it is, at the learner's request, keeping what
+    /// they did. An open question or problem is left unanswered.
+    pub fn end_early(&mut self) -> Result<()> {
+        if self.status == Status::Done {
+            return Err(Error::Refused("This lesson has already finished.".into()));
+        }
+        let r = self.results();
+        let right = r.iter().filter(|x| x.2).count();
+        self.held_results.clear();
+        self.outside.clear();
+        self.turn = None;
+        self.steers.clear();
+        self.ended_early = true;
+        self.transcript.push(Entry::Divider {
+            text: if self.practice {
+                "Practice ended early".into()
+            } else {
+                "Lesson ended early".into()
+            },
+        });
+        if self.summary.is_empty() {
+            self.summary = if r.is_empty() {
+                "Ended early, before anything was answered.".into()
+            } else {
+                format!(
+                    "Ended early after {} answer{}, {right} right.",
+                    r.len(),
+                    if r.len() == 1 { "" } else { "s" }
+                )
+            };
+        }
+        self.phase = Phase::Done;
+        self.status = Status::Done;
+        self.updated = now();
+        Ok(())
+    }
+
     fn activity(&mut self, text: String) {
         self.transcript.push(Entry::Activity { text });
     }
 
     /// Takes the learner's answer to the waiting question.
     pub fn answer(&mut self, a: Answer) -> Result<()> {
+        self.answer_with(None, a, &[])
+    }
+
+    /// Takes the learner's answer with photos or PDF pages of their work
+    /// (JPEG or PNG bytes), which are saved next to the lesson's note and
+    /// sent to the tutor as pictures.
+    pub fn answer_with(&mut self, v: Option<&Vault>, a: Answer, pictures: &[Vec<u8>]) -> Result<()> {
         if self.status != Status::Question {
             return Err(Error::Refused(
                 "There's no question waiting for an answer.".into(),
@@ -1677,10 +1836,25 @@ impl Lesson {
             .thinking
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty());
-        if !a.dont_know && a.choice.is_none() && a.text.is_none() {
+        // The slider rests at 50%: left there, the learner didn't say.
+        a.confidence = a.confidence.map(|c| c.min(100)).filter(|c| *c != 50);
+        a.attachments.clear();
+        if !a.dont_know && a.choice.is_none() && a.text.is_none() && pictures.is_empty() {
             return Err(Error::Refused(
                 "Answer the question, or choose \"I don't know\".".into(),
             ));
+        }
+        let mut seen = Vec::new();
+        if !a.dont_know {
+            if let Some(v) = v {
+                for bytes in pictures {
+                    let (ext, media) = picture_kind(bytes);
+                    let name = visual::save_media(v, &self.note, bytes, ext)
+                        .map_err(|e| Error::Refused(format!("Your picture couldn't be saved: {e}")))?;
+                    a.attachments.push(name);
+                    seen.extend(visual::picture_of(bytes, media));
+                }
+            }
         }
         if a.choice.is_some_and(|c| c >= q.options.len()) {
             return Err(Error::Refused("That option doesn't exist.".into()));
@@ -1711,8 +1885,8 @@ impl Lesson {
                 QuestionKind::FreeRecall => {
                     let _ = write!(
                         r,
-                        "The learner wrote: \"{}\"\nYour committed answer: \"{}\"\nGrade it strictly against that, naming any partial credit, and tell them.",
-                        a.text.clone().unwrap_or_default(),
+                        "The learner's answer, with their reasoning in their own words: \"{}\"\nYour committed answer: \"{}\"\nGrade the answer strictly against that, naming any partial credit, and tell them. Use their reasoning to see how they think. Pass your grade as last_grade on your next ask_question, mark_step or finish_lesson call.",
+                        a.text.clone().unwrap_or_else(|| "(see the attached pictures)".into()),
                         q.model_answer
                     );
                 }
@@ -1741,6 +1915,13 @@ impl Lesson {
         if let Some(t) = &a.thinking {
             let _ = write!(r, "\nTheir thinking: \"{t}\"");
         }
+        if !seen.is_empty() {
+            let _ = write!(
+                r,
+                "\nThey attached {} of their work, shown after this.",
+                if seen.len() == 1 { "a picture".to_string() } else { format!("{} pictures", seen.len()) }
+            );
+        }
         q.answer = Some(a);
         let id = q.id.clone();
         let mut blocks = std::mem::take(&mut self.held_results);
@@ -1750,6 +1931,7 @@ impl Lesson {
             content: r,
             is_error: false,
         });
+        blocks.extend(seen);
         self.push_user(blocks);
         self.status = Status::Working;
         self.updated = now();
@@ -1999,7 +2181,7 @@ impl Lesson {
             match self.phase {
                 Phase::Probe => "probing",
                 Phase::Teach => "teaching",
-                Phase::Practice => "practising",
+                Phase::Practice => "practicing",
                 Phase::Done => "finished",
             },
         );
@@ -2360,6 +2542,89 @@ impl Vault {
             writeln!(f, "{}", serde_json::to_string(m).unwrap_or_default()).at(&file)?;
         }
         Ok(())
+    }
+
+    /// Logs a lesson's right and wrong answers for weak areas and the
+    /// learner record, replacing anything logged for it before.
+    pub fn log_lesson(&self, l: &Lesson, today: NaiveDate) -> Result<()> {
+        self.unlog_lesson(&l.note)?;
+        let results = l.results();
+        if results.is_empty() || l.note.is_empty() {
+            return Ok(());
+        }
+        let log = self.app_dir().join(LESSONS_LOG);
+        if let Some(dir) = log.parent() {
+            fs::create_dir_all(dir).at(dir)?;
+        }
+        let at = Local::now().to_rfc3339();
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .at(&log)?;
+        use std::io::Write;
+        for (id, prompt, right) in results {
+            let line = serde_json::json!({
+                "at": at,
+                "date": today,
+                "path": format!("{}#{id}", l.note),
+                "topic": l.topic,
+                "correct": right,
+                "point": short(prompt.lines().next().unwrap_or(""), 200),
+            });
+            writeln!(f, "{line}").at(&log)?;
+        }
+        Ok(())
+    }
+
+    /// Forgets the answers logged for a lesson.
+    pub fn unlog_lesson(&self, note: &str) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Line {
+            path: String,
+        }
+        let log = self.app_dir().join(LESSONS_LOG);
+        let Ok(old) = fs::read_to_string(&log) else {
+            return Ok(());
+        };
+        let lines: Vec<&str> = old.lines().filter(|l| !l.trim().is_empty()).collect();
+        let kept: Vec<&str> = lines
+            .iter()
+            .copied()
+            .filter(|l| {
+                serde_json::from_str::<Line>(l)
+                    .map_or(true, |x| crate::chats::note_of(&x.path) != note)
+            })
+            .collect();
+        if kept.len() != lines.len() {
+            let mut text = kept.join("\n");
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            write_atomic(&log, text.as_bytes())?;
+        }
+        Ok(())
+    }
+
+    /// Throws a lesson away as if it never happened: its note and state go
+    /// to the trash, its logged answers are forgotten, and the learner
+    /// profile goes back to how it was before the lesson changed it.
+    /// (Ideas it added to the graph are removed by the caller, which owns
+    /// the knowledge file's lock.)
+    pub fn scrap_lesson(&self, note: &str) -> Result<()> {
+        let l = self.load_lesson(note)?;
+        if let Some(before) = &l.profile_before {
+            let profile = tools::profile_path(&l.topic);
+            if before.trim().is_empty() {
+                if self.exists(&profile) {
+                    self.trash(&profile)?;
+                }
+            } else {
+                self.write_note(&profile, before)?;
+            }
+        }
+        self.unlog_lesson(note)?;
+        self.delete_lesson(note)
     }
 
     /// Moves a lesson's note to the trash and deletes its state.

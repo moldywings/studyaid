@@ -633,7 +633,7 @@ const commands: Record<string, (a: any) => unknown> = {
     files.set(`${forces}/Forces.md`, "# Forces\n\nNet force equals mass times acceleration: $F = ma$. See [[Motion]].\n");
     commands.set_prerequisites({ topic: forces, prerequisites: [motion] });
     const card = (topic: string, front: string, back: string) => commands.save_card({ input: { topic, front, back } });
-    card(motion, "What is speed?", "Distance travelled divided by the time taken.");
+    card(motion, "What is speed?", "Distance traveled divided by the time taken.");
     card(motion, "How is velocity different from speed?", "Velocity has a direction as well as a size.");
     card(forces, "State Newton's second law.", "F = ma.");
     const q = (topic: string, fields: Partial<QuestionInput>) =>

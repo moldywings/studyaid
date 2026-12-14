@@ -80,7 +80,7 @@ interface Selection {
   boxes: Box[];
 }
 
-/** The highlight whose note and colour are being looked at. */
+/** The highlight whose note and color are being looked at. */
 interface Active {
   id: string;
   x: number;
@@ -1040,7 +1040,7 @@ function HighlightsPanel({
           </ul>
         </>
       ) : (
-        <p className="muted small">{loading ? tr("Looking for highlights…") : tr("Select some text and pick a colour to highlight it. Highlights you make in other PDF apps show here too.")}</p>
+        <p className="muted small">{loading ? tr("Looking for highlights…") : tr("Select some text and pick a color to highlight it. Highlights you make in other PDF apps show here too.")}</p>
       )}
       {loading && sorted.length > 0 && <p className="muted small">{tr("Still looking through the pages…")}</p>}
     </aside>

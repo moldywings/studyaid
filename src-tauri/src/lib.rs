@@ -882,6 +882,7 @@ pub fn run() {
             tutor::tutor_already_know,
             tutor::tutor_resume,
             tutor::tutor_stop,
+            tutor::tutor_exit,
             tutor::tutor_side_question,
             tutor::tutor_delete,
             tutor::tutor_rendered,

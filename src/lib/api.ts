@@ -310,7 +310,11 @@ export const tutor = {
   material: (topic: string) => call<Material[]>("tutor_material", { topic }),
   get: (note: string) => call<Lesson>("tutor_get", { note }),
   list: (topic: string) => call<LessonInfo[]>("tutor_list", { topic }),
-  answer: (note: string, answer: LessonAnswer) => call<Lesson>("tutor_answer", { note, answer }),
+  /** `pictures`: base64 JPEGs of the learner's work (photos or PDF pages). */
+  answer: (note: string, answer: LessonAnswer, pictures: string[] = []) => call<Lesson>("tutor_answer", { note, answer, pictures }),
+  /** Leaves a lesson part-way: `keep` ends it and saves what was right and
+   *  wrong; otherwise it's thrown away (resolves to null). */
+  exit: (note: string, keep: boolean) => call<Lesson | null>("tutor_exit", { note, keep }),
   reply: (note: string, text: string) => call<Lesson>("tutor_reply", { note, text }),
   alreadyKnow: (note: string, step: string) => call<Lesson>("tutor_already_know", { note, step }),
   resume: (note: string) => call<Lesson>("tutor_resume", { note }),
@@ -328,7 +332,8 @@ export const tutor = {
   practice: (topic: string, about: string, focus: string[] | null = null) => call<Lesson>("tutor_practice", { topic, about, focus }),
   hint: (note: string) => call<Lesson>("tutor_hint", { note }),
   /** Work on the open problem; `drawing` is a base64 PNG. */
-  submitWork: (note: string, work: ProblemWork, drawing: string | null = null) => call<Lesson>("tutor_submit_work", { note, work, drawing }),
+  submitWork: (note: string, work: ProblemWork, drawing: string | null = null, pictures: string[] = []) =>
+    call<Lesson>("tutor_submit_work", { note, work, drawing, pictures }),
 };
 
 /** Keys for web search and dictation, kept in the system's password storage. */

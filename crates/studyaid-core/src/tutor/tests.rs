@@ -868,3 +868,99 @@ fn a_practice_session_with_problems_hints_and_work() {
     assert_eq!(l.open_problem().unwrap().id, "p2");
     assert_eq!(l.held_results.len(), 1);
 }
+
+#[test]
+fn neutral_confidence_pictures_grades_and_leaving_early() {
+    let (_t, v) = vault();
+    let mut l = v
+        .create_lesson("Physics/Motion", "Understand speed")
+        .unwrap();
+    v.save_lesson(&l).unwrap();
+    let ask = |l: &mut Lesson, id: &str, input: Value| {
+        let next = l.apply(&v, says(vec![call(id, tools::ASK, input)], Stop::ToolUse), today());
+        assert_eq!(next, Next::Wait);
+        assert_eq!(l.status, Status::Question);
+    };
+
+    // A free recall answer with a photo; the slider left at 50% isn't sent.
+    ask(
+        &mut l,
+        "q1",
+        json!({"kind": "free_recall", "purpose": "probe", "prompt": "What is speed?", "answer": "Distance over time"}),
+    );
+    let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+    l.answer_with(
+        Some(&v),
+        Answer {
+            text: Some("distance per time, since faster means more meters each second".into()),
+            confidence: Some(50),
+            ..Default::default()
+        },
+        std::slice::from_ref(&jpeg),
+    )
+    .unwrap();
+    let sent = last_user_text(&l);
+    assert!(sent.contains("with their reasoning"));
+    assert!(!sent.contains("Confidence"));
+    assert!(sent.contains("attached a picture"));
+    assert!(l.messages.last().unwrap().blocks.iter().any(|b| matches!(b, Block::Picture(_))));
+    let q1 = match l.transcript.iter().rev().find(|e| matches!(e, Entry::Question(_))) {
+        Some(Entry::Question(q)) => q.clone(),
+        _ => unreachable!(),
+    };
+    let a = q1.answer.unwrap();
+    assert_eq!(a.confidence, None);
+    assert_eq!(a.attachments.len(), 1);
+    assert!(a.attachments[0].ends_with(".jpg"));
+    assert!(v.exists(&format!("Physics/Motion/Lessons/Media/{}", a.attachments[0])));
+
+    // Only a photo is an answer too.
+    ask(
+        &mut l,
+        "q2",
+        json!({"kind": "free_recall", "purpose": "probe", "prompt": "Show your working", "answer": "d/t", "last_grade": "right"}),
+    );
+    assert_eq!(l.results(), vec![("q1".to_string(), "What is speed?".to_string(), true)]);
+    assert!(l.answer_with(Some(&v), Answer::default(), &[]).is_err());
+    l.answer_with(Some(&v), Answer { confidence: Some(90), ..Default::default() }, &[jpeg])
+        .unwrap();
+    assert!(last_user_text(&l).contains("Confidence: 90%"));
+
+    // A moved slider is sent; the grade arrives with the next question.
+    ask(
+        &mut l,
+        "q3",
+        json!({"kind": "multiple_choice", "purpose": "check", "prompt": "Speed is…", "options": ["d/t", "t/d"], "correct": 0, "last_grade": "wrong"}),
+    );
+    l.answer(Answer { choice: Some(1), ..Default::default() }).unwrap();
+    let r = l.results();
+    assert_eq!(r.iter().map(|x| x.2).collect::<Vec<_>>(), vec![true, false, false]);
+
+    // The profile it changes, so scrapping can put it back.
+    let profile = tools::profile_path("Physics/Motion");
+    v.write_note(&profile, "# Learner profile\n\nOld.\n").unwrap();
+    l.run_tool(&v, tools::PROFILE, &json!({"profile": "New."}), today(), &mut Vec::new())
+        .unwrap();
+    assert_eq!(l.profile_before.as_deref(), Some("# Learner profile\n\nOld.\n"));
+
+    // Leaving early, keeping the work: it's logged for weak areas.
+    l.end_early().unwrap();
+    assert_eq!(l.status, Status::Done);
+    assert!(l.ended_early);
+    assert!(l.summary.contains("3 answers, 1 right"));
+    assert!(l.end_early().is_err());
+    v.save_lesson(&l).unwrap();
+    v.log_lesson(&l, today()).unwrap();
+    v.log_lesson(&l, today()).unwrap();
+    let log = fs::read_to_string(v.app_dir().join(LESSONS_LOG)).unwrap();
+    assert_eq!(log.lines().count(), 3, "logging again replaces");
+    let w = v.weak_areas(today(), 30, Some("Physics/Motion"));
+    assert_eq!(w.topics[0].answers, 3);
+    assert!(w.items.iter().any(|i| i.kind == "lesson" && i.label == "Speed is…"));
+
+    // Scrapping: the note goes, the log forgets it, the profile goes back.
+    v.scrap_lesson(&l.note).unwrap();
+    assert!(!v.exists(&l.note));
+    assert_eq!(fs::read_to_string(v.app_dir().join(LESSONS_LOG)).unwrap().trim(), "");
+    assert!(v.read_text(&profile).unwrap().contains("Old."));
+}

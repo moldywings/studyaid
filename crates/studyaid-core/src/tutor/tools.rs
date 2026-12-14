@@ -117,7 +117,7 @@ fn every() -> Vec<Tool> {
         ),
         tool(
             ASK,
-            "Ask the learner one question and wait for their answer. Commit to the answer before asking. They can also say they don't know, give a confidence and think out loud.",
+            "Ask the learner one question and wait for their answer. Commit to the answer before asking. They answer with their reasoning in the same words, and may attach photos of their work. They can also say they don't know, and give a confidence (only sent when they set one).",
             json!({
                 "type": "object",
                 "properties": {
@@ -128,7 +128,8 @@ fn every() -> Vec<Tool> {
                     "correct": {"type": "integer", "description": "multiple_choice: the index of the right option, from 0"},
                     "answer": {"type": "string", "description": "free_recall: the model answer you will grade against"},
                     "why": {"type": "string", "description": "Why the answer is right, shown after they answer"},
-                    "step": {"type": "string", "description": "The plan step this question belongs to, if any"}
+                    "step": {"type": "string", "description": "The plan step this question belongs to, if any"},
+                    "last_grade": {"type": "string", "enum": ["right", "partly", "wrong"], "description": "Your grade of the learner's last free recall answer, if you haven't given one yet"}
                 },
                 "required": ["kind", "purpose", "prompt"],
                 "additionalProperties": false
@@ -174,7 +175,7 @@ fn every() -> Vec<Tool> {
         tool(
             MARK_STEP,
             "Update a plan step's state on the map.",
-            json!({"type": "object", "properties": {"id": {"type": "string"}, "state": {"type": "string", "enum": ["todo", "current", "done", "shaky", "known"]}}, "required": ["id", "state"], "additionalProperties": false}),
+            json!({"type": "object", "properties": {"id": {"type": "string"}, "state": {"type": "string", "enum": ["todo", "current", "done", "shaky", "known"]}, "last_grade": {"type": "string", "enum": ["right", "partly", "wrong"], "description": "Your grade of the learner's last free recall answer, if you haven't given one yet"}}, "required": ["id", "state"], "additionalProperties": false}),
         ),
         tool(
             IDEAS,
@@ -186,7 +187,7 @@ fn every() -> Vec<Tool> {
         ),
         tool(
             FIGURE,
-            "Show a precise static figure you draw as SVG: a diagram, a labelled sketch, a geometric construction. Give the svg a viewBox, width and height (about 600 wide), dark strokes on a white or transparent background, and labels of at least 14px in a common font. It's rendered and sent back to you as a picture: check it, and replace it (same id) if anything is off. For plots of functions or data use a plot or chart block in your text instead.",
+            "Show a precise static figure you draw as SVG: a diagram, a labeled sketch, a geometric construction. Give the svg a viewBox, width and height (about 600 wide), dark strokes on a white or transparent background, and labels of at least 14px in a common font. It's rendered and sent back to you as a picture: check it, and replace it (same id) if anything is off. For plots of functions or data use a plot or chart block in your text instead.",
             json!({"type": "object", "properties": {
                 "id": {"type": "string", "description": "To replace a figure you showed; leave empty for a new one"},
                 "svg": {"type": "string"},
@@ -225,7 +226,7 @@ fn every() -> Vec<Tool> {
         tool(
             FINISH,
             "End the lesson once the goal is reached and checked.",
-            json!({"type": "object", "properties": {"summary": {"type": "string", "description": "What was learned, and what to practise next"}}, "required": ["summary"], "additionalProperties": false}),
+            json!({"type": "object", "properties": {"summary": {"type": "string", "description": "What was learned, and what to practice next"}, "last_grade": {"type": "string", "enum": ["right", "partly", "wrong"], "description": "Your grade of the learner's last free recall answer, if you haven't given one yet"}}, "required": ["summary"], "additionalProperties": false}),
         ),
         tool(
             PROBLEM,
@@ -235,7 +236,7 @@ fn every() -> Vec<Tool> {
                 "properties": {
                     "mode": {"type": "string", "enum": ["recall", "discrimination", "composition"], "description": "recall: bring one idea to mind from a fresh cue. discrimination: tell it apart from a look-alike. composition: run a whole chain of ideas on a new problem."},
                     "template": {"type": "string", "enum": ["plain", "reverse", "discriminate", "probe_premises"], "description": "reverse: give the result, ask for what produced it. discriminate: two look-alike cases, say which idea applies and why. probe_premises: a claim with a hidden false assumption to find. plain: anything else."},
-                    "ideas": {"type": "array", "items": {"type": "string"}, "description": "The ideas it practises, in a few words each (or ids from known_ideas)"},
+                    "ideas": {"type": "array", "items": {"type": "string"}, "description": "The ideas it practices, in a few words each (or ids from known_ideas)"},
                     "prompt": {"type": "string", "description": "The problem, in Markdown. Draw any graph it refers to with a plot or chart block."},
                     "answer_kind": {"type": "string", "enum": ["text", "drawing", "code"], "description": "drawing: they draw on a pad (over background when given) and you get the picture. code: they write JavaScript that is run against your tests in a sandbox."},
                     "background": {"type": "string", "description": "drawing: the id of a figure or image you showed in this session to draw over; leave empty for a blank pad"},
@@ -265,7 +266,7 @@ fn every() -> Vec<Tool> {
         tool(
             FINISH_PRACTICE,
             "End the practice session (when the learner asks, or after a good run).",
-            json!({"type": "object", "properties": {"summary": {"type": "string", "description": "How it went: what's solid now, what's still shaky, what to practise next"}}, "required": ["summary"], "additionalProperties": false}),
+            json!({"type": "object", "properties": {"summary": {"type": "string", "description": "How it went: what's solid now, what's still shaky, what to practice next"}}, "required": ["summary"], "additionalProperties": false}),
         ),
         tool(
             WEB_SEARCH,

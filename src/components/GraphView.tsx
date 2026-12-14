@@ -643,7 +643,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     actions.learn(topic, { focus: pickedProps.map((p) => p.text) });
     setPicks([]);
   };
-  const practisePicks = () => {
+  const practicePicks = () => {
     if (!pickedProps.length) return;
     const count = new Map<string, number>();
     for (const p of pickedProps) count.set(p.topic, (count.get(p.topic) ?? 0) + 1);
@@ -877,8 +877,8 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
             <div className="graph-card-buttons">
               <button className="small primary" onClick={learnPicks}>
                 {tr("🎓 Start a lesson on these")}</button>
-              <button className="small" onClick={practisePicks}>
-                {tr("🎯 Practise these")}</button>
+              <button className="small" onClick={practicePicks}>
+                {tr("🎯 Practice these")}</button>
               <button className="small" onClick={() => setPicks([])}>
                 {tr("Clear")}</button>
             </div>

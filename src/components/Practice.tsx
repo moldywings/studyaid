@@ -8,6 +8,7 @@ import { parentOf } from "../lib/paths";
 import type { AiStatus, CodeTest, LessonProblem, ProblemWork } from "../lib/types";
 import runnerPage from "../lib/runner.html?raw";
 import { NotReady } from "./Ai";
+import AttachWork, { type Attached } from "./AttachWork";
 import { useDialogs } from "./Dialogs";
 import Dictate from "./Dictate";
 import { mediaUrl } from "./LessonVisuals";
@@ -41,7 +42,7 @@ export interface ProblemProps {
   speech: boolean;
   deepgram: boolean;
   onSpent: () => void;
-  onSubmit: (work: ProblemWork, drawing: string | null) => void;
+  onSubmit: (work: ProblemWork, drawing: string | null, pictures: string[]) => void;
   onHint: () => void;
   onReply: (text: string) => void;
 }
@@ -56,16 +57,20 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
   const [code, setCode] = useState(p.code?.starter ?? "");
   const pad = useRef<PadHandle | null>(null);
   const [drawn, setDrawn] = useState(false);
+  const [files, setFiles] = useState<Attached[]>([]);
+  const d = useDialogs();
   const media = (name: string) => `${parentOf(note)}/Media/${name}`;
   const [mode, modeHint] = (MODE[p.mode] ?? ["Problem", ""]).map((s) => tr(s));
 
   const handIn = (results: string | null = null) => {
     const drawing = p.answerKind === "drawing" && drawn ? (pad.current?.png() ?? null) : null;
-    x.onSubmit({ text, drawing: null, code: p.answerKind === "code" ? code : null, results }, drawing);
+    x.onSubmit({ text, drawing: null, code: p.answerKind === "code" ? code : null, results }, drawing, files.map((f) => f.data));
     setText("");
+    setFiles([]);
     pad.current?.clear();
   };
-  const ready = p.answerKind === "code" ? code.trim() !== "" : p.answerKind === "drawing" ? drawn || text.trim() !== "" : text.trim() !== "";
+  const ready =
+    p.answerKind === "code" ? code.trim() !== "" : p.answerKind === "drawing" ? drawn || text.trim() !== "" || files.length > 0 : text.trim() !== "" || files.length > 0;
 
   return (
     <div className={`practice-problem${x.open ? " is-open" : ""}${p.verdict ? ` is-${p.verdict}` : ""}`}>
@@ -85,6 +90,13 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
           {w.text && <p>{w.text}</p>}
           {w.drawing && <MediaImage path={media(w.drawing)} alt={tr("Your drawing")} />}
           {w.code && <pre className="practice-code-shown">{w.code}</pre>}
+          {(w.attachments?.length ?? 0) > 0 && (
+            <div className="attach-work is-shown">
+              {w.attachments!.map((m) => (
+                <MediaImage key={m} path={media(m)} alt={tr("Your work")} className="attach-work-shown" />
+              ))}
+            </div>
+          )}
           {w.results && <p className="muted small">{w.results}</p>}
         </div>
       ))}
@@ -114,6 +126,7 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
               <Dictate speech={x.speech} deepgram={x.deepgram} onSpent={x.onSpent} disabled={x.busy} onText={(t) => setText((v) => join(v, t))} />
             </div>
           )}
+          {p.answerKind !== "code" && <AttachWork files={files} onChange={setFiles} disabled={x.busy} onError={(m) => d.toast(m, true)} />}
           <div className="lesson-question-buttons">
             {p.answerKind !== "code" && (
               <button className="primary" disabled={!ready || x.busy} onClick={() => handIn()}>
@@ -152,7 +165,7 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
   );
 }
 
-function MediaImage({ path, alt }: { path: string; alt: string }) {
+export function MediaImage({ path, alt, className = "practice-drawing" }: { path: string; alt: string; className?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -164,7 +177,7 @@ function MediaImage({ path, alt }: { path: string; alt: string }) {
       live = false;
     };
   }, [path]);
-  return url ? <img className="practice-drawing" src={url} alt={alt} /> : null;
+  return url ? <img className={className} src={url} alt={alt} /> : null;
 }
 
 // ---- Drawing pad -------------------------------------------------------------
@@ -522,9 +535,9 @@ export function StartPracticeModal({
   };
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal ai-modal start-lesson start-practice" role="dialog" aria-label={tr("Practise with the tutor")}>
+      <div className="modal ai-modal start-lesson start-practice" role="dialog" aria-label={tr("Practice with the tutor")}>
         <div className="modal-header">
-          <h2>{tr("Practise {name}", { name })}</h2>
+          <h2>{tr("Practice {name}", { name })}</h2>
           <button className="icon-button" aria-label={tr("Close")} onClick={onClose}>
             ×
           </button>
@@ -536,7 +549,7 @@ export function StartPracticeModal({
             <p className="muted small">
               {tr("The tutor sets problems one at a time, weakest ideas first: recalling an idea from a new cue, telling it apart from a look-alike, then putting several together. Ask for a hint any time; the solution shows when you're done with each one.")}</p>
             <label className="field">
-              <span>{tr("What would you like to practise?")}</span>
+              <span>{tr("What would you like to practice?")}</span>
               <textarea
                 autoFocus
                 rows={2}
@@ -573,7 +586,7 @@ export function StartPracticeModal({
             <div className="dialog-buttons">
               <button onClick={onClose}>{tr("Cancel")}</button>
               <button className="primary" disabled={busy} onClick={() => void start()}>
-                {busy ? tr("Starting…") : tr("Start practising")}
+                {busy ? tr("Starting…") : tr("Start practicing")}
               </button>
             </div>
           </>

@@ -2,8 +2,10 @@
 //! work out the most it could cost, ask the spending guard, send it, record
 //! what the provider says it actually used, and check the answer.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -26,7 +28,7 @@ use studyaid_core::ai::tasks::{
     PhotoGrade, TextbookProblem, Tier, WorksheetAnswer, WorksheetQuestion, WrittenAnswer,
 };
 use studyaid_core::questions::{Grade, QuestionKind};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::secrets::{self, KeyStorage};
 use crate::settings::{AiSettings, Settings};
@@ -35,6 +37,12 @@ use crate::settings::{AiSettings, Settings};
 const MAX_RETRIES: usize = 2;
 // Reading a long exam can take a few minutes.
 const TIMEOUT: Duration = Duration::from_secs(300);
+/// What `send` says when a request runs out of time. A request that took
+/// this long isn't tried again: the student would wait minutes more for
+/// what is most likely the same result.
+const TIMED_OUT: &str = "The provider took more than 5 minutes to answer, so StudyAid stopped waiting. Try again, or try a smaller request or a faster model.";
+/// What a job the student stopped ends with.
+pub(crate) const STOPPED: &str = "Stopped.";
 /// Assumed for a connection test when the model's price isn't known yet.
 const UNKNOWN_TEST_PRICE: Price = Price::flat(30.0, 150.0);
 
@@ -42,6 +50,40 @@ pub struct AiState {
     pub(crate) guard: Mutex<Guard>,
     started: Instant,
     pub(crate) http: reqwest::Client,
+    /// Jobs the UI can stop, by the id the UI gave them.
+    jobs: Mutex<HashMap<u64, JobHandle>>,
+}
+
+/// A running job's stop switch.
+struct JobHandle {
+    cancelled: Arc<AtomicBool>,
+    /// Ends the waiting command at once with `STOPPED`.
+    stop: tokio::sync::mpsc::Sender<()>,
+}
+
+/// A job the UI is watching: it gets `ai-progress` events and can be
+/// stopped.
+pub(crate) struct Job {
+    id: u64,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Job {
+    fn stopped(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
+
+/// Sent as `ai-progress` when a job tries again, so the UI can say why.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Progress {
+    job: u64,
+    /// The try about to start, from 1.
+    attempt: usize,
+    attempts: usize,
+    /// Why the last try failed.
+    error: String,
 }
 
 impl AiState {
@@ -51,9 +93,11 @@ impl AiState {
             started: Instant::now(),
             http: reqwest::Client::builder()
                 .timeout(TIMEOUT)
+                .connect_timeout(Duration::from_secs(20))
                 .user_agent(concat!("StudyAid/", env!("CARGO_PKG_VERSION")))
                 .build()
                 .unwrap_or_default(),
+            jobs: Mutex::new(HashMap::new()),
         }
     }
 
@@ -141,7 +185,7 @@ async fn send(http: &reqwest::Client, r: &HttpRequest) -> Result<(u16, String), 
     }
     let resp = b.send().await.map_err(|e| {
         if e.is_timeout() {
-            "The provider took too long to answer.".to_string()
+            TIMED_OUT.to_string()
         } else if e.is_connect() {
             "Couldn't reach the provider. Check your internet connection (or that Ollama is running).".to_string()
         } else {
@@ -149,7 +193,13 @@ async fn send(http: &reqwest::Client, r: &HttpRequest) -> Result<(u16, String), 
         }
     })?;
     let status = resp.status().as_u16();
-    let text = resp.text().await.map_err(|e| e.to_string())?;
+    let text = resp.text().await.map_err(|e| {
+        if e.is_timeout() {
+            TIMED_OUT.to_string()
+        } else {
+            format!("The answer stopped arriving partway: {e}")
+        }
+    })?;
     Ok((status, text))
 }
 
@@ -163,6 +213,58 @@ pub(crate) async fn run<T>(
     price_override: Option<Price>,
     validate: impl Fn(&ChatResponse) -> Result<T, String>,
 ) -> CmdResult<(T, Micros)> {
+    run_watched(app, state, task, tier, req, price_override, validate, None).await
+}
+
+/// Like `run`, but as job `id`, which `ai_cancel` can stop. Stopping answers
+/// at once; a request already sent is left to finish in the background so
+/// what it cost is still recorded, and no further tries are made.
+pub(crate) async fn run_stoppable<T: Send + 'static>(
+    app: &AppHandle,
+    state: &AiState,
+    id: u64,
+    task: &'static str,
+    tier: Tier,
+    req: ChatRequest,
+    validate: impl Fn(&ChatResponse) -> Result<T, String> + Send + 'static,
+) -> CmdResult<(T, Micros)> {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let (stop, mut stopped) = tokio::sync::mpsc::channel::<()>(1);
+    let (done, mut result) = tokio::sync::mpsc::channel::<CmdResult<(T, Micros)>>(1);
+    state
+        .jobs
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(id, JobHandle { cancelled: cancelled.clone(), stop });
+    let job = Job { id, cancelled };
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = handle.state::<AiState>();
+        let r = run_watched(&handle, &state, task, tier, req, None, validate, Some(&job)).await;
+        let _ = done.send(r).await;
+    });
+    // Whichever comes first: the answer, or the student stopping it.
+    let r = tokio::select! {
+        r = result.recv() => r.unwrap_or_else(|| Err(STOPPED.to_string())),
+        _ = stopped.recv() => Err(STOPPED.to_string()),
+    };
+    if let Ok(mut jobs) = state.jobs.lock() {
+        jobs.remove(&id);
+    }
+    r
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_watched<T>(
+    app: &AppHandle,
+    state: &AiState,
+    task: &str,
+    tier: Tier,
+    req: ChatRequest,
+    price_override: Option<Price>,
+    validate: impl Fn(&ChatResponse) -> Result<T, String>,
+    job: Option<&Job>,
+) -> CmdResult<(T, Micros)> {
     tasks::check_size(&req)?;
     let ledger = ledger(app)?;
     let mut total: Micros = 0;
@@ -170,7 +272,21 @@ pub(crate) async fn run<T>(
 
     for attempt in 0..=MAX_RETRIES {
         if attempt > 0 {
+            if let Some(job) = job {
+                let _ = app.emit(
+                    "ai-progress",
+                    Progress {
+                        job: job.id,
+                        attempt: attempt + 1,
+                        attempts: MAX_RETRIES + 1,
+                        error: last_error.clone(),
+                    },
+                );
+            }
             tokio_sleep(Duration::from_millis(800 * (1 << attempt))).await;
+        }
+        if job.is_some_and(Job::stopped) {
+            return Err(STOPPED.into());
         }
         let settings = Settings::load(app);
         let r = route(&settings.ai, tier)?;
@@ -239,6 +355,9 @@ pub(crate) async fn run<T>(
 
         match sent {
             Err(e) => {
+                if e == TIMED_OUT {
+                    return Err(e);
+                }
                 last_error = e;
                 continue;
             }
@@ -271,6 +390,17 @@ pub(crate) async fn run<T>(
 
 pub(crate) async fn tokio_sleep(d: Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+}
+
+/// Stops a job started with a job id. Does nothing if it already ended.
+#[tauri::command]
+pub fn ai_cancel(state: State<'_, AiState>, job: u64) -> CmdResult<()> {
+    let jobs = state.jobs.lock().map_err(|e| e.to_string())?;
+    if let Some(h) = jobs.get(&job) {
+        h.cancelled.store(true, Ordering::SeqCst);
+        let _ = h.stop.try_send(());
+    }
+    Ok(())
 }
 
 // ---- Commands -----------------------------------------------------------
@@ -957,12 +1087,14 @@ pub async fn ai_assistant(
     library: String,
     open: String,
     looked: Option<String>,
+    job: Option<u64>,
 ) -> CmdResult<AssistantResult> {
     let req = assistant::request(&turns, &library, &open, looked.as_deref().unwrap_or(""));
-    let (answer, cost) = run(&app, &state, "assistant", Tier::Smart, req, None, |r| {
-        assistant::parse(&r.text)
-    })
-    .await?;
+    let validate = |r: &ChatResponse| assistant::parse(&r.text);
+    let (answer, cost) = match job {
+        Some(id) => run_stoppable(&app, &state, id, "assistant", Tier::Smart, req, validate).await?,
+        None => run(&app, &state, "assistant", Tier::Smart, req, None, validate).await?,
+    };
     Ok(AssistantResult {
         reply: answer.reply,
         steps: answer.steps,

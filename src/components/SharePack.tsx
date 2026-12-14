@@ -8,6 +8,8 @@ import type { PackCounts, PackInfo, TreeNode } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
+import FolderPicker from "./FolderPicker";
+import { pathPicks } from "../lib/pickers";
 import { plural, tr } from "../i18n";
 
 /** "12 notes, 3 files, 40 flashcards…", leaving out what there's none of. */
@@ -114,14 +116,7 @@ export function InstallPackModal({
               {tr("{v0}. Shared {exported}. Flashcards start as new cards for you.", { v0: describeCounts(info.counts), exported: info.exported })}</p>
             <label className="field">
               <span>{tr("Put it in")}</span>
-              <select value={parent} onChange={(e) => setParent(e.target.value)} aria-label={tr("Put it in")}>
-                <option value="">{tr("Its own subject")}</option>
-                {topics.map((t) => (
-                  <option key={t} value={t}>
-                    {t.split("/").join(" › ")}
-                  </option>
-                ))}
-              </select>
+              <FolderPicker options={pathPicks(topics)} value={parent} onChange={setParent} empty={tr("Its own subject")} ariaLabel={tr("Put it in")} />
             </label>
           </>
         ) : (

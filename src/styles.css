@@ -3770,6 +3770,35 @@ h1 .graded-pill {
 .weak-subject h3 {
   margin-bottom: 6px;
 }
+.weak-subject-head,
+.weak-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.weak-subject-head .muted,
+.weak-section-head .muted {
+  white-space: pre;
+}
+.weak-section {
+  margin-left: 22px;
+  border-top: 1px solid var(--border);
+}
+.weak-section:last-of-type {
+  border-bottom: 1px solid var(--border);
+}
+.weak-section-head {
+  margin: 0;
+  padding: 7px 0;
+  font-size: 1em;
+  font-weight: 600;
+}
+.weak-section .weak-topics {
+  margin: 0 0 8px 22px;
+}
+.weak-subject > .weak-topics {
+  margin-left: 22px;
+}
 .weak-topics {
   list-style: none;
   padding: 0;
@@ -6224,12 +6253,6 @@ h1 .graded-pill {
   width: 80px;
 }
 /* ---- PDFs in folders by kind, and sorting uploads ---- */
-.tree-row.is-folder {
-  color: var(--text);
-}
-.tree-row.is-folder .tree-icon {
-  margin-left: 0;
-}
 .lesson-source-group {
   margin-top: 6px;
 }
@@ -6556,4 +6579,150 @@ h1 .graded-pill {
   .diagram-body.is-draw {
     grid-template-columns: 1fr;
   }
+}
+/* ---- Folder pickers: topics, PDFs and exams shown as folders ---- */
+.folder-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  justify-content: space-between;
+}
+.folder-picker.small {
+  width: auto;
+  max-width: 100%;
+}
+.folder-picker-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.folder-picker.is-empty .folder-picker-value {
+  color: var(--text-muted);
+}
+.folder-picker-caret {
+  color: var(--text-muted);
+  flex: none;
+}
+.folder-picker-icon {
+  margin-right: 4px;
+}
+.folder-picker-pop {
+  position: fixed;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 6px;
+  min-height: 120px;
+}
+.folder-picker-search {
+  margin-bottom: 6px;
+}
+.folder-picker-list {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+.folder-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.folder-picker-row.is-folder {
+  color: var(--text-muted);
+}
+.folder-picker-row.is-active {
+  background: var(--bg-hover);
+}
+.folder-picker-row.is-picked {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.folder-picker-caret-space {
+  display: inline-block;
+  width: 18px;
+  flex: none;
+}
+.folder-picker-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.folder-picker-hint {
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folder-picker-none {
+  padding: 6px;
+}
+.check-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.check-tree-row .checkbox {
+  margin: 0;
+}
+/* ---- Assistant progress while it works ---- */
+.assistant-msg.is-working {
+  font-style: normal;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.assistant-msg.is-working p {
+  margin: 0;
+}
+.assistant-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.assistant-progress-step {
+  flex: 1;
+  font-style: italic;
+}
+.assistant-progress-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+}
+.assistant-spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: assistant-spin 0.9s linear infinite;
+}
+@keyframes assistant-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-spinner {
+    animation-duration: 3s;
+  }
+}
+.assistant-retry {
+  margin-top: 6px;
 }

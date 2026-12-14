@@ -302,8 +302,11 @@ export const ai = {
     call<{ problems: TextbookProblem[]; costUsd: number }>("ai_textbook_problems", { book, topics, pages, count }),
   estimateAssistant: (turns: AssistantTurn[], library: string, open: string, looked = "") =>
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_assistant", { turns, library, open, looked }),
-  assistant: (turns: AssistantTurn[], library: string, open: string, looked = "") =>
-    call<{ reply: string; steps: AssistantStep[]; costUsd: number }>("ai_assistant", { turns, library, open, looked }),
+  /** `job` lets `cancel(job)` stop it and tags its `ai-progress` events. */
+  assistant: (turns: AssistantTurn[], library: string, open: string, looked = "", job?: number) =>
+    call<{ reply: string; steps: AssistantStep[]; costUsd: number }>("ai_assistant", { turns, library, open, looked, job }),
+  /** Stops a job started with a job id; does nothing once it has ended. */
+  cancel: (job: number) => call<void>("ai_cancel", { job }),
   estimateAnnotate: (title: string, pages: PageText[], highlights: boolean, summaries: boolean) =>
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_annotate", { title, pages, highlights, summaries }),
   annotate: (title: string, pages: PageText[], highlights: boolean, summaries: boolean) =>

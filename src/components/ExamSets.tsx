@@ -13,6 +13,8 @@ import type { AiStatus, ExamGroup, ExamQuestion, ExamRun, ExamSet, Question, Que
 import { money } from "./Ai";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
+import FolderPicker from "./FolderPicker";
+import { examPicks, pathPicks, topicPicks } from "../lib/pickers";
 import { KIND_LABEL, QuestionFieldsEditor, readablePrompt } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
 
@@ -450,7 +452,7 @@ function useKeyExams(except: string | null, subject: string) {
   return exams;
 }
 
-const examLabel = (e: ExamSet) => `${e.name} (${e.topic.split("/").join(" › ")}${e.questions ? tr(", {n} problems", { n: e.questions }) : tr(", no problems yet")})`;
+const examHint = (e: ExamSet) => (e.questions ? plural(e.questions, "{n} problem", "{n} problems") : tr("no problems yet"));
 
 export function UploadExamModal({
   tree,
@@ -467,6 +469,7 @@ export function UploadExamModal({
 }) {
   const d = useDialogs();
   const topics = useMemo(() => allTopics(tree), [tree]);
+  const topicOptions = useMemo(() => topicPicks(tree), [tree]);
   const [topic, setTopic] = useState(initialTopic && topics.includes(initialTopic) ? initialTopic : (topics[0] ?? ""));
   const [name, setName] = useState("");
   const [group, setGroup] = useState<ExamGroup>("mine");
@@ -528,13 +531,7 @@ export function UploadExamModal({
         </label>
         <label className="field">
           <span>{tr("Subject or topic")}</span>
-          <select value={topic} onChange={(e) => setTopic(e.target.value)}>
-            {topics.map((t) => (
-              <option key={t} value={t}>
-                {t.split("/").join(" › ")}
-              </option>
-            ))}
-          </select>
+          <FolderPicker options={topicOptions} value={topic} onChange={setTopic} ariaLabel={tr("Subject or topic")} />
         </label>
         <FilePicker
           label={graded ? tr("Graded paper") : tr("Exam paper")}
@@ -545,18 +542,7 @@ export function UploadExamModal({
         {graded && (
           <label className="field">
             <span>{tr("Answer key")}</span>
-            <select value={keyExam} onChange={(e) => setKeyExam(e.target.value)} aria-label={tr("Answer key")}>
-              <option value="">{tr("Upload it here, or there isn't one")}</option>
-              {keyExams.length > 0 && (
-                <optgroup label={tr("Use an exam I uploaded before")}>
-                  {keyExams.map((e) => (
-                    <option key={e.path} value={e.path}>
-                      {examLabel(e)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+            <FolderPicker options={examPicks(keyExams, examHint)} value={keyExam} onChange={setKeyExam} empty={tr("Upload it here, or there isn't one")} ariaLabel={tr("Answer key")} />
           </label>
         )}
         {graded && keyExam ? (
@@ -899,13 +885,7 @@ export function ReadExamModal({
                         </span>
                       )}
                       {!q.sameAs && (
-                      <select className="small" value={q.topic} onChange={(e) => update(i, { topic: e.target.value })} aria-label={tr("Topic it tests")}>
-                        {topics.map((t) => (
-                          <option key={t} value={t}>
-                            {t === owner ? baseName(t) : t.slice(owner.length + 1)}
-                          </option>
-                        ))}
-                      </select>
+                      <FolderPicker className="small" options={pathPicks(topics, owner)} value={q.topic} onChange={(t) => update(i, { topic: t })} ariaLabel={tr("Topic it tests")} />
                       )}
                       <span className="spacer" />
                       {!q.sameAs && (
@@ -1007,23 +987,18 @@ function KeyExamChoice({ set, onChange }: { set: ExamSet; onChange: (s: ExamSet)
   const exams = useKeyExams(set.path, set.topic.split("/")[0]);
   if (!exams.length && !set.keyExam) return null;
   return (
-    <select
+    <FolderPicker
       className="small key-exam-select"
+      options={examPicks(exams, examHint)}
       value={set.keyExam ?? ""}
-      aria-label={tr("Use an exam I uploaded before as the answer key")}
-      onChange={(e) =>
+      empty={set.keyExam ? tr("Don't use an earlier exam") : tr("Use an exam I uploaded before…")}
+      ariaLabel={tr("Use an exam I uploaded before as the answer key")}
+      onChange={(v) =>
         void api
-          .setExamKeyExam(set.path, e.target.value || null)
+          .setExamKeyExam(set.path, v || null)
           .then(onChange)
           .catch((err) => d.toast(message(err), true))
       }
-    >
-      <option value="">{set.keyExam ? tr("Don't use an earlier exam") : tr("Use an exam I uploaded before…")}</option>
-      {exams.map((e) => (
-        <option key={e.path} value={e.path}>
-          {examLabel(e)}
-        </option>
-      ))}
-    </select>
+    />
   );
 }

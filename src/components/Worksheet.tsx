@@ -440,7 +440,7 @@ export function WorksheetGrader({ path, actions, onBack }: { path: string; actio
                   })
                 }
               >
-                {tr("🎯 Practice what I missed")}</button>
+                {tr("✦ Practice what I missed")}</button>
             )}
             <button onClick={() => actions.open(sheet.note, { kind: "note", newTab: true })}>{tr("Open the results note")}</button>
             <button className="primary" onClick={onBack}>

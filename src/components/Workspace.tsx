@@ -58,9 +58,6 @@ export type TabKind =
   | "ideas"
   | "settings";
 
-/** Tabs that stay open when you click something else, instead of being replaced. */
-const STICKY: TabKind[] = ["study", "practice", "quiz", "exam", "settings", "graph", "prereqs", "lesson", "ideas"];
-
 export interface Tab {
   id: number;
   kind: TabKind;
@@ -356,13 +353,8 @@ export default function Workspace({
       setActive(existing.id);
       return;
     }
-    const current = ts.find((t) => t.id === activeRef.current);
-    // Like Obsidian, a click replaces the current tab, except a study
-    // session or settings, which stay open.
-    if (!opts.newTab && current && !STICKY.includes(current.kind)) {
-      setTabs(ts.map((t) => (t.id === current.id ? { id: current.id, kind, path, page, topics: opts.topics, review: opts.review, set: opts.set, questions: opts.questions, fresh: opts.fresh } : t)));
-      return;
-    }
+    // Anything not open yet gets its own tab, so the tabs you have stay
+    // open until you close them.
     const id = nextId.current++;
     setTabs([...ts, { id, kind, path, page, topics: opts.topics, review: opts.review, set: opts.set, questions: opts.questions, fresh: opts.fresh }]);
     setActive(id);

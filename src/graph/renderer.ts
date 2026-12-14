@@ -840,11 +840,20 @@ export class GraphRenderer {
       ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * cx, dpr * cy);
     }
 
-    // Dot names.
+    // Dot names. The one in focus is drawn last, over the others, with an
+    // outline in the background color so it reads even in a crowd.
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     const text = css("--text");
+    let focused: SimNode | null = null;
     for (const n of this.nodes) {
+      if (n.id === focus) {
+        focused = n;
+        continue;
+      }
+      // A kind whose names are turned off keeps its dots, and only names
+      // the one under the mouse (or selected).
+      if (!S.names[n.kind === "note" ? "file" : n.kind]) continue;
       // A topic in focus doesn't name all its taught ideas; a focused idea
       // names the ones next to it in its chains.
       const always = n.kind === "prop" ? near.has(n.id) && !!focus?.startsWith("prop:") : near.has(n.id) || n.kind === "idea";
@@ -855,9 +864,20 @@ export class GraphRenderer {
       if (a < 0.02) continue;
       ctx.globalAlpha = a;
       ctx.fillStyle = text;
-      const big = n.id === focus;
-      ctx.font = `${big ? "600 " : ""}${((big ? 14 : 12) * S.display.labelSize * zoomFeel) / k}px ${font}`;
+      ctx.font = `${(12 * S.display.labelSize * zoomFeel) / k}px ${font}`;
       ctx.fillText(n.name, n.x!, n.y! + n.r * dot + 3 / k);
+    }
+    if (focused) {
+      const n = focused;
+      const y = n.y! + n.r * dot + 3 / k;
+      ctx.globalAlpha = 1;
+      ctx.font = `600 ${(14 * S.display.labelSize * zoomFeel) / k}px ${font}`;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 4 / k;
+      ctx.strokeStyle = css("--bg");
+      ctx.strokeText(n.name, n.x!, y);
+      ctx.fillStyle = text;
+      ctx.fillText(n.name, n.x!, y);
     }
     ctx.globalAlpha = 1;
   }

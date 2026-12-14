@@ -66,7 +66,7 @@ const DEFAULT_PREFS: Prefs = {
   depth: 1,
   panel: true,
   folders: [],
-  open: ["show", "color"],
+  open: ["show", "names", "color"],
 };
 
 function loadPrefs(): Prefs {
@@ -1023,6 +1023,20 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               <input type="checkbox" checked={prefs.orphans} onChange={(e) => setPrefs({ orphans: e.target.checked })} /> {" "}{tr("Topics with no links")}</label>
             <label className="checkbox" title={tr("Short statements taken from your lessons and notes, as small ringed dots in their topic, with lines along the chains they make")}>
               <input type="checkbox" checked={prefs.taught} onChange={(e) => setPrefs({ taught: e.target.checked })} /> {" "}{tr("Ideas taught in lessons")}</label>
+          </Section>
+          <Section id="names" title={tr("Names")} prefs={prefs} toggle={toggleSection} onReset={() => resetSection("names")}>
+            <p className="muted small">{tr("Untick a kind to hide its names. Its dots stay, and a dot's name shows when you point at it.")}</p>
+            {(
+              [
+                ["topic", N_("Topics")],
+                ["file", N_("Notes and PDFs")],
+                ["idea", N_("Key ideas")],
+                ["prop", N_("Ideas taught in lessons")],
+              ] as const
+            ).map(([key, label]) => (
+              <label className="checkbox" key={key}>
+                <input type="checkbox" checked={S.names[key]} onChange={(e) => set("names", { [key]: e.target.checked })} /> {" "}{tr(label)}</label>
+            ))}
           </Section>
           <Section id="color" title={tr("Color by")} prefs={prefs} toggle={toggleSection}>
             <div className="graph-seg">

@@ -1,11 +1,13 @@
 // "Add a diagram": a flowchart, cycle, tree, mind map, timeline or sequence
-// for a note, written as a Mermaid block (which Obsidian draws too). Start
-// from a template, type it with a live preview, or describe it and have the
-// AI draw it.
+// for a note, saved as a Mermaid block (which Obsidian draws too). Flowcharts
+// are drawn by hand on a canvas; any diagram can also be written as text with
+// a live preview, started from a template, or described for the AI to draw.
 
 import { useEffect, useRef, useState } from "react";
 import { ai } from "../lib/api";
+import { parseFlow, toMermaid, type Flow } from "../lib/flowModel";
 import { mountRich } from "../lib/richBlocks";
+import FlowCanvas from "./FlowCanvas";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
@@ -108,6 +110,15 @@ export default function DiagramEditor({
 }) {
   const d = useDialogs();
   const [src, setSrc] = useState(() => initial.trim() || KINDS[0].make());
+  const [flow, setFlow] = useState<Flow | null>(() => parseFlow(src));
+  const [mode, setMode] = useState<"draw" | "text">(() => (flow ? "draw" : "text"));
+  /** New text from a template, the AI or typing; the canvas follows it when it can. */
+  const setText = (text: string, show?: boolean) => {
+    const f = parseFlow(text);
+    setSrc(text);
+    setFlow(f);
+    if (show) setMode(f ? "draw" : "text");
+  };
   const [kind, setKind] = useState(initial.trim() ? "" : KINDS[0].id);
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
@@ -130,12 +141,12 @@ export default function DiagramEditor({
       box.replaceChildren();
       box.className = "rich-block diagram-preview";
       if (src.trim()) stop = mountRich(box, "mermaid", src);
-    }, 300);
+    }, mode === "draw" ? 150 : 300);
     return () => {
       window.clearTimeout(t);
       stop();
     };
-  }, [src]);
+  }, [src, mode]);
 
   const isTemplate = KINDS.some((k) => k.make() === src);
 
@@ -146,7 +157,7 @@ export default function DiagramEditor({
       if (!ok) return;
     }
     setKind(id);
-    setSrc(k.make());
+    setText(k.make(), true);
   };
 
   const draw = async () => {
@@ -157,7 +168,7 @@ export default function DiagramEditor({
       // A template isn't worth keeping; a diagram they've worked on is.
       const r = await ai.drawDiagram(ask, isTemplate ? "" : src, context);
       if (!alive.current) return;
-      setSrc(r.text);
+      setText(r.text, mode === "text" ? false : true);
       setKind("");
       setAsk("");
     } catch (e) {
@@ -204,23 +215,60 @@ export default function DiagramEditor({
           </button>
         </div>
         {error && <p className="ai-error">{error}</p>}
-        <div className="diagram-body">
-          <div className="diagram-source">
-            <textarea
-              value={src}
-              spellCheck={false}
-              aria-label={tr("Diagram text")}
-              onChange={(e) => {
-                setSrc(e.target.value);
+        <div className="diagram-modes">
+          <div className="segmented" role="tablist">
+            <button
+              role="tab"
+              aria-selected={mode === "draw"}
+              className={mode === "draw" ? "is-active" : ""}
+              disabled={!flow}
+              title={flow ? undefined : tr("Only flowcharts can be drawn by hand; this kind is written as text")}
+              onClick={() => setMode("draw")}
+            >
+              {tr("Draw")}
+            </button>
+            <button role="tab" aria-selected={mode === "text"} className={mode === "text" ? "is-active" : ""} onClick={() => setMode("text")}>
+              {tr("Text")}
+            </button>
+          </div>
+          <span className="muted small">
+            {mode === "draw" ? tr("The note keeps the diagram as text, so it shows in Obsidian too. Switch to Text to see it.") : tr("This is how the diagram is saved in the note.")}
+          </span>
+        </div>
+        {mode === "draw" && flow ? (
+          <div className="diagram-body is-draw">
+            <FlowCanvas
+              flow={flow}
+              onChange={(f) => {
+                setFlow(f);
+                setSrc(toMermaid(f));
                 setKind("");
               }}
             />
-            <p className="muted small">
-              {tr("One arrow per line: A[\"Step\"] --> B[\"Next step\"]. Shapes: [\"box\"], (\"rounded\"), {\"question\"}. Label an arrow with -->|\"yes\"|. A cycle's last arrow goes back to the first box.")}
-            </p>
+            <div className="diagram-result">
+              <span className="muted small">{tr("In your note")}</span>
+              <div ref={preview} className="rich-block diagram-preview" />
+            </div>
           </div>
-          <div ref={preview} className="rich-block diagram-preview" />
-        </div>
+        ) : (
+          <div className="diagram-body">
+            <div className="diagram-source">
+              <textarea
+                value={src}
+                spellCheck={false}
+                aria-label={tr("Diagram text")}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setKind("");
+                }}
+              />
+              <p className="muted small">
+                {tr("One arrow per line: A[\"Step\"] --> B[\"Next step\"]. Shapes: [\"box\"], (\"rounded\"), {\"question\"}. Label an arrow with -->|\"yes\"|. A cycle's last arrow goes back to the first box.")}
+              </p>
+            </div>
+            <div ref={preview} className="rich-block diagram-preview" />
+          </div>
+        )}
         <div className="dialog-buttons">
           <button onClick={onClose} disabled={busy}>
             {tr("Cancel")}

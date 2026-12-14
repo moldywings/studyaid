@@ -5519,8 +5519,8 @@ h1 .graded-pill {
 
 /* The diagram editor */
 .modal.diagram-modal {
-  max-width: 980px;
-  height: min(680px, 90vh);
+  max-width: 1120px;
+  height: min(780px, 92vh);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -6222,6 +6222,7 @@ h1 .graded-pill {
 }
 .exam-textbook input[type="number"] {
   width: 80px;
+}
 /* ---- PDFs in folders by kind, and sorting uploads ---- */
 .tree-row.is-folder {
   color: var(--text);
@@ -6307,6 +6308,7 @@ h1 .graded-pill {
 .file-kind-group h4 {
   margin: 10px 0 4px;
   font-weight: 600;
+}
 /* Photos or PDF pages of the learner's work, attached to an answer. */
 .attach-work {
   display: flex;
@@ -6374,4 +6376,184 @@ h1 .graded-pill {
 }
 .lesson-exit-option.is-danger:hover {
   border-color: var(--danger, #e5484d);
+}
+
+/* Drawing a flowchart by hand */
+.diagram-modes {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.diagram-modes .segmented {
+  margin: 0;
+  flex-shrink: 0;
+}
+.diagram-modes .segmented button:disabled {
+  opacity: 0.45;
+}
+.diagram-body.is-draw {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.diagram-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+.diagram-result .diagram-preview {
+  flex: 1;
+}
+.flow-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 6px;
+}
+.flow-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.flow-toolbar button.small {
+  padding: 3px 9px;
+}
+.flow-icon {
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+}
+.flow-sep {
+  width: 4px;
+}
+.flow-grow {
+  flex: 1;
+}
+.flow-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.flow-seg button {
+  border: none;
+  border-radius: 0;
+  padding: 3px 9px;
+  font-size: 12.5px;
+  background: transparent;
+}
+.flow-seg button + button {
+  border-left: 1px solid var(--border);
+}
+.flow-seg button.is-active {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  color: var(--text);
+}
+.flow-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  outline: none;
+  background-color: var(--bg);
+  background-image: radial-gradient(color-mix(in srgb, var(--text) 14%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.flow-canvas:focus-visible {
+  border-color: var(--accent);
+}
+.flow-canvas svg {
+  display: block;
+  min-width: 100%;
+  min-height: 100%;
+  user-select: none;
+  touch-action: none;
+}
+.flow-node {
+  cursor: grab;
+}
+.flow-node:active {
+  cursor: grabbing;
+}
+.flow-shape {
+  fill: var(--bg-raised);
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+.flow-node.is-selected .flow-shape {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.flow-node.is-target .flow-shape {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  fill: color-mix(in srgb, var(--accent) 15%, var(--bg-raised));
+}
+.flow-text {
+  fill: var(--text);
+  font-size: 13.5px;
+  pointer-events: none;
+}
+.flow-dot {
+  fill: var(--accent);
+  stroke: var(--bg-raised);
+  stroke-width: 2;
+  cursor: crosshair;
+}
+.flow-dot:hover {
+  r: 8;
+}
+.flow-edge {
+  cursor: pointer;
+}
+.flow-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+.flow-edge-line,
+.flow-linking {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.6;
+}
+.flow-linking {
+  stroke: var(--accent);
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}
+.flow-edge.is-selected .flow-edge-line {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.flow-arrowhead {
+  fill: var(--text-muted);
+}
+.flow-edge-label-bg {
+  fill: var(--bg-raised);
+  stroke: var(--border);
+}
+.flow-edge-label {
+  fill: var(--text);
+  font-size: 12.5px;
+}
+.flow-input {
+  position: absolute;
+  z-index: 2;
+  font-size: 13.5px;
+  text-align: center;
+  padding: 6px 8px;
+  resize: none;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.flow-hint {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .diagram-body.is-draw {
+    grid-template-columns: 1fr;
+  }
 }

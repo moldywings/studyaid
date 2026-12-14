@@ -6140,6 +6140,7 @@ h1 .graded-pill {
 }
 .exam-textbook input[type="number"] {
   width: 80px;
+}
 /* ---- PDFs in folders by kind, and sorting uploads ---- */
 .tree-row.is-folder {
   color: var(--text);
@@ -6225,6 +6226,7 @@ h1 .graded-pill {
 .file-kind-group h4 {
   margin: 10px 0 4px;
   font-weight: 600;
+}
 /* Photos or PDF pages of the learner's work, attached to an answer. */
 .attach-work {
   display: flex;
@@ -6292,4 +6294,56 @@ h1 .graded-pill {
 }
 .lesson-exit-option.is-danger:hover {
   border-color: var(--danger, #e5484d);
+}
+
+/* ---- Assistant progress while it works ---- */
+.assistant-msg.is-working {
+  font-style: normal;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.assistant-msg.is-working p {
+  margin: 0;
+}
+.assistant-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.assistant-progress-step {
+  flex: 1;
+  font-style: italic;
+}
+.assistant-progress-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+}
+.assistant-spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: assistant-spin 0.9s linear infinite;
+}
+@keyframes assistant-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-spinner {
+    animation-duration: 3s;
+  }
+}
+.assistant-retry {
+  margin-top: 6px;
 }

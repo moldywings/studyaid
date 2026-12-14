@@ -45,31 +45,45 @@ export function outline(tree: TreeNode[]): string {
 
 /** What the assistant sees of a note, topic, PDF or text file. A PDF whose
  *  text hasn't been read yet is read here first. */
-export async function lookAt(path: string): Promise<string> {
+export async function lookAt(path: string, opts: LookOptions = {}): Promise<string> {
   const seen = await api.look(path);
   if (extOf(path) !== "pdf" || !/hasn't read its text yet/.test(seen)) return seen;
   try {
-    const pages = await readPdfText(await api.readBytes(path));
+    const pages = await readPdfText(await api.readBytes(path), opts.onPage, opts.signal);
     await api.savePdfText(path, pages);
     return await api.look(path);
-  } catch {
+  } catch (e) {
+    if (opts.signal?.aborted) throw e;
     return seen;
   }
 }
 
+export interface LookOptions {
+  /** Called while a PDF's text is read for the first time. */
+  onPage?: (done: number, total: number) => void;
+  /** Stops reading a PDF. */
+  signal?: AbortSignal;
+}
+
 /** What the student has open, with a note's text. */
-export async function describeOpen(kind: string | null, path: string | null): Promise<string> {
+export async function describeOpen(kind: string | null, path: string | null, opts: LookOptions = {}): Promise<string> {
   if (!kind || path === null) return "";
   switch (kind) {
     case "note":
     case "topic":
     case "pdf":
       // The same view the assistant gets when it looks at something.
-      return lookAt(path).catch(() => (kind === "topic" ? `The topic page for ${path}/` : `The file ${path}`));
+      return lookAt(path, opts).catch((e) => {
+        if (opts.signal?.aborted) throw e;
+        return kind === "topic" ? `The topic page for ${path}/` : `The file ${path}`;
+      });
     case "image":
       return `The picture ${path}`;
     case "file":
-      return lookAt(path).catch(() => `The file ${path}`);
+      return lookAt(path, opts).catch((e) => {
+        if (opts.signal?.aborted) throw e;
+        return `The file ${path}`;
+      });
     case "study":
     case "practice":
       return `Reviewing flashcards in ${path || "all topics"}`;

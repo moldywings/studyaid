@@ -1574,10 +1574,17 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     });
     return { title: `Preview: ${lines[0]?.slice(0, 40) ?? "study chat"}`, topic: guess, summary: "A preview summary of the chat.", points, costUsd: aiCharge(0.004) };
   },
+  ai_cancel: () => null,
   // The browser preview knows a few requests, so the panel can be tried out.
-  ai_assistant: async ({ turns, open, looked }: { turns: { speaker: string; text: string }[]; open: string; looked?: string }) => {
+  // "slow" acts like a provider that fails once and then hangs, to try Stop.
+  ai_assistant: async ({ turns, open, looked, job }: { turns: { speaker: string; text: string }[]; open: string; looked?: string; job?: number }) => {
     aiReady();
     await wait(500);
+    if (/slow/i.test(turns[turns.length - 1].text)) {
+      await wait(3000);
+      window.dispatchEvent(new CustomEvent("studyaid:ai-progress", { detail: { job, attempt: 2, attempts: 3, error: "The provider is overloaded right now (529). Try again in a minute." } }));
+      await wait(600_000);
+    }
     const cost = aiCharge(0.004);
     const ask = turns[turns.length - 1].text.toLowerCase();
     const openPath = /^(?:The note|The topic page for|The topic|The PDF|The file) (.+?)[/.]?(?::\n|$)/m.exec(open)?.[1] ?? "";

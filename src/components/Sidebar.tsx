@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import type { AiStatus, TreeNode, VaultInfo } from "../lib/types";
 import { isInside, parentOf, stripExt } from "../lib/paths";
 import type { WorkspaceActions } from "./Workspace";
+import { useDialogs } from "./Dialogs";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { SpendingBar } from "./Ai";
 import { api } from "../lib/api";
+import { syncedAgo, useSync } from "../lib/sync";
 
 import { tr, plural } from "../i18n";
 /** Flashcards in a topic and every topic inside it. */
@@ -473,6 +475,7 @@ export default function Sidebar({
         >
           {streak?.days ? tr("🔥 {days} day{v1}", { days: streak.days, v1: streak.days === 1 ? "" : "s" }) : tr("📈 Stats")}
         </button>
+        <SyncButton />
         {canSwitchVault && (
           <button className="link" onClick={onCloseVault} title={tr("Open a different vault")}>
             {tr("Switch vault")}</button>
@@ -486,5 +489,30 @@ export default function Sidebar({
         </div>
       )}
     </aside>
+  );
+}
+
+/** Syncs the library with Google Drive in one click, once it's linked. */
+function SyncButton() {
+  const { status, progress, error } = useSync();
+  const d = useDialogs();
+  if (!status?.linked || status.account === null) return null;
+  const running = status.running || !!progress;
+  const title = running
+    ? tr("Syncing with Google Drive…")
+    : error
+      ? tr("Last sync failed: {v0}", { v0: error })
+      : syncedAgo(status.last?.finishedAt);
+  return (
+    <button
+      className={`link sidebar-sync${error ? " has-error" : ""}`}
+      disabled={running}
+      title={title}
+      aria-label={tr("Sync")}
+      onClick={() => void api.syncNow().catch((e) => d.toast(tr("Couldn't sync: {v0}", { v0: e instanceof Error ? e.message : String(e) }), true))}
+    >
+      <span className={running ? "spin" : undefined}>⟳</span>
+      {running && progress?.total ? ` ${progress.done}/${progress.total}` : ""}
+    </button>
   );
 }

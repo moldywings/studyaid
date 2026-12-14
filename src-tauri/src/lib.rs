@@ -5,6 +5,7 @@ mod backups;
 mod office;
 mod secrets;
 mod settings;
+mod sync;
 mod research;
 mod tikz;
 mod tutor;
@@ -780,10 +781,19 @@ pub fn run() {
             app.manage(ai::AiState::new());
             app.manage(tutor::TutorState::default());
             backups::start_schedule(app.handle().clone());
+            sync::start_schedule(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             startup,
+            sync::sync_status,
+            sync::sync_sign_in,
+            sync::sync_cancel_sign_in,
+            sync::sync_sign_out,
+            sync::sync_libraries,
+            sync::sync_link,
+            sync::sync_unlink,
+            sync::sync_now,
             pending_pack,
             export_pack,
             read_pack,

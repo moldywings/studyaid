@@ -2,6 +2,7 @@
 // run of the steps it proposes (so problems show before anything changes),
 // and carrying steps out with a record that undoes them.
 
+import { isExamFile } from "./kinds";
 import { api } from "./api";
 import { readPdfText } from "./searchable";
 import { baseName, extOf, joinPath, parentOf, stripExt } from "./paths";
@@ -30,8 +31,11 @@ export function outline(tree: TreeNode[]): string {
         const note = n.note ? `, its note: ${n.note}` : "";
         lines.push(`${pad}${n.path}/  (${what}${cards}${note})`);
         walk(n.children, depth + 1);
+      } else if (isExamFile(n.path)) {
+        // Kept with an uploaded exam; it moves with the exam, not on its own.
+        continue;
       } else {
-        lines.push(`${pad}${n.path}  (${n.kind})`);
+        lines.push(`${pad}${n.path}  (${n.kind}${n.group && n.group !== "other" ? `, ${n.group}` : ""})`);
       }
     }
   };

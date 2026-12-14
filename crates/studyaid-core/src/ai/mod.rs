@@ -9,6 +9,7 @@ pub mod assistant;
 pub mod chat_review;
 pub mod concepts;
 pub mod convo;
+pub mod sort_notes;
 pub mod speech;
 pub mod graphs;
 pub mod guard;

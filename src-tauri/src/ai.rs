@@ -11,6 +11,7 @@ use studyaid_core::ai::annotate::{self, Annotations, PageText};
 use studyaid_core::ai::assistant::{self, Step, Turn};
 use studyaid_core::ai::chat_review::{self, ChatReview};
 use studyaid_core::ai::concepts::{self, ConceptMap};
+use studyaid_core::ai::sort_notes::{self, Placement, SortFile};
 use studyaid_core::ai::guard::{Guard, Limits};
 use studyaid_core::ai::ledger::{Ledger, Spent, UsageRecord};
 use studyaid_core::ai::pricing::{
@@ -1039,6 +1040,73 @@ pub async fn ai_review_chat(
     .await?;
     Ok(ChatReviewResult {
         review,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+/// Most files sorted in one request.
+const SORT_FILES_PER_REQUEST: usize = 30;
+
+fn check_sort_files(files: &[SortFile]) -> CmdResult<()> {
+    if files.is_empty() {
+        return Err("Pick some files to sort first.".into());
+    }
+    if files.len() > SORT_FILES_PER_REQUEST {
+        return Err(format!("Sort at most {SORT_FILES_PER_REQUEST} files at a time."));
+    }
+    for f in files {
+        if let Some(i) = &f.image {
+            if !["image/jpeg", "image/png", "image/webp", "image/gif"].contains(&i.media_type.as_str()) {
+                return Err("Use a JPEG, PNG or WebP picture.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ai_estimate_sort_notes(
+    app: AppHandle,
+    files: Vec<SortFile>,
+    library: String,
+    scopes: Vec<String>,
+    allow_new: bool,
+) -> CmdResult<Estimate> {
+    check_sort_files(&files)?;
+    estimate(
+        &app,
+        &sort_notes::request(&files, &library, &scopes, allow_new),
+        Tier::Fast,
+    )
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SortResult {
+    placements: Vec<Placement>,
+    cost_usd: f64,
+}
+
+/// Where each of some uploaded files belongs: a topic (maybe a new one)
+/// and what kind of material it is.
+#[tauri::command]
+pub async fn ai_sort_notes(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    files: Vec<SortFile>,
+    library: String,
+    topics: Vec<String>,
+    scopes: Vec<String>,
+    allow_new: bool,
+) -> CmdResult<SortResult> {
+    check_sort_files(&files)?;
+    let req = sort_notes::request(&files, &library, &scopes, allow_new);
+    let (placements, cost) = run(&app, &state, "sort-notes", Tier::Fast, req, None, |r| {
+        sort_notes::parse(&r.text, &files, &topics, &scopes, allow_new)
+    })
+    .await?;
+    Ok(SortResult {
+        placements,
         cost_usd: micros_to_dollars(cost),
     })
 }

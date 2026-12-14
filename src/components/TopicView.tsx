@@ -10,6 +10,7 @@ import type { WorkspaceActions } from "./Workspace";
 import { TopicLinksBar } from "./PrereqView";
 import { LinkPagesModal } from "./LinkPages";
 
+import { byKind, KIND_ICON, kindLabel, wantsFolders } from "../lib/kinds";
 import { tr } from "../i18n";
 function hasPdf(nodes: TreeNode[]): boolean {
   return nodes.some((n) => n.kind === "pdf" || hasPdf(n.children));
@@ -127,6 +128,8 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
               <button onClick={() => actions.newNote(topic)}>{tr("New note")}</button>
               <button onClick={() => actions.importInto(topic)} title={tr("Import PDFs, photos, slides or Word files into this topic")}>
                 {tr("Import")}</button>
+              <button onClick={() => actions.sortUploads(topic)} title={tr("Upload many notes at once and have your AI sort them into this topic's subtopics, making new ones where needed")}>
+                {tr("✦ Upload and sort")}</button>
               <button onClick={() => actions.addLink(topic)} title={tr("Save a web page, PDF link or YouTube video into this topic")}>
                 {tr("Add link")}</button>
               <button onClick={() => actions.importChat(topic)} title={tr("Import a study chat with ChatGPT or another AI, to find your weak points")}>
@@ -275,16 +278,32 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                     )}
                   </div>
                   {files.length === 0 && <p className="muted small">{tr("No notes or PDFs in this topic yet.")}</p>}
-                  <ul className="file-list">
-                    {files.map((f) => (
+                  {(() => {
+                    const pdfs = files.filter((f) => f.kind === "pdf");
+                    const row = (f: TreeNode) => (
                       <li key={f.path}>
                         <button className="file-row" onClick={(e) => actions.open(f.path, { newTab: e.ctrlKey || e.metaKey })}>
                           <span>{FILE_ICONS[f.kind]}</span>
                           <span>{f.kind === "note" ? stripExt(f.name) : f.name}</span>
                         </button>
                       </li>
-                    ))}
-                  </ul>
+                    );
+                    if (!wantsFolders(pdfs)) return <ul className="file-list">{files.map(row)}</ul>;
+                    // PDFs in folders by kind: textbooks, slides, worksheets, exams, graded work.
+                    return (
+                      <>
+                        <ul className="file-list">{files.filter((f) => f.kind !== "pdf").map(row)}</ul>
+                        {byKind(pdfs, (f) => f.group).map((g) => (
+                          <div key={g.kind} className="file-kind-group">
+                            <h4 className="muted small">
+                              {KIND_ICON[g.kind]} {kindLabel(g.kind)}
+                            </h4>
+                            <ul className="file-list">{g.items.map(row)}</ul>
+                          </div>
+                        ))}
+                      </>
+                    );
+                  })()}
                 </section>
               )}
             </div>

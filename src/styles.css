@@ -5766,6 +5766,91 @@ h1 .graded-pill {
   gap: 6px;
 }
 
+/* ---- PDFs in folders by kind, and sorting uploads ---- */
+.tree-row.is-folder {
+  color: var(--text);
+}
+.tree-row.is-folder .tree-icon {
+  margin-left: 0;
+}
+.lesson-source-group {
+  margin-top: 6px;
+}
+.lesson-source-group-head {
+  font-weight: 600;
+  margin: 4px 0 2px;
+}
+.sort-notes {
+  width: min(760px, 94vw);
+}
+.sort-file-list {
+  max-height: 160px;
+  overflow: auto;
+}
+.sort-scope {
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px;
+}
+.sort-scope-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.sort-plan {
+  max-height: 52vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.sort-plan-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 4px 12px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.sort-plan-row.is-skipped {
+  opacity: 0.55;
+}
+.sort-plan-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sort-plan-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sort-plan-where {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.sort-plan-where select {
+  min-width: 0;
+  flex: 1;
+}
+.sort-plan-why {
+  grid-column: 1 / -1;
+}
+.sort-done {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+.file-kind-group h4 {
+  margin: 10px 0 4px;
+  font-weight: 600;
 /* Photos or PDF pages of the learner's work, attached to an answer. */
 .attach-work {
   display: flex;

@@ -22,6 +22,7 @@ import Assistant from "./Assistant";
 import { ScanModal, type ScanRequest } from "./Scan";
 import AddLinkModal from "./AddLink";
 import ImportChatModal from "./ImportChat";
+import SortNotesModal from "./SortNotes";
 import { InstallPackModal, sharePack } from "./SharePack";
 import GraphView from "./GraphView";
 import PrereqView from "./PrereqView";
@@ -158,6 +159,8 @@ export interface WorkspaceActions {
   addLink(topic: string): void;
   /** A study chat with another AI, read for weak points (no topic: the AI picks). */
   importChat(topic: string | null): void;
+  /** Upload many files and have the AI sort them into topics (within this one, or anywhere). */
+  sortUploads(topic: string | null): void;
   /** Saves a topic, with everything in it, as one file to share. */
   sharePack(topic: string): Promise<void>;
   /** Adds a shared topic from a file (asks for one when none is given). */
@@ -271,6 +274,7 @@ export default function Workspace({
   const [scanReq, setScanReq] = useState<ScanRequest | null>(null);
   const [linkTopic, setLinkTopic] = useState<string | null>(null);
   const [chatTopic, setChatTopic] = useState<string | null | undefined>(undefined);
+  const [sortTopic, setSortTopic] = useState<string | null | undefined>(undefined);
   const [packReq, setPackReq] = useState<{ file: string; parent?: string } | null>(null);
   const nextId = useRef(1);
   const offerChecked = useRef(false);
@@ -635,6 +639,10 @@ export default function Workspace({
     importChat(topic) {
       setChatTopic(topic);
     },
+    sortUploads(topic) {
+      refreshAi();
+      setSortTopic(topic);
+    },
     async sharePack(topic) {
       try {
         const msg = await sharePack(topic);
@@ -981,6 +989,7 @@ export default function Workspace({
       {tourFor && <Tour steps={tourSteps(actions, tourFor.sample)} onDone={() => setTourFor(null)} />}
       {packReq && <InstallPackModal file={packReq.file} initialParent={packReq.parent} tree={tree} actions={actions} onClose={() => setPackReq(null)} />}
       {chatTopic !== undefined && <ImportChatModal topic={chatTopic} tree={tree} actions={actions} onClose={() => setChatTopic(undefined)} />}
+      {sortTopic !== undefined && <SortNotesModal topic={sortTopic} tree={tree} actions={actions} onClose={() => setSortTopic(undefined)} />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} actions={actions} />}
       {generateReq && (
         <GenerateCardsModal

@@ -905,7 +905,7 @@ pub fn tutor_material(
     state: State<AppState>,
     topic: String,
 ) -> CmdResult<Vec<studyaid_core::look::Material>> {
-    crate::with_vault(&state, |v| Ok(v.material(&topic)))
+    crate::with_vault(&state, |v| Ok(v.teach_choices(&topic)))
 }
 
 #[tauri::command]

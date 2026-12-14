@@ -187,7 +187,7 @@ fn every() -> Vec<Tool> {
         ),
         tool(
             FIGURE,
-            "Show a precise static figure you draw as SVG: a diagram, a labeled sketch, a geometric construction. Give the svg a viewBox, width and height (about 600 wide), dark strokes on a white or transparent background, and labels of at least 14px in a common font. It's rendered and sent back to you as a picture: check it, and replace it (same id) if anything is off. For plots of functions or data use a plot or chart block in your text instead.",
+            "Show a precise static figure you draw as SVG: a diagram, a labeled sketch, a geometric construction. Give the svg a viewBox, width and height (about 600 wide), dark strokes on a white or transparent background, and labels of at least 14px in a common font. It's rendered and sent back to you as a picture: check it, and replace it (same id) if anything is off. For plots of functions or data use a plot or chart block in your text instead, and for flowcharts, cycles, mind maps and timelines a mermaid block.",
             json!({"type": "object", "properties": {
                 "id": {"type": "string", "description": "To replace a figure you showed; leave empty for a new one"},
                 "svg": {"type": "string"},

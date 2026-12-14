@@ -3786,7 +3786,7 @@ h1 .graded-pill {
   font-weight: 600;
 }
 .weak-section .weak-topics {
-  margin: 0 0 8px 0;
+  margin: 0 0 8px 22px;
 }
 .weak-subject > .weak-topics {
   margin-left: 22px;

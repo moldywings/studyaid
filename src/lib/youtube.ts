@@ -1,4 +1,4 @@
-// YouTube links: recognising them, reading a video's captions, and the
+// YouTube links: recognizing them, reading a video's captions, and the
 // timestamp links notes use to point at a moment in a video.
 
 /** The video's id, for any of YouTube's link shapes, or null. */

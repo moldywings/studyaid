@@ -42,7 +42,7 @@ export interface Highlight {
   editable: boolean;
 }
 
-/** The colour name nearest to an RGB value. */
+/** The color name nearest to an RGB value. */
 export function nearestColor(rgb: readonly number[]): ColorName {
   let best: ColorName = "yellow";
   let dist = Infinity;
@@ -359,7 +359,7 @@ export async function addHighlight(
   return { bytes: made.bytes, id: made.ids[0] };
 }
 
-/** Changes a highlight's note or colour. */
+/** Changes a highlight's note or color. */
 export async function editHighlight(
   bytes: Uint8Array,
   pageIndex: number,

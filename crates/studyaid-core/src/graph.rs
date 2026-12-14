@@ -900,7 +900,7 @@ mod tests {
             "# Molecules\n\nAtoms bond into molecules: water, carbon, nucleotide bases and amino acids. DNA is a polymer of nucleotide bases, and proteins are polymers of amino acids. Chromosomes are DNA wound on proteins. Bonds hold genes together.\n",
         )
         .unwrap();
-        v.write_note("Art/Art.md", "# Art\n\nPainting, colour, perspective, sculpture, brush strokes, canvas, galleries, museums, portraits, landscapes, light, shadow and composition.\n").unwrap();
+        v.write_note("Art/Art.md", "# Art\n\nPainting, color, perspective, sculpture, brush strokes, canvas, galleries, museums, portraits, landscapes, light, shadow and composition.\n").unwrap();
         (dir, v)
     }
 

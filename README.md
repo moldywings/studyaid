@@ -1,6 +1,6 @@
 # StudyAid
 
-A desktop study app that keeps your notes, PDFs and flashcards organised by subject and topic, and helps you learn
+A desktop study app that keeps your notes, PDFs and flashcards organized by subject and topic, and helps you learn
 them with spaced repetition. It works offline. AI features are optional extras that use your own AI provider, with
 strict spending limits.
 
@@ -18,7 +18,7 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **PDFs:** import PDFs and images into a topic (button, or drag files onto a topic in the sidebar), read them in the
   built-in reader, select text and turn it into a flashcard that links back to its page. Jump to a page by typing it
   (<kbd>Ctrl</kbd>+<kbd>G</kbd>), with the arrows, or from the PDF's own contents panel; links inside the PDF work
-  as they do in other readers. Highlight in four colours
+  as they do in other readers. Highlight in four colors
   and add notes; they're saved in the PDF itself, so other PDF apps show them too, and a Highlights panel lists them
   and can copy them all into a note. With AI connected, "Annotate" highlights the key ideas, definitions and examples
   and writes a short summary of each section, all of which you can change.
@@ -90,12 +90,12 @@ the same folder in Obsidian, and everything stays readable even without the app.
   ("Ideas taught in lessons"), with lines along the chains of reasoning. A topic's **💡 Ideas** page lists them,
   takes more from the topic's notes, deletes them one by one or by source, and starts a lesson on the ones you tick;
   you can also pick dots in the graph and start a lesson on those.
-- **Practice with the tutor:** press **🎯 Practise** on a topic (or on a weak area, after an exam for what you missed,
+- **Practice with the tutor:** press **🎯 Practice** on a topic (or on a weak area, after an exam for what you missed,
   on ideas ticked on a topic's Ideas page, or on dots picked in the graph). The tutor sets problems one at a time,
   weakest ideas first: recalling an idea from a new cue, telling it apart from a look-alike, then putting several
   together, with problems worked backwards and claims whose premises you check. It commits to the solution before you
   start and shows it when it concludes; ask for a hint at any point. Answer in words, on a **drawing pad** (sketches,
-  graphs, labelling a figure it showed), or in **JavaScript** that runs against its tests in a sealed-off box with no
+  graphs, labeling a figure it showed), or in **JavaScript** that runs against its tests in a sealed-off box with no
   internet and a 3-second limit. **Next problem** keeps it going. On the Ideas page, **🃏 Cue cards** makes flashcards
   that cue each idea several ways.
 - **Dictation:** 🎙 or <kbd>Ctrl</kbd>+<kbd>D</kbd> in any lesson box. It uses your AI provider (OpenAI, Gemini), the
@@ -115,7 +115,7 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **Scans and photos:** turn photos of pages into a searchable PDF, or add the text to a scanned PDF, read on your
   computer (no AI, no cost). The text can be selected, copied and searched.
 - **Search:** offline search across notes, cards, file names and the text inside PDFs (<kbd>Ctrl</kbd>+<kbd>K</kbd>).
-- **Look and feel:** a quiet Obsidian-like layout with tabs, dark and light themes, accent colour, text size and line
+- **Look and feel:** a quiet Obsidian-like layout with tabs, dark and light themes, accent color, text size and line
   spacing.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the file formats, the architecture and the plan for the next milestones.

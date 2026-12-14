@@ -594,7 +594,7 @@ export function ExamView({
   }
   const answered = items.filter((it) => hasAnswer(it.question.kind, it.response, it.instance) || it.photos.length).length;
   const misses = marked.filter((it) => (it.grade!.score ?? 0) < 1);
-  const practiseMisses = () => {
+  const practiceMisses = () => {
     const count = new Map<string, number>();
     for (const it of misses) count.set(it.question.topic, (count.get(it.question.topic) ?? 0) + 1);
     const topic = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
@@ -633,8 +633,8 @@ export function ExamView({
           )}
           <div className="dialog-buttons">
             {misses.length > 0 && (
-              <button onClick={practiseMisses} title={tr("Practise problems like the ones you missed, with the tutor")}>
-                {tr("🎯 Practise what I missed")}</button>
+              <button onClick={practiceMisses} title={tr("Practice problems like the ones you missed, with the tutor")}>
+                {tr("🎯 Practice what I missed")}</button>
             )}
             {set ? (
               <>
@@ -788,12 +788,14 @@ function PaperList({ papers, actions }: { papers: PaperStat[]; actions: Workspac
 function MissedItem({ it, actions }: { it: WeakItem; actions: WorkspaceActions }) {
   return (
     <li>
-      <span className="pill">{it.kind === "card" ? tr("Card") : it.kind === "chat" ? tr("Chat") : tr("Question")}</span>
+      <span className="pill">{it.kind === "card" ? tr("Card") : it.kind === "chat" ? tr("Chat") : it.kind === "lesson" ? tr("Lesson") : tr("Question")}</span>
       <button
         className="link weak-label"
         onClick={async () => {
           if (it.kind === "chat") {
             actions.open(it.path.replace(/#\d+$/, ""), { newTab: true, kind: "note" });
+          } else if (it.kind === "lesson") {
+            actions.open(it.path.replace(/#[^#]*$/, ""), { newTab: true, kind: "lesson" });
           } else if (it.kind === "card") {
             const cards = await api.listCards(it.topic, false);
             const card = cards.find((c) => c.path === it.path);
@@ -971,7 +973,7 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
                         {tr("Cards")}</button>
                       <button
                         className="small"
-                        title={tr("Practise problems on what you miss here, with the tutor")}
+                        title={tr("Practice problems on what you miss here, with the tutor")}
                         onClick={() =>
                           actions.practiceWithTutor(t.topic, {
                             about: "What I keep missing here",
@@ -981,7 +983,7 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
                           })
                         }
                       >
-                        {tr("🎯 Practise")}</button>
+                        {tr("🎯 Practice")}</button>
                     </span>
                   </div>
                   {isOpen && (

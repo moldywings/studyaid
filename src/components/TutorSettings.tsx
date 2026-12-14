@@ -78,7 +78,7 @@ export default function TutorSettings({ draft, save }: { draft: AiSettings; save
         <div>
           <div className="setting-name">{tr("Condense long lessons after")}</div>
           <div className="setting-desc">
-            {tr("When a lesson gets this long (in tokens), the earlier part is summarised so each turn stays cheap. The last part is kept word for word.")}</div>
+            {tr("When a lesson gets this long (in tokens), the earlier part is summarized so each turn stays cheap. The last part is kept word for word.")}</div>
         </div>
         <NumberField value={t.condenseAfter} min={8000} step={10000} onCommit={(v) => set({ condenseAfter: v })} />
       </div>

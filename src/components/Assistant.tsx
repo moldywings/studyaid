@@ -424,7 +424,7 @@ function Plan({
       )}
       {m.state === "applying" && <p className="muted small">{tr("Making changes…")}</p>}
       {m.state === "undoing" && <p className="muted small">{tr("Undoing…")}</p>}
-      {m.state === "cancelled" && <p className="muted small">{tr("Cancelled. Nothing was changed.")}</p>}
+      {m.state === "cancelled" && <p className="muted small">{tr("Canceled. Nothing was changed.")}</p>}
       {m.outcome && <p className={`small${/stopped|except/.test(m.outcome) ? " ai-error" : " muted"}`}>{m.outcome}</p>}
       {m.state === "applied" && hasChanges && !!m.undo?.length && (
         <button className="small" onClick={onUndo}>

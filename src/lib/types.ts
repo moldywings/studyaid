@@ -364,8 +364,9 @@ export interface WeakTopic {
 
 export interface WeakItem {
   path: string;
-  /** "chat" is a point from an imported chat (its path is the note's, with #n). */
-  kind: "card" | "question" | "chat";
+  /** "chat" is a point from an imported chat (its path is the note's, with #n);
+   *  "lesson" a question or problem in a tutor lesson (the lesson's note, with #id). */
+  kind: "card" | "question" | "chat" | "lesson";
   topic: string;
   label: string;
   answers: number;
@@ -643,6 +644,8 @@ export interface LessonAnswer {
   dontKnow?: boolean;
   confidence?: number | null;
   thinking?: string | null;
+  /** Photos or PDF pages of their work, in the lesson's Media folder. */
+  attachments?: string[];
 }
 
 export interface LessonQuestion {
@@ -697,6 +700,8 @@ export interface ProblemWork {
   code: string | null;
   /** What the tests said. */
   results: string | null;
+  /** Photos or PDF pages of the work, in the lesson's Media folder. */
+  attachments?: string[];
 }
 
 export interface LessonProblem {

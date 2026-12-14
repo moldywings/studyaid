@@ -122,7 +122,7 @@ export interface WorkspaceActions {
   learn(topic: string, opts?: { goal?: string; focus?: string[] }): void;
   /** The ideas taught in a topic, and their chains. */
   ideasView(topic: string): void;
-  /** A practice session with the tutor (asks what to practise). */
+  /** A practice session with the tutor (asks what to practice). */
   practiceWithTutor(topic: string, opts?: { about?: string; focus?: string[] }): void;
   /** A topic's prerequisites laid out from foundations to advanced. */
   prereqView(topic: string): void;
@@ -146,6 +146,8 @@ export interface WorkspaceActions {
   /** Keeps open tabs pointing at things that were moved or renamed, and
    *  closes tabs for things moved to the trash. */
   pathsChanged(moves: { from: string; to: string }[], trashed: string[]): void;
+  /** Closes the tabs showing `path`. */
+  closePath(path: string): void;
   /** Makes a searchable PDF from photos in a topic (all of them, or these). */
   photosToPdf(topic: string, photos?: string[]): void;
   /** Reads the scanned pages of a PDF so their text can be selected and searched. */
@@ -601,6 +603,11 @@ export default function Workspace({
         setTabs(rest);
         if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
       }
+    },
+    closePath(path) {
+      const rest = tabsRef.current.filter((t) => t.path !== path);
+      setTabs(rest);
+      if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
     },
     photosToPdf(topic, photos) {
       setScanReq({ kind: "photos", topic, photos });

@@ -586,6 +586,53 @@ const commands: Record<string, (a: any) => unknown> = {
     });
     return name;
   },
+  // Sync with a pretend Google Drive, so the screens can be tried.
+  sync_status: () => ({ available: true, account: mockSync.account, linked: mockSync.linked, last: mockSync.last, running: mockSync.running }),
+  sync_sign_in: async () => {
+    await new Promise((r) => setTimeout(r, 1200));
+    mockSync.account = "learner@example.com";
+    return mockSync.account;
+  },
+  sync_cancel_sign_in: () => undefined,
+  sync_sign_out: () => {
+    mockSync.account = null;
+  },
+  sync_libraries: () => [{ id: "lib1", name: "Sample vault", modified: new Date(Date.now() - 86400000).toISOString() }],
+  sync_link: ({ library }: { library: string | null }) => {
+    mockSync.linked = library ? "Sample vault" : "Sample vault";
+    mockSync.last = null;
+    return mockSync.linked;
+  },
+  sync_unlink: () => {
+    mockSync.linked = null;
+    mockSync.last = null;
+  },
+  sync_now: async () => {
+    if (!mockSync.linked) fail("This library isn't linked to Google Drive yet.");
+    mockSync.running = true;
+    const emit = (name: string, detail: unknown) => window.dispatchEvent(new CustomEvent(`studyaid:${name}`, { detail }));
+    emit("sync-started", null);
+    const total = mockSync.last ? 3 : 12;
+    for (let i = 0; i <= total; i++) {
+      emit("sync-progress", { done: i, total });
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    const first = !mockSync.last;
+    mockSync.last = {
+      uploaded: first ? 12 : 2,
+      downloaded: first ? 0 : 1,
+      removedHere: 0,
+      removedThere: 0,
+      merged: first ? 0 : 1,
+      conflicts: [],
+      failed: [],
+      changed: [],
+      finishedAt: new Date().toISOString(),
+    };
+    mockSync.running = false;
+    emit("sync-done", mockSync.last);
+    return mockSync.last;
+  },
   list_backups: () => ({ folder: "(in memory)/backups", backups: [...backups].reverse().map((b) => b.info) }),
   backup_now: () => mockBackup("manual"),
   restore_backup: ({ file }: { file: string }) => {
@@ -1049,6 +1096,13 @@ function aiReady() {
   if (!aiSettings.fastModel) fail("Choose a model in Settings first.");
   if (aiPaused) fail(`AI is paused: ${aiPaused} Resume it in Settings.`);
 }
+
+const mockSync: { account: string | null; linked: string | null; last: import("./types").SyncReport | null; running: boolean } = {
+  account: null,
+  linked: null,
+  last: null,
+  running: false,
+};
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

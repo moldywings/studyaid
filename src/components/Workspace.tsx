@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ResizeHandle from "./ResizeHandle";
-import { ai, api, dialogs, inTauri } from "../lib/api";
+import { ai, api, dialogs, inTauri, onEvent } from "../lib/api";
+import type { SyncReport } from "../lib/types";
 import { baseName, extOf, isInside, movePath, parentOf, stripExt } from "../lib/paths";
 import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
@@ -247,6 +248,7 @@ export default function Workspace({
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
+  const [syncReload, setSyncReload] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
@@ -271,6 +273,7 @@ export default function Workspace({
   const [chatTopic, setChatTopic] = useState<string | null | undefined>(undefined);
   const [packReq, setPackReq] = useState<{ file: string; parent?: string } | null>(null);
   const nextId = useRef(1);
+  const activeTabRef = useRef<Tab | null>(null);
   const offerChecked = useRef(false);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -297,6 +300,20 @@ export default function Workspace({
       .catch((e) => d.toast(String(e.message ?? e), true));
     setVersion((v) => v + 1);
   }, [d, vault.path]);
+
+  // A sync brought changes from another device: reload the file list and
+  // reopen tabs whose files changed, so they don't show (or save over) old text.
+  useEffect(
+    () =>
+      onEvent<SyncReport>("sync-done", (r) => {
+        if (!r.changed.length && !r.conflicts.length) return;
+        refresh();
+        // Only the open tab is on screen; other tabs load fresh when chosen.
+        const path = activeTabRef.current?.path;
+        if (path && r.changed.some((c) => isInside(c, path))) setSyncReload((n) => n + 1);
+      }),
+    [refresh],
+  );
 
   useEffect(refresh, [refresh]);
 
@@ -799,6 +816,7 @@ export default function Workspace({
   const activePath = activeTab?.path ?? null;
 
   const body = activeTab;
+  activeTabRef.current = activeTab;
 
   return (
     <div
@@ -866,7 +884,7 @@ export default function Workspace({
           >
             {tr("✦ Assistant")}</button>
         </div>
-        <div className="view">
+        <div className="view" key={syncReload}>
           {!body && <EmptyState onSearch={() => setSearchOpen(true)} onNewSubject={() => actions.newTopic("")} hasContent={tree.length > 0} />}
           {body?.kind === "note" && <NoteView key={`${body.id}:${body.path}`} path={body.path} actions={actions} />}
           {body?.kind === "topic" && <TopicView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}

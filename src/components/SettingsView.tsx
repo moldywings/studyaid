@@ -4,6 +4,7 @@ import type { Settings, VaultInfo } from "../lib/types";
 import { appVersion, checkForUpdate } from "../lib/updates";
 import AiSettings from "./AiSettings";
 import BackupSettings from "./BackupSettings";
+import SyncSettings from "./SyncSettings";
 
 import { LANGUAGES, tr } from "../i18n";
 const ACCENTS = ["#8b6cef", "#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#ec4899"];
@@ -191,6 +192,8 @@ export default function SettingsView({
           </div>
         </div>
       </section>
+
+      <SyncSettings settings={settings} set={set} />
 
       <BackupSettings settings={settings} set={set} onRestored={onRestored} />
 

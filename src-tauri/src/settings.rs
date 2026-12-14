@@ -33,6 +33,8 @@ pub struct Settings {
     pub backup_every_hours: u32,
     /// Automatic backups kept per vault.
     pub backups_kept: usize,
+    /// Sync a linked library with Google Drive in the background.
+    pub sync_auto: bool,
     /// The app's language: "en" or "ja".
     pub language: String,
     /// Ask the AI to write in the app's language.
@@ -150,6 +152,7 @@ impl Default for Settings {
             backups: true,
             backup_every_hours: 24,
             backups_kept: 14,
+            sync_auto: true,
             language: "en".into(),
             ai_follows_language: true,
             ai: AiSettings::default(),

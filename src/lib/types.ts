@@ -70,6 +70,8 @@ export interface Settings {
   backups: boolean;
   backupEveryHours: number;
   backupsKept: number;
+  /** Sync a linked library with Google Drive in the background. */
+  syncAuto: boolean;
   /** The app's language, as a code from LANGUAGES in src/i18n ("en", "ja"). */
   language: string;
   /** Ask the AI to answer in the app's language. */
@@ -108,6 +110,7 @@ export const DEFAULT_SETTINGS: Settings = {
   backups: true,
   backupEveryHours: 24,
   backupsKept: 14,
+  syncAuto: true,
   language: "en",
   aiFollowsLanguage: true,
 };
@@ -859,4 +862,39 @@ export interface ServiceKey {
   name: "tavily" | "brave" | "exa" | "deepgram";
   label: string;
   storage: "system" | "sessionOnly" | null;
+}
+
+// ---- Sync ---------------------------------------------------------------------
+
+/** What one sync did. */
+export interface SyncReport {
+  uploaded: number;
+  downloaded: number;
+  removedHere: number;
+  removedThere: number;
+  merged: number;
+  /** Copies kept because a file changed on both devices. */
+  conflicts: string[];
+  failed: string[];
+  /** Files changed or removed on this device. */
+  changed: string[];
+  finishedAt: string | null;
+}
+
+export interface SyncStatus {
+  /** This build can sign in to Google. */
+  available: boolean;
+  /** The Google account signed in ("" if Google didn't say), or null. */
+  account: string | null;
+  /** The Google Drive library this one syncs with. */
+  linked: string | null;
+  last: SyncReport | null;
+  running: boolean;
+}
+
+/** A library kept in the learner's Google Drive. */
+export interface CloudLibrary {
+  id: string;
+  name: string;
+  modified: string;
 }

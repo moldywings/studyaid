@@ -14,7 +14,7 @@ use crate::settings::Settings;
 use crate::{err, AppState, CmdResult};
 
 /// A short stable tag for a vault's folder path.
-fn path_tag(p: &Path) -> String {
+pub(crate) fn path_tag(p: &Path) -> String {
     // FNV-1a: stable across runs and versions, unlike the std hasher.
     let mut h: u64 = 0xcbf29ce484222325;
     for b in p.to_string_lossy().as_bytes() {

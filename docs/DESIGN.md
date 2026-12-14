@@ -570,6 +570,11 @@ when the last backup is older than the setting (daily by default) and something 
 backups are kept. Restoring backs the library up as it is first, unpacks the backup into `.studyaid/restoring`,
 moves the current files aside, moves the backup's files in, and only then deletes what was set aside.
 
+### Sync
+
+Settings → Sync keeps a library the same on several computers through the learner's own Google Drive, merging per
+file. Details and the one-time Google setup are in [SYNC.md](SYNC.md).
+
 ### Stats
 
 Answers come from the review and attempt logs. Time studied comes from `.studyaid/study-time.json`: each minute the
@@ -616,7 +621,8 @@ Each milestone is a pull request (or a few) that leaves the app usable.
    practice sessions (three modes, hints, solutions committed first, drawing and code answers), cue cards, dictation
    with Ctrl+D and Deepgram, and web research. Not built: offline (Whisper) dictation, Python code questions.
    Phase 3: practice from lessons and the rest.
-8. **Later:** sync through your own Google Drive / Dropbox / OneDrive, mobile, code-signed installers.
+8. **Later:** sync through Dropbox / OneDrive as well (Google Drive sync is done: see [SYNC.md](SYNC.md)), mobile,
+   code-signed installers.
 9. **Maybe:** FSRS as an optional scheduler next to SM-2 (a setting, per vault). Each card would gain FSRS
    properties (`stability`, `difficulty`); the review log already holds what's needed to fit FSRS parameters to
    your own history.

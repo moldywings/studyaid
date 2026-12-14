@@ -264,7 +264,7 @@ pub fn parse_diagram(text: &str) -> Result<String, String> {
         t
     };
     let body = body.trim_matches('\n').trim_end();
-    let first = body.trim_start().split_whitespace().next().unwrap_or("");
+    let first = body.split_whitespace().next().unwrap_or("");
     const KINDS: [&str; 12] = [
         "flowchart",
         "graph",

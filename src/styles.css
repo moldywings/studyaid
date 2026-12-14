@@ -5168,25 +5168,60 @@ h1 .graded-pill {
   flex-wrap: wrap;
   gap: 10px;
   margin: 10px 0;
+  padding: 6px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  width: fit-content;
+  max-width: 100%;
+}
+.sure-slider.is-set {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--bg-alt);
+}
+.sure-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 1;
+  min-width: 160px;
+  max-width: 320px;
 }
 .sure-slider input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
-  flex: 1;
-  min-width: 160px;
-  max-width: 320px;
+  width: 100%;
   height: 8px;
+  margin: 0;
   border-radius: 4px;
   background: linear-gradient(90deg, hsl(0, 70%, 50%), hsl(40, 80%, 50%) 45%, hsl(125, 60%, 45%));
   accent-color: var(--sure);
   outline-offset: 4px;
 }
-.sure-slider.is-unset input[type="range"] {
-  opacity: 0.45;
+/* At neutral the track is grey: the tutor ignores it until it's moved. */
+.sure-slider.is-neutral input[type="range"] {
+  background: var(--border);
+}
+/* A notch marks neutral, the middle. */
+.sure-notch {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  background: var(--text-faint);
+  border-radius: 1px;
+  pointer-events: none;
+}
+.sure-slider.is-neutral .sure-notch {
+  display: none;
 }
 .sure-slider input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
+  position: relative;
+  z-index: 1;
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -5203,13 +5238,23 @@ h1 .graded-pill {
   border: 2px solid var(--bg);
   cursor: pointer;
 }
+.sure-slider.is-neutral input[type="range"]::-webkit-slider-thumb {
+  background: var(--bg);
+  border: 2px dashed var(--text-faint);
+  box-shadow: none;
+}
+.sure-slider.is-neutral input[type="range"]::-moz-range-thumb {
+  background: var(--bg);
+  border: 2px dashed var(--text-faint);
+}
 .sure-label {
-  min-width: 110px;
+  min-width: 150px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.sure-slider.is-unset .sure-label {
+.sure-slider.is-neutral .sure-label {
   font-weight: 400;
+  font-style: italic;
   color: var(--text-muted);
 }
 .lesson-sure {
@@ -6066,4 +6111,156 @@ h1 .graded-pill {
 }
 .exam-textbook input[type="number"] {
   width: 80px;
+/* ---- PDFs in folders by kind, and sorting uploads ---- */
+.tree-row.is-folder {
+  color: var(--text);
+}
+.tree-row.is-folder .tree-icon {
+  margin-left: 0;
+}
+.lesson-source-group {
+  margin-top: 6px;
+}
+.lesson-source-group-head {
+  font-weight: 600;
+  margin: 4px 0 2px;
+}
+.sort-notes {
+  width: min(760px, 94vw);
+}
+.sort-file-list {
+  max-height: 160px;
+  overflow: auto;
+}
+.sort-scope {
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px;
+}
+.sort-scope-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.sort-plan {
+  max-height: 52vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.sort-plan-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 4px 12px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.sort-plan-row.is-skipped {
+  opacity: 0.55;
+}
+.sort-plan-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sort-plan-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sort-plan-where {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.sort-plan-where select {
+  min-width: 0;
+  flex: 1;
+}
+.sort-plan-why {
+  grid-column: 1 / -1;
+}
+.sort-done {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+.file-kind-group h4 {
+  margin: 10px 0 4px;
+  font-weight: 600;
+/* Photos or PDF pages of the learner's work, attached to an answer. */
+.attach-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.attach-work-thumb {
+  position: relative;
+  display: inline-block;
+}
+.attach-work-thumb img {
+  display: block;
+  height: 64px;
+  max-width: 110px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.attach-work-thumb .icon-button {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  line-height: 1;
+}
+.attach-work.is-shown {
+  margin-top: 8px;
+}
+.attach-work-shown {
+  max-height: 220px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* Leaving a lesson early. */
+.lesson-exit {
+  width: min(520px, 92vw);
+}
+.lesson-exit-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+.lesson-exit-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+}
+.lesson-exit-option.is-danger strong {
+  color: var(--danger, #e5484d);
+}
+.lesson-exit-option.is-danger:hover {
+  border-color: var(--danger, #e5484d);
 }

@@ -179,6 +179,12 @@ impl Vault {
             since,
             &mut answers,
         );
+        read_log(
+            &self.app_dir().join(crate::tutor::LESSONS_LOG),
+            "lesson",
+            since,
+            &mut answers,
+        );
         // History logged before a topic was moved or renamed follows it.
         let moves = self.load_moves();
         if !moves.is_empty() {
@@ -273,7 +279,7 @@ impl Vault {
             .filter_map(|(path, a)| {
                 let label = match a.kind {
                     "card" => self.read_card(&path).ok().map(|c| c.front)?,
-                    "chat" => {
+                    "chat" | "lesson" => {
                         // The chat's note must still exist.
                         let note = crate::chats::note_of(&path);
                         self.abs(note).ok().filter(|p| p.is_file())?;

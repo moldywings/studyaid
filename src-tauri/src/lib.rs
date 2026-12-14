@@ -18,6 +18,7 @@ use serde::Serialize;
 use studyaid_core::ai::tasks::GeneratedQuestion;
 use studyaid_core::cards::{Card, CardInput, DeckSummary, ReviewPreview};
 use studyaid_core::exams::{ExamGroup, ExamRun, ExamSet};
+use studyaid_core::kinds::FileKind;
 use studyaid_core::known_vaults::{self, RecentVault};
 use studyaid_core::questions::{Attempt, Grade, Instance, Question, QuestionInput, Response};
 use studyaid_core::search::Hit;
@@ -436,6 +437,40 @@ fn import_files(
             .map(|f| v.import_file(&topic, &PathBuf::from(f)))
             .collect()
     })
+}
+
+/// Files a PDF as a kind of material ("textbook", "worksheet", ...), or
+/// back to the app's own guess with `None`.
+#[tauri::command]
+fn set_file_kind(state: State<AppState>, path: String, kind: Option<String>) -> CmdResult<()> {
+    let kind = match kind.as_deref() {
+        None | Some("") => None,
+        Some(k) => Some(FileKind::parse(k).ok_or_else(|| format!("unknown kind of file: {k}"))?),
+    };
+    with_vault(&state, |v| v.set_file_kind(&path, kind))
+}
+
+/// Kinds of files that can be read before they're sorted into the library.
+const SORTABLE: &[&str] = &["pdf", "md", "txt", "docx", "pptx", "png", "jpg", "jpeg", "gif", "webp"];
+
+/// The bytes of a file picked in the file dialog, read before it's copied
+/// into the library (to work out where it goes). Only study files, and not
+/// huge ones.
+#[tauri::command]
+fn read_picked_file(path: String) -> CmdResult<tauri::ipc::Response> {
+    let p = PathBuf::from(&path);
+    let ext = p
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if !SORTABLE.contains(&ext.as_str()) {
+        return Err(format!("{path} isn't a kind of file that can be sorted"));
+    }
+    let meta = std::fs::metadata(&p).map_err(err)?;
+    if !meta.is_file() || meta.len() > 300 * 1024 * 1024 {
+        return Err(format!("{path} is too big to read"));
+    }
+    std::fs::read(&p).map(tauri::ipc::Response::new).map_err(err)
 }
 
 #[tauri::command]
@@ -869,6 +904,8 @@ pub fn run() {
             ai::ai_annotate,
             ai::ai_estimate_review_chat,
             ai::ai_review_chat,
+            ai::ai_estimate_sort_notes,
+            ai::ai_sort_notes,
             ai::ai_estimate_modeled,
             ai::ai_modeled_questions,
             ai::ai_estimate_worksheet,
@@ -893,6 +930,7 @@ pub fn run() {
             tutor::tutor_already_know,
             tutor::tutor_resume,
             tutor::tutor_stop,
+            tutor::tutor_exit,
             tutor::tutor_side_question,
             tutor::tutor_delete,
             tutor::tutor_rendered,
@@ -939,6 +977,8 @@ pub fn run() {
             save_pdf_text,
             set_order,
             import_files,
+            set_file_kind,
+            read_picked_file,
             resolve_link,
             open_in_system,
             search,

@@ -12,10 +12,13 @@ import { NotReady, money } from "./Ai";
 import Dictate from "./Dictate";
 import ResizeHandle from "./ResizeHandle";
 import { pageLabel } from "../lib/markdown";
+import { parentOf } from "../lib/paths";
 import { DemoView, FigureView, ImageView } from "./LessonVisuals";
-import { ProblemCard, type ProblemProps } from "./Practice";
+import AttachWork, { type Attached } from "./AttachWork";
+import { MediaImage, ProblemCard, type ProblemProps } from "./Practice";
 import type { WorkspaceActions } from "./Workspace";
 
+import { byKind, isExamFile, KIND_ICON, kindLabel } from "../lib/kinds";
 import { tr, trc, N_ } from "../i18n";
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
@@ -66,12 +69,15 @@ export default function LessonView({
   status,
   onSetup,
   onSpent,
+  exitAsk = 0,
 }: {
   note: string;
   actions: WorkspaceActions;
   status: AiStatus | null;
   onSetup: () => void;
   onSpent: () => void;
+  /** Goes up each time the learner tries to close this lesson's tab. */
+  exitAsk?: number;
 }) {
   const d = useDialogs();
   const [lesson, setLesson] = useState<Lesson | null>(null);
@@ -94,6 +100,10 @@ export default function LessonView({
   const [composer, setComposer] = useState("");
   const [attached, setAttached] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [exiting, setExiting] = useState(false);
+  useEffect(() => {
+    if (exitAsk > 0) setExiting(true);
+  }, [exitAsk]);
   const scroller = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
@@ -220,9 +230,9 @@ export default function LessonView({
     speech: !!status?.speech,
     deepgram,
     onSpent,
-    onSubmit: (work, drawing) => {
+    onSubmit: (work, drawing, pictures) => {
       stick.current = true;
-      void act(() => tutor.submitWork(lesson.note, work, drawing));
+      void act(() => tutor.submitWork(lesson.note, work, drawing, pictures));
     },
     onHint: () => {
       stick.current = true;
@@ -256,9 +266,30 @@ export default function LessonView({
     window.setTimeout(() => composerRef.current?.focus(), 0);
   };
 
+  const exit = async (keep: boolean) => {
+    setBusy(true);
+    try {
+      const l = await tutor.exit(lesson.note, keep);
+      setExiting(false);
+      if (keep && l) {
+        take(l);
+        d.toast(tr("Saved. {summary}", { summary: l.summary }));
+      } else {
+        d.toast(lesson.practice ? tr("Practice session scrapped.") : tr("Lesson scrapped."));
+      }
+      actions.closePath(lesson.note);
+      actions.refresh();
+    } catch (e) {
+      d.toast(message(e), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <SpeechContext.Provider value={speechValue}>
     <div className="lesson-view">
+      {exiting && <ExitDialog lesson={lesson} busy={busy} onExit={(keep) => void exit(keep)} onCancel={() => setExiting(false)} />}
       <header className="lesson-header">
         <div className="lesson-title">
           <span className="muted small">
@@ -299,10 +330,14 @@ export default function LessonView({
             : lesson.phase === "teach"
               ? tr("Teaching")
               : lesson.phase === "practice"
-                ? tr("Practising{v0}", { v0: problems.length ? ` · ${problems.filter((p) => p.verdict === "solved").length} of ${problems.length} solved` : "" })
+                ? tr("Practicing{v0}", { v0: problems.length ? ` · ${problems.filter((p) => p.verdict === "solved").length} of ${problems.length} solved` : "" })
                 : tr("Finished")}
         </span>
         <StatsButton lesson={lesson} />
+        {st !== "done" && (
+          <button onClick={() => setExiting(true)} title={tr("Leave this lesson now: save what you've done, or scrap it")}>
+            {lesson.practice ? tr("Exit practice") : tr("Exit lesson")}</button>
+        )}
         {lesson.running && (
           <button onClick={() => void act(() => tutor.stop(lesson.note))} title={tr("Stop the tutor's turn. Send a message or press Continue to go on.")}>
             {tr("■ Stop")}</button>
@@ -355,9 +390,9 @@ export default function LessonView({
                   step={e.type === "question" ? stepLabel(e.step) : null}
                   problem={e.type === "problem" ? problemProps(e) : null}
                   busy={busy}
-                  onAnswer={(a) => {
+                  onAnswer={(a, pictures) => {
                     stick.current = true;
-                    void act(() => tutor.answer(lesson.note, a));
+                    void act(() => tutor.answer(lesson.note, a, pictures));
                   }}
                 />
               </div>
@@ -573,7 +608,7 @@ function EntryView({
   step: string | null;
   problem: ProblemProps | null;
   busy: boolean;
-  onAnswer: (a: LessonAnswer) => void;
+  onAnswer: (a: LessonAnswer, pictures: string[]) => void;
 }) {
   switch (entry.type) {
     case "problem":
@@ -638,32 +673,37 @@ function QuestionCard({
   showThinking: boolean;
   step: string | null;
   busy: boolean;
-  onAnswer: (a: LessonAnswer) => void;
+  onAnswer: (a: LessonAnswer, pictures: string[]) => void;
 }) {
   const [choice, setChoice] = useState<number | null>(null);
   const [other, setOther] = useState("");
   const [text, setText] = useState("");
   const [confidence, setConfidence] = useState<number | null>(null);
   const [thinking, setThinking] = useState("");
-  const [thinkOpen, setThinkOpen] = useState(false);
+  const [files, setFiles] = useState<Attached[]>([]);
   const [whyOpen, setWhyOpen] = useState(false);
   const sp = useContext(SpeechContext);
+  const d = useDialogs();
   const a = q.answer;
   const answered = !!a;
   const skipped = answered && !a.dontKnow && a.choice == null && !a.text;
   const why = (showWhy || whyOpen) && answered && !!q.why;
   const choose = q.kind === "choose";
-  const ready =
-    q.kind === "free_recall" ? text.trim() !== "" : choose ? choice !== null || other.trim() !== "" : choice !== null;
+  const recall = q.kind === "free_recall";
+  const ready = recall ? text.trim() !== "" || files.length > 0 : choose ? choice !== null || other.trim() !== "" : choice !== null;
 
   const submit = (dontKnow = false) => {
-    onAnswer({
-      choice: dontKnow ? null : choose && other.trim() ? null : choice,
-      text: dontKnow ? null : q.kind === "free_recall" ? text : choose && other.trim() ? other : null,
-      dontKnow,
-      confidence: dontKnow || choose ? null : confidence,
-      thinking: thinking.trim() || null,
-    });
+    onAnswer(
+      {
+        choice: dontKnow ? null : choose && other.trim() ? null : choice,
+        text: dontKnow ? null : recall ? text : choose && other.trim() ? other : null,
+        dontKnow,
+        // Left at neutral, the slider says nothing.
+        confidence: dontKnow || choose ? null : confidence,
+        thinking: recall || choose ? null : thinking.trim() || null,
+      },
+      dontKnow ? [] : files.map((f) => f.data),
+    );
   };
 
   return (
@@ -711,41 +751,37 @@ function QuestionCard({
       )}
       {pending ? (
         <>
-          {q.kind === "free_recall" && (
-            <div className="with-dictate">
-              <textarea
-                className="lesson-recall"
-                placeholder={tr("Your answer, in your own words")}
-                value={text}
-                rows={3}
-                disabled={busy}
-                onChange={(e) => setText(e.target.value)}
-              />
-              <Dictate speech={sp.speech} deepgram={sp.deepgram} onSpent={sp.onSpent} disabled={busy} onText={(t) => setText((x) => join(x, t))} />
-            </div>
+          {!choose && (
+            <>
+              <div className="with-dictate">
+                <textarea
+                  className="lesson-recall"
+                  placeholder={
+                    recall
+                      ? tr("Your answer, and how you got there. Talk through your thinking, typed or spoken: the tutor reads it to see how you reason.")
+                      : tr("How you're thinking about it (optional), typed or spoken. The tutor reads this to see how you reason.")
+                  }
+                  aria-label={recall ? tr("Your answer and thinking") : tr("Your thinking")}
+                  value={recall ? text : thinking}
+                  rows={recall ? 4 : 2}
+                  disabled={busy}
+                  onChange={(e) => (recall ? setText : setThinking)(e.target.value)}
+                />
+                <Dictate
+                  speech={sp.speech}
+                  deepgram={sp.deepgram}
+                  onSpent={sp.onSpent}
+                  disabled={busy}
+                  onText={(t) => (recall ? setText : setThinking)((x) => join(x, t))}
+                />
+              </div>
+              <AttachWork files={files} onChange={setFiles} disabled={busy} onError={(m) => d.toast(m, true)} />
+              <SureSlider value={confidence} onChange={setConfidence} disabled={busy} />
+            </>
           )}
-          {thinkOpen && (
-            <div className="with-dictate">
-              <textarea
-                className="lesson-thinking-input"
-                placeholder={tr("How you're thinking about it, typed or spoken. The tutor reads this to see how you reason.")}
-                value={thinking}
-                rows={3}
-                autoFocus
-                disabled={busy}
-                onChange={(e) => setThinking(e.target.value)}
-              />
-              <Dictate speech={sp.speech} deepgram={sp.deepgram} onSpent={sp.onSpent} disabled={busy} onText={(t) => setThinking((x) => join(x, t))} />
-            </div>
-          )}
-          {!choose && <SureSlider value={confidence} onChange={setConfidence} disabled={busy} />}
           <div className="lesson-question-buttons">
             <button className="primary" disabled={!ready || busy} onClick={() => submit()}>
               {trc("verb", "Answer")}</button>
-            {!thinkOpen && (
-              <button disabled={busy} onClick={() => setThinkOpen(true)}>
-                {tr("Think out loud")}</button>
-            )}
             {!choose && (
               <button className="link" disabled={busy} onClick={() => submit(true)}>
                 {tr("I don't know")}</button>
@@ -770,6 +806,13 @@ function QuestionCard({
             </span>
           )}
           {showThinking && a.thinking && <blockquote className="lesson-their-thinking">{a.thinking}</blockquote>}
+          {(a.attachments?.length ?? 0) > 0 && (
+            <div className="attach-work is-shown">
+              {a.attachments!.map((m) => (
+                <MediaImage key={m} path={`${parentOf(note)}/Media/${m}`} alt={tr("Your work")} className="attach-work-shown" />
+              ))}
+            </div>
+          )}
           {q.kind === "free_recall" && q.modelAnswer && (showWhy || whyOpen) && (
             <div className="lesson-model-answer">
               <span className="muted small">{tr("Model answer:")}</span> <Markdown text={q.modelAnswer} sourcePath={note} />
@@ -793,33 +836,86 @@ function join(a: string, b: string) {
   return /\s$/.test(a) ? `${a}${b}` : `${a} ${b}`;
 }
 
-/** How sure the learner is, from guessing (red) to certain (green). Unset
- *  until it's moved. */
+/** How sure the learner is, from guessing (red) to certain (green). It
+ *  rests at neutral (50%), which the tutor ignores; moved away, it counts.
+ *  `null` is neutral. */
 function SureSlider({ value, onChange, disabled }: { value: number | null; onChange: (v: number | null) => void; disabled: boolean }) {
   const v = value ?? 50;
+  const neutral = value === null;
   return (
-    <div className={`sure-slider${value === null ? " is-unset" : ""}`}>
+    <div className={`sure-slider${neutral ? " is-neutral" : " is-set"}`}>
       <span className="muted small">{tr("How sure are you?")}</span>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        step={5}
-        value={v}
-        disabled={disabled}
-        aria-label={tr("How sure are you?")}
-        aria-valuetext={value === null ? tr("Not set") : `${sureWord(v)}, ${v}%`}
-        style={{ ["--sure" as string]: value === null ? "var(--text-faint)" : sureColor(v), ["--at" as string]: `${v}%` }}
-        onChange={(e) => onChange(Number(e.target.value))}
-        onPointerDown={() => value === null && onChange(v)}
-      />
-      <span className="sure-label small" style={{ color: value === null ? undefined : sureColor(v) }}>
-        {value === null ? tr("Slide to say") : `${sureWord(v)} · ${v}%`}
+      <span className="sure-track">
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={v}
+          disabled={disabled}
+          aria-label={tr("How sure are you?")}
+          aria-valuetext={neutral ? tr("Neutral, not counted") : `${sureWord(v)}, ${v}%`}
+          style={{ ["--sure" as string]: neutral ? "var(--text-faint)" : sureColor(v) }}
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            onChange(n === 50 ? null : n);
+          }}
+        />
+        <i className="sure-notch" aria-hidden="true" />
       </span>
-      {value !== null && (
-        <button className="link small" disabled={disabled} onClick={() => onChange(null)}>
-          {tr("Clear")}</button>
+      <span className="sure-label small" style={{ color: neutral ? undefined : sureColor(v) }}>
+        {neutral ? tr("Neutral · not counted") : `${sureWord(v)} · ${v}%`}
+      </span>
+      {!neutral && (
+        <button className="link small" disabled={disabled} onClick={() => onChange(null)} title={tr("Back to neutral, so the tutor ignores it")}>
+          {tr("Reset")}</button>
       )}
+    </div>
+  );
+}
+
+/** Asks whether to keep a lesson the learner is leaving early, or scrap it. */
+function ExitDialog({ lesson, busy, onExit, onCancel }: { lesson: Lesson; busy: boolean; onExit: (keep: boolean) => void; onCancel: () => void }) {
+  const graded = lesson.transcript.filter(
+    (e) =>
+      (e.type === "question" && e.answer && e.kind !== "choose" && (e.right !== null || e.answer.dontKnow)) ||
+      (e.type === "problem" && !!e.verdict),
+  );
+  const right = graded.filter((e) => (e.type === "question" ? e.right === true : e.type === "problem" && e.verdict === "solved")).length;
+  const what = lesson.practice ? tr("practice session") : tr("lesson");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onCancel();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onCancel]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
+      <div className="modal lesson-exit" role="dialog" aria-label={tr("Exit the {what}", { what })}>
+        <h2>{tr("Leave this {what}?", { what })}</h2>
+        <p className="muted">
+          {graded.length
+            ? tr("So far: {right} of {n} right.", { right, n: graded.length })
+            : tr("Nothing has been answered yet.")}
+        </p>
+        <div className="lesson-exit-options">
+          <button className="lesson-exit-option" disabled={busy} onClick={() => onExit(true)} autoFocus>
+            <strong>{tr("Save and exit")}</strong>
+            <span className="muted small">
+              {tr("Ends it here and keeps it. What you got right and wrong counts toward your weak areas and the tutor's record of you, and the ideas covered go to your graph.")}
+            </span>
+          </button>
+          <button className="lesson-exit-option is-danger" disabled={busy} onClick={() => onExit(false)}>
+            <strong>{tr("Scrap it")}</strong>
+            <span className="muted small">
+              {tr("Throws it away as if it never happened: the lesson goes to the trash, nothing is recorded, and any change it made to your learner profile is undone.")}
+            </span>
+          </button>
+        </div>
+        <div className="dialog-buttons">
+          <button disabled={busy} onClick={onCancel}>
+            {busy ? tr("Working…") : tr("Keep going")}</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1330,7 +1426,8 @@ export function StartLessonModal({
       .material(topic)
       .then((m) => {
         setMaterial(m);
-        setPicked(new Set(m.map((x) => x.path)));
+        // Exams and graded work are there to pick, not taught from by default.
+        setPicked(new Set(m.filter((x) => !isExamFile(x.path)).map((x) => x.path)));
         setRanges(Object.fromEntries(m.filter((x) => x.range).map((x) => [x.path, x.range!])));
       })
       .catch(() => setMaterial([]));
@@ -1353,6 +1450,44 @@ export function StartLessonModal({
       setBusy(false);
     }
   };
+  const renderSource = (m: Material) => {
+    const rel = (m.path.startsWith(`${topic}/`) ? m.path.slice(topic.length + 1) : m.path).replace(/(^|\/)Exams\/(My exams|Past exams|Worksheets)\//, "$1");
+    return (
+      <li key={m.path}>
+        <label>
+          <input
+            type="checkbox"
+            checked={picked.has(m.path)}
+            onChange={(e) =>
+              setPicked((p) => {
+                const n = new Set(p);
+                if (e.target.checked) n.add(m.path);
+                else n.delete(m.path);
+                return n;
+              })
+            }
+          />
+          <span>{m.kind === "pdf" ? "📕" : "📝"}</span>
+          <span className="lesson-source-name">{m.overview ? `${rel.replace(/\.md$/, "")} (overview)` : rel.replace(/\.md$/, "")}</span>
+          {m.kind === "pdf" && (
+            <span className="muted small">{m.pages ? `${m.pages} page${m.pages === 1 ? "" : "s"}` : tr("text not read yet: open it once")}</span>
+          )}
+        </label>
+        {m.kind === "pdf" && picked.has(m.path) && (
+          <label className="lesson-source-range" title={tr("The pages this topic is on, read first. Link them from the topic's overview to keep them.")}>
+            <span className="muted small">{tr("Pages")}</span>
+            <input
+              value={ranges[m.path] ?? ""}
+              placeholder="all"
+              aria-label={tr("Pages of {rel} to teach from", { rel })}
+              onChange={(e) => setRanges((r) => ({ ...r, [m.path]: e.target.value }))}
+            />
+          </label>
+        )}
+      </li>
+    );
+  };
+
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal ai-modal start-lesson" role="dialog" aria-label={tr("Learn with the tutor")}>
@@ -1408,44 +1543,16 @@ export function StartLessonModal({
                   <span className="muted small">{tr("The tutor starts from these and cites their pages; it only goes beyond them where they don't cover something.")}</span>
                 </div>
                 <ul>
-                  {material.map((m) => {
-                    const rel = m.path.startsWith(`${topic}/`) ? m.path.slice(topic.length + 1) : m.path;
-                    return (
-                      <li key={m.path}>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={picked.has(m.path)}
-                            onChange={(e) =>
-                              setPicked((p) => {
-                                const n = new Set(p);
-                                if (e.target.checked) n.add(m.path);
-                                else n.delete(m.path);
-                                return n;
-                              })
-                            }
-                          />
-                          <span>{m.kind === "pdf" ? "📕" : "📝"}</span>
-                          <span className="lesson-source-name">{m.overview ? `${rel.replace(/\.md$/, "")} (overview)` : rel.replace(/\.md$/, "")}</span>
-                          {m.kind === "pdf" && (
-                            <span className="muted small">{m.pages ? `${m.pages} page${m.pages === 1 ? "" : "s"}` : tr("text not read yet: open it once")}</span>
-                          )}
-                        </label>
-                        {m.kind === "pdf" && picked.has(m.path) && (
-                          <label className="lesson-source-range" title={tr("The pages this topic is on, read first. Link them from the topic's overview to keep them.")}>
-                            <span className="muted small">{tr("Pages")}</span>
-                            <input
-                              value={ranges[m.path] ?? ""}
-                              placeholder="all"
-                              aria-label={tr("Pages of {rel} to teach from", { rel })}
-                              onChange={(e) => setRanges((r) => ({ ...r, [m.path]: e.target.value }))}
-                            />
-                          </label>
-                        )}
-                      </li>
-                    );
-                  })}
+                  {material.filter((m) => m.kind !== "pdf").map(renderSource)}
                 </ul>
+                {byKind(material.filter((m) => m.kind === "pdf"), (m) => m.group).map(({ kind, items }) => (
+                  <div key={kind} className="lesson-source-group">
+                    <div className="lesson-source-group-head muted small">
+                      {KIND_ICON[kind]} {kindLabel(kind)}
+                    </div>
+                    <ul>{items.map(renderSource)}</ul>
+                  </div>
+                ))}
               </div>
             )}
             {material && material.length === 0 && (

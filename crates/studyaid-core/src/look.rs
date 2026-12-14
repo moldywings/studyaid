@@ -40,6 +40,9 @@ pub struct Material {
     /// The pages the topic covers, from a `[[Book.pdf#page=40-48]]` link in
     /// the topic's own note ("40-48", or "40-48, 60").
     pub range: Option<String>,
+    /// For a PDF: what kind of material it is, to show it in its folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<crate::kinds::FileKind>,
 }
 
 /// A link target's file and page range: `Book.pdf#page=40-48|label` gives
@@ -274,10 +277,59 @@ impl Vault {
                     kind: kind.into(),
                     pages,
                     range: None,
+                    group: None,
                 });
             }
         }
         self.linked_ranges(topic, &mut out);
+        out
+    }
+
+    /// What a lesson can be taught from, for the learner to pick: the
+    /// topic's [`Vault::material`], then the PDFs kept with its (and its
+    /// subtopics') exams and worksheets, each PDF with its kind.
+    pub fn teach_choices(&self, topic: &str) -> Vec<Material> {
+        let topic = topic.trim_matches('/');
+        let mut out = self.material(topic);
+        let mut topics = vec![topic.to_string()];
+        let mut i = 0;
+        while i < topics.len() {
+            let t = topics[i].clone();
+            i += 1;
+            for pdf in self.exam_pdfs(&t) {
+                if !out.iter().any(|m| m.path == pdf) {
+                    out.push(Material {
+                        pages: self.pdf_text(&pdf).map(|p| p.len()),
+                        path: pdf,
+                        kind: "pdf".into(),
+                        overview: false,
+                        range: None,
+                        group: None,
+                    });
+                }
+            }
+            let Ok(entries) = self.abs(&t).and_then(|a| fs::read_dir(&a).at(&a)) else {
+                continue;
+            };
+            let mut subs: Vec<String> = entries
+                .flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| {
+                    !n.starts_with('.')
+                        && ![CARDS_DIR, QUESTIONS_DIR, ATTACHMENTS_DIR, EXAMS_DIR, crate::vault::LESSONS_DIR]
+                            .contains(&n.as_str())
+                })
+                .collect();
+            subs.sort();
+            topics.extend(subs.into_iter().map(|n| paths::join(&t, &n)));
+        }
+        let filed = self.filed_kinds();
+        for m in &mut out {
+            if m.kind == "pdf" {
+                m.group = Some(self.file_kind(&m.path, &filed));
+            }
+        }
         out
     }
 
@@ -319,6 +371,7 @@ impl Vault {
                             pages,
                             overview: false,
                             range: Some(range),
+                            group: None,
                         },
                     );
                 }

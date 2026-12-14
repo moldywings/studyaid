@@ -65,6 +65,9 @@ import type {
   WorksheetAnswer,
   WorksheetItem,
   WorksheetQuestion,
+  FileKind,
+  SortFile,
+  Placement,
 } from "./types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -166,6 +169,13 @@ export const api = {
   /** Sets the sidebar order of the topics inside `parent` ("" for subjects). */
   setOrder: (parent: string, names: string[]) => call<void>("set_order", { parent, names }),
   importFiles: (topic: string, files: string[]) => call<string[]>("import_files", { topic, files }),
+  /** Files a PDF as a kind of material; null goes back to the app's guess. */
+  setFileKind: (path: string, kind: FileKind | null) => call<void>("set_file_kind", { path, kind }),
+  /** The bytes of a file picked in the file dialog, before it's copied into the library (desktop only). */
+  readPickedFile: async (path: string): Promise<Uint8Array> => {
+    const data = await call<ArrayBuffer | number[] | Uint8Array>("read_picked_file", { path });
+    return data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
+  },
   resolveLink: (target: string, from: string) => call<string | null>("resolve_link", { target, from }),
   openInSystem: (path: string) => call<void>("open_in_system", { path }),
   search: (query: string) => call<Hit[]>("search", { query }),
@@ -300,6 +310,10 @@ export const ai = {
     call<{ highlights: AiHighlight[]; summaries: AiSummary[]; costUsd: number }>("ai_annotate", { title, pages, highlights, summaries }),
   estimateReviewChat: (chat: string, library: string, topic: string, part: number, of: number) =>
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_review_chat", { chat, library, topic, part, of }),
+  estimateSortNotes: (files: SortFile[], library: string, scopes: string[], allowNew: boolean) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_sort_notes", { files, library, scopes, allowNew }),
+  sortNotes: (files: SortFile[], library: string, topics: string[], scopes: string[], allowNew: boolean) =>
+    call<{ placements: Placement[]; costUsd: number }>("ai_sort_notes", { files, library, topics, scopes, allowNew }),
   reviewChat: (chat: string, library: string, topics: string[], topic: string, part: number, of: number) =>
     call<ChatReview & { costUsd: number }>("ai_review_chat", { chat, library, topics, topic, part, of }),
   /** Speech to text with the provider (base64 WAV). */
@@ -317,7 +331,11 @@ export const tutor = {
   material: (topic: string) => call<Material[]>("tutor_material", { topic }),
   get: (note: string) => call<Lesson>("tutor_get", { note }),
   list: (topic: string) => call<LessonInfo[]>("tutor_list", { topic }),
-  answer: (note: string, answer: LessonAnswer) => call<Lesson>("tutor_answer", { note, answer }),
+  /** `pictures`: base64 JPEGs of the learner's work (photos or PDF pages). */
+  answer: (note: string, answer: LessonAnswer, pictures: string[] = []) => call<Lesson>("tutor_answer", { note, answer, pictures }),
+  /** Leaves a lesson part-way: `keep` ends it and saves what was right and
+   *  wrong; otherwise it's thrown away (resolves to null). */
+  exit: (note: string, keep: boolean) => call<Lesson | null>("tutor_exit", { note, keep }),
   reply: (note: string, text: string) => call<Lesson>("tutor_reply", { note, text }),
   alreadyKnow: (note: string, step: string) => call<Lesson>("tutor_already_know", { note, step }),
   resume: (note: string) => call<Lesson>("tutor_resume", { note }),
@@ -335,7 +353,8 @@ export const tutor = {
   practice: (topic: string, about: string, focus: string[] | null = null) => call<Lesson>("tutor_practice", { topic, about, focus }),
   hint: (note: string) => call<Lesson>("tutor_hint", { note }),
   /** Work on the open problem; `drawing` is a base64 PNG. */
-  submitWork: (note: string, work: ProblemWork, drawing: string | null = null) => call<Lesson>("tutor_submit_work", { note, work, drawing }),
+  submitWork: (note: string, work: ProblemWork, drawing: string | null = null, pictures: string[] = []) =>
+    call<Lesson>("tutor_submit_work", { note, work, drawing, pictures }),
 };
 
 /** Keys for web search and dictation, kept in the system's password storage. */

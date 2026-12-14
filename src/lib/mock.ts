@@ -2,6 +2,7 @@
 // (`npm run dev` without Tauri). It mimics the Rust commands closely enough to
 // click through every screen. Nothing here is used by the desktop app.
 
+import type { FileKind, Placement, SortFile } from "./types";
 import type { AiSettings, Card, CardInput, DeckSummary, Hit, ModelInfo, ProviderKind, Rating, Schedule, Settings, TreeNode } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 import type { ExamGroup, ExamPart, ExamRun, ExamSet, KeyQuestion, QuestionFields, QuestionInput, Response, Worksheet } from "./types";
@@ -227,6 +228,7 @@ function seed() {
   );
   put("Biology/Cell Biology/Lecture 3 - The Cell Cycle.pdf", samplePdf());
   put("Biology/Biology Textbook.pdf", sampleTextbook());
+  put("Biology/Cell Biology/Worksheet 2 - Organelles.pdf", samplePdf());
   put(
     "Biology/Cell Biology/Mitosis/Mitosis.md",
     "# Mitosis\n\nNuclear division in four phases: prophase, metaphase, anaphase and telophase.[^1]\n\n[^1]: Cytokinesis usually overlaps with telophase.\n",
@@ -292,8 +294,10 @@ function children(dir: string): TreeNode[] {
   for (const f of files.keys()) {
     if (parent(f) !== dir) continue;
     if (dir && base(f) === `${base(dir)}.md`) continue;
-    out.push({ name: base(f), path: f, kind: kindOf(f), cardCount: 0, children: [] });
+    const kind = kindOf(f);
+    out.push({ name: base(f), path: f, kind, cardCount: 0, children: [], ...(kind === "pdf" ? { group: mockKind(f) } : {}) });
   }
+  if (dir) for (const f of examPdfs(dir)) out.push({ name: base(f), path: f, kind: "pdf", cardCount: 0, children: [], group: mockKind(f) });
   const byName = (a: TreeNode, b: TreeNode) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
   topics.sort(byName);
   const saved = order.get(dir);
@@ -313,6 +317,10 @@ const pdfText = new Map<string, string[]>();
 
 /** Moves a folder (and everything in it) or a file, keeping saved orders in step. */
 function moveTree(from: string, to: string) {
+  for (const [k, v] of [...fileKinds]) if (k === from || k.startsWith(`${from}/`)) {
+    fileKinds.delete(k);
+    fileKinds.set(to + k.slice(from.length), v);
+  }
   if (dirs.has(from)) {
     for (const d of [...dirs]) if (d === from || d.startsWith(`${from}/`)) {
       dirs.delete(d);
@@ -509,6 +517,61 @@ function readWorksheet(path: string): Worksheet {
   };
 }
 
+// A graded quiz in the sample, so the sidebar's Graded work folder shows.
+{
+  const ex = "Biology/Cell Biology/Exams/My exams/Unit 1 quiz";
+  put(`${ex}/Unit 1 quiz.md`, "---\ntype: exam\ncreated: 2026-11-20\ngraded: true\npaper:\n- Unit 1 quiz (marked).pdf\n---\n# Unit 1 quiz\n");
+  put(`${ex}/Unit 1 quiz (marked).pdf`, samplePdf());
+  examFiles.set(ex, { paper: ["Unit 1 quiz (marked).pdf"], key: [] });
+}
+
+// ---- Kinds of PDFs (like kinds.rs) ------------------------------------------
+
+/** PDFs filed as a kind, like `.studyaid/file-kinds.json`. */
+const fileKinds = new Map<string, FileKind>();
+
+function kindByName(name: string): FileKind | null {
+  const stem = name.replace(/\.[^.]+$/, "").toLowerCase();
+  const words = stem.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const has = (l: string[]) => words.some((w) => l.includes(w));
+  const starts = (l: string[]) => words.some((w) => l.some((p) => w.startsWith(p)));
+  if (has(["graded", "marked", "corrected", "feedback"]) || stem.includes("my answers")) return "graded";
+  if (has(["exam", "exams", "midterm", "midterms", "final", "finals", "quiz", "quizzes", "test", "tests"]) || stem.includes("past paper")) return "exam";
+  if (starts(["worksheet", "homework", "assignment", "exercise"]) || has(["hw", "pset", "psets", "problems", "practice"]) || stem.includes("problem set") || words.some((w) => /^hw\d+$/.test(w)))
+    return "worksheet";
+  if (starts(["textbook", "book"]) || has(["edition", "ed", "chapter", "chapters", "ch", "isbn"]) || words.some((w) => /^\d{1,2}(e|ed|th|rd|nd|st)$/.test(w))) return "textbook";
+  if (starts(["lecture", "slide", "handout", "note", "lec"]) || has(["notes", "summary", "week"])) return "slides";
+  return null;
+}
+
+function mockKind(path: string): FileKind {
+  const filed = fileKinds.get(path);
+  if (filed) return filed;
+  const dir = parent(path);
+  const m = /(^|\/)Exams\/(My exams|Past exams|Worksheets)\/[^/]+$/.exec(dir);
+  if (m) {
+    const note = files.get(`${dir}/${base(dir)}.md`);
+    const text = typeof note === "string" ? note : "";
+    if (m[2] === "Worksheets" || /^type: worksheet$/m.test(text)) return base(path).replace(/\.[^.]+$/, "") === base(dir) ? "worksheet" : "graded";
+    if (/^graded: true$/m.test(text)) return "graded";
+    const k = kindByName(base(path));
+    return k === "worksheet" || k === "graded" ? k : "exam";
+  }
+  if (files.has(path.replace(/\.pdf$/i, ".pptx"))) return "slides";
+  return kindByName(base(path)) ?? "other";
+}
+
+/** The PDFs kept with a topic's own exams and worksheets. */
+function examPdfs(topic: string): string[] {
+  const out: string[] = [];
+  for (const g of ["My exams", "Past exams", "Worksheets"]) {
+    const dir = `${topic}/Exams/${g}`;
+    const exams = [...dirs].filter((d) => parent(d) === dir).sort();
+    for (const ex of exams) out.push(...[...files.keys()].filter((f) => parent(f) === ex && ext(f) === "pdf").sort());
+  }
+  return out;
+}
+
 function readExam(path: string): ExamSet {
   const name = base(path);
   const note = files.has(`${path}/${name}.md`) ? `${path}/${name}.md` : null;
@@ -597,7 +660,7 @@ const commands: Record<string, (a: any) => unknown> = {
     files.set(`${forces}/Forces.md`, "# Forces\n\nNet force equals mass times acceleration: $F = ma$. See [[Motion]].\n");
     commands.set_prerequisites({ topic: forces, prerequisites: [motion] });
     const card = (topic: string, front: string, back: string) => commands.save_card({ input: { topic, front, back } });
-    card(motion, "What is speed?", "Distance travelled divided by the time taken.");
+    card(motion, "What is speed?", "Distance traveled divided by the time taken.");
     card(motion, "How is velocity different from speed?", "Velocity has a direction as well as a size.");
     card(forces, "State Newton's second law.", "F = ma.");
     const q = (topic: string, fields: Partial<QuestionInput>) =>
@@ -758,6 +821,10 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   import_files: () => fail("Importing files needs the desktop app."),
   // Browser-preview only: lets tests drop a real file into the sample vault.
+  set_file_kind: ({ path, kind }: { path: string; kind: FileKind | null }) => {
+    if (kind) fileKinds.set(path, kind);
+    else fileKinds.delete(path);
+  },
   mock_put_file: ({ path, base64 }: { path: string; base64: string }) => {
     put(path, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
   },
@@ -1450,6 +1517,41 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     const links = names.slice(1).map((n, i) => ({ from: names[i], to: n, label: i === 0 ? "includes" : "comes before" }));
     return { ideas, links, costUsd: aiCharge(0.002) };
   },
+  ai_estimate_sort_notes: ({ files: list, library }: { files: SortFile[]; library: string }) => {
+    aiReady();
+    if (!list.length) fail("Pick some files to sort first.");
+    const p = aiPrice(aiSettings.fastModel || aiSettings.smartModel);
+    if (!p) fail(`Enter the price of ${aiSettings.fastModel} in Settings first.`);
+    const chars = list.reduce((n, f) => n + Math.min(f.text.length, 2500) + f.name.length + 60, library.length + 3000);
+    const pics = list.filter((f) => f.image).length * 1000;
+    const max = ((chars / 2.5 + pics) * p!.input + (300 + list.length * 90) * p!.output) / 1e6;
+    return { maxCostUsd: max, remainingUsd: aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent };
+  },
+  // Files go where a topic's name shows up in their name or text; others
+  // get a new topic named from the file, so sorting can be tried in the browser.
+  ai_sort_notes: async ({ files: list, topics, scopes, allowNew }: { files: SortFile[]; topics: string[]; scopes: string[]; allowNew: boolean }) => {
+    aiReady();
+    await wait(500);
+    const placements: Placement[] = list.map((f) => {
+      const hay = `${f.name} ${f.text}`.toLowerCase();
+      const hits = topics.filter((t) => hay.includes(t.split("/").pop()!.toLowerCase())).sort((a, b) => b.split("/").length - a.split("/").length);
+      let topic = hits[0] ?? "";
+      if (!topic && allowNew) {
+        const words = f.name
+          .replace(/\.[^.]+$/, "")
+          .replace(/\b(lecture|notes?|slides?|worksheet|week|hw|chapter|ch)\b|\d+|[-_().]/gi, " ")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 3);
+        const name = words.length ? words.map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") : "Unsorted notes";
+        topic = scopes.length ? `${scopes[0]}/${name}` : name;
+      }
+      if (!topic) topic = scopes[0] ?? "";
+      return { id: f.id, topic, kind: kindByName(f.name) ?? (/\.pdf$/i.test(f.name) ? "slides" : "other"), why: `Preview: matched "${f.name}"` };
+    });
+    return { placements, costUsd: aiCharge(0.002) };
+  },
   ai_estimate_review_chat: ({ chat, library }: { chat: string; library: string }) => {
     aiReady();
     const p = aiPrice(aiSettings.smartModel || aiSettings.fastModel);
@@ -1564,7 +1666,13 @@ const tutor = tutorCommands(fail, (topic) => dirs.has(topic), (topic) => {
     if (have) have.range = have.range ? `${have.range}, ${range}` : range;
     else out.unshift({ path, kind: "pdf", pages: pdfText.get(path)?.length ?? null, overview: false, range });
   }
-  return out.sort((a, b) => Number(!a.range) - Number(!b.range));
+  out.sort((a, b) => Number(!a.range) - Number(!b.range));
+  // The PDFs kept with its (and its subtopics') exams.
+  for (const t of [...dirs].filter((d) => d === topic || (d.startsWith(`${topic}/`) && !/\/(Cards|Questions|Lessons|Exams|Attachments)(\/|$)/.test(d.slice(topic.length))))) {
+    for (const p of examPdfs(t)) out.push({ path: p, kind: "pdf", pages: pdfText.get(p)?.length ?? null, overview: false, range: null });
+  }
+  for (const m of out) if (m.kind === "pdf") m.group = mockKind(m.path);
+  return out;
 }, (path, bytes) => put(path, bytes));
 
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {

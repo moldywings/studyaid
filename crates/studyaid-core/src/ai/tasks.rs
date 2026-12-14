@@ -708,7 +708,7 @@ Set "number" to the number of the example it's modeled on, and "topic" to that e
 
 When an example has a graph or chart (a "plot" or "chart" block, or a graph described in words or [brackets]), the new problem draws its own graph with a block, changed to match its new specifics; never describe it in words.
 
-When a problem is a calculation with a single numeric answer, prefer "template", so its numbers change each time it is practised. Otherwise use the example's own kind.
+When a problem is a calculation with a single numeric answer, prefer "template", so its numbers change each time it is practiced. Otherwise use the example's own kind.
 
 "#;
 

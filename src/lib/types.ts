@@ -8,7 +8,12 @@ export interface TreeNode {
   note?: string;
   cardCount: number;
   children: TreeNode[];
+  /** For PDFs: what kind of material it is, for showing it in its folder. */
+  group?: FileKind;
 }
+
+/** What kind of material a PDF is. */
+export type FileKind = "textbook" | "slides" | "worksheet" | "exam" | "graded" | "other";
 
 export interface Schedule {
   due: string | null;
@@ -384,8 +389,9 @@ export interface WeakTopic {
 
 export interface WeakItem {
   path: string;
-  /** "chat" is a point from an imported chat (its path is the note's, with #n). */
-  kind: "card" | "question" | "chat";
+  /** "chat" is a point from an imported chat (its path is the note's, with #n);
+   *  "lesson" a question or problem in a tutor lesson (the lesson's note, with #id). */
+  kind: "card" | "question" | "chat" | "lesson";
   topic: string;
   label: string;
   answers: number;
@@ -663,6 +669,8 @@ export interface LessonAnswer {
   dontKnow?: boolean;
   confidence?: number | null;
   thinking?: string | null;
+  /** Photos or PDF pages of their work, in the lesson's Media folder. */
+  attachments?: string[];
 }
 
 export interface LessonQuestion {
@@ -717,6 +725,8 @@ export interface ProblemWork {
   code: string | null;
   /** What the tests said. */
   results: string | null;
+  /** Photos or PDF pages of the work, in the lesson's Media folder. */
+  attachments?: string[];
 }
 
 export interface LessonProblem {
@@ -849,6 +859,8 @@ export interface Material {
   overview: boolean;
   /** Pages the topic's overview links to, like "40-48". */
   range: string | null;
+  /** For a PDF: what kind of material it is. */
+  group?: FileKind;
 }
 
 export interface LessonInfo {
@@ -929,4 +941,23 @@ export interface TextbookProblem extends QuestionFields {
   number: string;
   page: number;
   topic: string;
+}
+
+/** An uploaded file, as the AI sees it when sorting (see sort_notes.rs). */
+export interface SortFile {
+  id: number;
+  name: string;
+  /** The start of its text ("" for a picture or a scan). */
+  text: string;
+  /** A small picture of it, base64. */
+  image?: { mediaType: string; data: string } | null;
+}
+
+/** Where the AI would put one uploaded file. */
+export interface Placement {
+  id: number;
+  /** A topic's path (maybe a new one), or "" when it gave none that can be used. */
+  topic: string;
+  kind: FileKind;
+  why: string;
 }

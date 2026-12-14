@@ -852,7 +852,9 @@ pub fn tutor_submit_work(
     note: String,
     work: tutor::Work,
     drawing: Option<String>,
+    pictures: Option<Vec<String>>,
 ) -> CmdResult<LessonView> {
+    let pictures = decode_pictures(pictures)?;
     let png = match drawing.filter(|d| !d.is_empty()) {
         Some(d) => Some(
             studyaid_core::ai::speech::decode_base64(d.trim())
@@ -864,7 +866,37 @@ pub fn tutor_submit_work(
         return Err("The drawing is too big to send.".into());
     }
     let v = vault(&app)?;
-    learner_turn(&app, &note, |l| l.submit_work(&v, work, png.as_deref()))
+    learner_turn(&app, &note, |l| {
+        l.submit_work_with(&v, work, png.as_deref(), &pictures)
+    })
+}
+
+/// Most pictures sent with one answer.
+const MAX_PICTURES: usize = 6;
+
+/// Photos or PDF pages of the learner's work, sent as base64 JPEG or PNG.
+fn decode_pictures(pictures: Option<Vec<String>>) -> CmdResult<Vec<Vec<u8>>> {
+    let pictures: Vec<String> = pictures
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| !p.trim().is_empty())
+        .collect();
+    if pictures.len() > MAX_PICTURES {
+        return Err(format!(
+            "Attach at most {MAX_PICTURES} pictures (or PDF pages) at a time."
+        ));
+    }
+    pictures
+        .iter()
+        .map(|p| {
+            let bytes = studyaid_core::ai::speech::decode_base64(p.trim())
+                .ok_or_else(|| "A picture couldn't be read.".to_string())?;
+            if bytes.len() > 8_000_000 {
+                return Err("A picture is too big to send.".to_string());
+            }
+            Ok(bytes)
+        })
+        .collect()
 }
 
 /// What a topic has to teach from.
@@ -873,7 +905,7 @@ pub fn tutor_material(
     state: State<AppState>,
     topic: String,
 ) -> CmdResult<Vec<studyaid_core::look::Material>> {
-    crate::with_vault(&state, |v| Ok(v.material(&topic)))
+    crate::with_vault(&state, |v| Ok(v.teach_choices(&topic)))
 }
 
 #[tauri::command]
@@ -907,8 +939,82 @@ fn learner_turn(
 }
 
 #[tauri::command]
-pub fn tutor_answer(app: AppHandle, note: String, answer: Answer) -> CmdResult<LessonView> {
-    learner_turn(&app, &note, |l| l.answer(answer))
+pub fn tutor_answer(
+    app: AppHandle,
+    note: String,
+    answer: Answer,
+    pictures: Option<Vec<String>>,
+) -> CmdResult<LessonView> {
+    let pictures = decode_pictures(pictures)?;
+    let v = vault(&app)?;
+    learner_turn(&app, &note, |l| l.answer_with(Some(&v), answer, &pictures))
+}
+
+/// Leaves a lesson part-way through. With `keep`, it ends there and what
+/// the learner got right and wrong is saved (and its ideas taken); without,
+/// the lesson is thrown away as if it never happened.
+#[tauri::command]
+pub async fn tutor_exit(app: AppHandle, note: String, keep: bool) -> CmdResult<Option<LessonView>> {
+    let shared = open(&app, &note)?;
+    let id = shared.lock().map_err(err)?.id.clone();
+    // Stop the tutor if it's working, and wait for it to let go.
+    if let Some(flag) = app
+        .state::<TutorState>()
+        .running
+        .lock()
+        .map_err(err)?
+        .get(&id)
+    {
+        flag.store(true, Ordering::SeqCst);
+    }
+    for _ in 0..100 {
+        if !app.state::<TutorState>().is_running(&id) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    if app.state::<TutorState>().is_running(&id) {
+        return Err("The tutor is still finishing a step. Try again in a moment.".into());
+    }
+    let v = vault(&app)?;
+    if keep {
+        {
+            let mut l = shared.lock().map_err(err)?;
+            if l.status != Status::Done {
+                l.end_early().map_err(err)?;
+            }
+            v.log_lesson(&l, ai::today()).map_err(err)?;
+            save_and_emit(&app, &l, "");
+        }
+        maybe_extract(&app, &shared);
+        return current_view(&app, &shared).map(Some);
+    }
+    // Ideas being taken from it now would land after it's gone.
+    let extracting = |app: &AppHandle| {
+        app.state::<TutorState>()
+            .extracting
+            .lock()
+            .map(|e| e.contains(&id))
+            .unwrap_or(false)
+    };
+    for _ in 0..300 {
+        if !extracting(&app) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    if extracting(&app) {
+        return Err("The tutor is still adding this lesson's ideas to your graph. Try again in a moment.".into());
+    }
+    let note = shared.lock().map_err(err)?.note.clone();
+    app.state::<TutorState>().lessons.lock().map_err(err)?.remove(&id);
+    v.scrap_lesson(&note).map_err(err)?;
+    let mut k = v.knowledge();
+    if k.remove_source(&note) > 0 {
+        v.save_knowledge(&k).map_err(err)?;
+        let _ = app.emit("knowledge-updated", "");
+    }
+    Ok(None)
 }
 
 #[tauri::command]

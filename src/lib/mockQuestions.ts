@@ -435,7 +435,7 @@ interface MockAttempt {
   path: string;
   topic: string;
   correct: boolean;
-  kind: "card" | "question" | "chat";
+  kind: "card" | "question" | "chat" | "lesson";
   label: string;
   why?: string;
 }

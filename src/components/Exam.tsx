@@ -18,6 +18,9 @@ import Markdown from "./Markdown";
 import { AnswerArea, GradeBox, KIND_LABEL, describeAnswer, emptyResponse, hasAnswer } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
 
+import FolderPicker from "./FolderPicker";
+import CheckTree from "./CheckTree";
+import { pdfPicks } from "../lib/pickers";
 import { tr, plural } from "../i18n";
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
@@ -365,15 +368,7 @@ function ExamSetup({
       )}
       <div className="exam-topics" role="group" aria-label={tr("Topics")}>
         {topics.length === 0 && <p className="muted">{tr("Add a subject with some questions first.")}</p>}
-        {topics.map((t) => {
-          const inherited = covered(t.path) && !picked.includes(t.path);
-          return (
-            <label key={t.path} className="checkbox" style={{ paddingLeft: t.depth * 18 }}>
-              <input type="checkbox" checked={covered(t.path)} disabled={inherited} onChange={() => toggle(t.path)} />
-              {t.name}
-            </label>
-          );
-        })}
+        <CheckTree tree={tree} checked={covered} disabled={(p) => covered(p) && !picked.includes(p)} onToggle={toggle} />
       </div>
       <div className="exam-source">
         <span className="muted small">{tr("Questions from")}</span>
@@ -393,13 +388,15 @@ function ExamSetup({
               <div className="field-row">
                 <label className="field grow">
                   <span>{tr("Textbook")}</span>
-                  <select value={book} onChange={(e) => pickBook(e.target.value)}>
-                    {books.map((b) => (
-                      <option key={b.path} value={b.path}>
-                        {b.linked ? tr("{name} (linked: pages {from}–{to})", { name: b.name, from: b.linked[0], to: b.linked[1] }) : b.name}
-                      </option>
-                    ))}
-                  </select>
+                  <FolderPicker
+                    options={pdfPicks(tree, (p) => {
+                      const b = books.find((x) => x.path === p);
+                      return b?.linked ? tr("linked: pages {from}–{to}", { from: b.linked[0], to: b.linked[1] }) : undefined;
+                    }).filter((o) => books.some((b) => b.path === o.value))}
+                    value={book}
+                    onChange={pickBook}
+                    ariaLabel={tr("Textbook")}
+                  />
                 </label>
                 <label className="field">
                   <span>{tr("From page")}</span>

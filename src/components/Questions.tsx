@@ -12,6 +12,8 @@ import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import type { WorkspaceActions } from "./Workspace";
 
+import FolderPicker from "./FolderPicker";
+import { pathPicks } from "../lib/pickers";
 import { tr, N_ } from "../i18n";
 export const KIND_LABEL: Record<QuestionKind, string> = {
   "multiple-choice": N_("Multiple choice"),
@@ -593,13 +595,7 @@ export function QuestionEditor({ draft, onClose, onSaved }: { draft: QuestionDra
             </label>
             <label className="field">
               <span>{tr("Topic it tests")}</span>
-              <select value={covers} onChange={(e) => setCovers(e.target.value)}>
-                {[...new Set([examOwner(examPath)!, ...(draft.topics ?? []), covers].filter(Boolean))].map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+              <FolderPicker options={pathPicks([...new Set([examOwner(examPath)!, ...(draft.topics ?? []), covers].filter(Boolean))])} value={covers} onChange={setCovers} ariaLabel={tr("Topic it tests")} />
             </label>
           </div>
         )}

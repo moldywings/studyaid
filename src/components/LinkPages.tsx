@@ -9,7 +9,9 @@ import type { TreeNode } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
-import { byKind, kindLabel } from "../lib/kinds";
+import { byKind } from "../lib/kinds";
+import FolderPicker from "./FolderPicker";
+import { pdfPicks, topicPicks } from "../lib/pickers";
 import { tr } from "../i18n";
 const HEADING = "## Textbook pages";
 
@@ -68,7 +70,7 @@ export function LinkPagesModal({
   useEffect(() => {
     api.tree().then(setTree, () => setTree([]));
   }, []);
-  const { topics, pdfs, groups } = useMemo(() => {
+  const { pdfs } = useMemo(() => {
     const topics: { path: string; depth: number; name: string }[] = [];
     const nodes: TreeNode[] = [];
     walk(tree ?? [], topics, nodes);
@@ -121,30 +123,11 @@ export function LinkPagesModal({
           <div className="link-pages-form">
             <label>
               <span>{tr("Topic")}</span>
-              <select value={topic} onChange={(e) => setTopic(e.target.value)} aria-label={tr("Topic")}>
-                <option value="" disabled>
-                  {tr("Pick a topic")}</option>
-                {topics.map((t) => (
-                  <option key={t.path} value={t.path}>
-                    {"  ".repeat(t.depth)}
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              <FolderPicker options={topicPicks(tree ?? [])} value={topic} onChange={setTopic} placeholder={tr("Pick a topic")} ariaLabel={tr("Topic")} />
             </label>
             <label>
               <span>{tr("Textbook")}</span>
-              <select value={pdf} onChange={(e) => setPdf(e.target.value)} aria-label={tr("Textbook")}>
-                {groups.map((g) => (
-                  <optgroup key={g.kind} label={kindLabel(g.kind)}>
-                    {g.items.map((n) => (
-                      <option key={n.path} value={n.path}>
-                        {n.path}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+              <FolderPicker options={pdfPicks(tree ?? [])} value={pdf} onChange={setPdf} placeholder={tr("Pick a PDF")} ariaLabel={tr("Textbook")} />
             </label>
             <div className="link-pages-range">
               <label>

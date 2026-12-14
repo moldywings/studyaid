@@ -3762,6 +3762,35 @@ h1 .graded-pill {
 .weak-subject h3 {
   margin-bottom: 6px;
 }
+.weak-subject-head,
+.weak-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.weak-subject-head .muted,
+.weak-section-head .muted {
+  white-space: pre;
+}
+.weak-section {
+  margin-left: 22px;
+  border-top: 1px solid var(--border);
+}
+.weak-section:last-of-type {
+  border-bottom: 1px solid var(--border);
+}
+.weak-section-head {
+  margin: 0;
+  padding: 7px 0;
+  font-size: 1em;
+  font-weight: 600;
+}
+.weak-section .weak-topics {
+  margin: 0 0 8px 0;
+}
+.weak-subject > .weak-topics {
+  margin-left: 22px;
+}
 .weak-topics {
   list-style: none;
   padding: 0;

@@ -12,6 +12,9 @@ import { batches, estimateSort, readForSorting, scopeOutline, scopeTopics, SORTA
 import type { FileKind, SortFile, TreeNode } from "../lib/types";
 import { isTiny, money } from "./Ai";
 import type { WorkspaceActions } from "./Workspace";
+import CheckTree from "./CheckTree";
+import FolderPicker from "./FolderPicker";
+import { pathPicks } from "../lib/pickers";
 
 import { tr, plural } from "../i18n";
 
@@ -298,15 +301,12 @@ export default function SortNotesModal({
                 {allTopics.length === 0 ? (
                   <p className="muted small">{tr("Your library has no topics yet, so the AI makes them from your notes.")}</p>
                 ) : (
-                  allTopics.map((t) => {
-                    const under = scopes.some((s) => t.path.startsWith(`${s}/`));
-                    return (
-                      <label key={t.path} className="sort-scope-row" style={{ paddingLeft: 4 + (t.path.split("/").length - 1) * 16 }}>
-                        <input type="checkbox" checked={scopes.includes(t.path) || under} disabled={under || phase !== "pick"} onChange={() => toggleScope(t.path)} />
-                        <span>{t.name}</span>
-                      </label>
-                    );
-                  })
+                  <CheckTree
+                    tree={tree}
+                    checked={(p) => scopes.includes(p) || scopes.some((x) => p.startsWith(`${x}/`))}
+                    disabled={(p) => phase !== "pick" || scopes.some((x) => p.startsWith(`${x}/`))}
+                    onToggle={toggleScope}
+                  />
                 )}
               </div>
               <span className="muted small">
@@ -371,19 +371,14 @@ export default function SortNotesModal({
                     <span className="sort-plan-name">{r.file.name}</span>
                   </label>
                   <div className="sort-plan-where">
-                    <select value={r.topic} disabled={r.skip || phase !== "review"} onChange={(e) => setRow(r.id, { topic: e.target.value })} aria-label={tr("Topic for {name}", { name: r.file.name })}>
-                      {!r.topic && (
-                        <option value="" disabled>
-                          {tr("Pick a topic")}
-                        </option>
-                      )}
-                      {choices.map((t) => (
-                        <option key={t} value={t}>
-                          {t.split("/").join(" › ")}
-                          {existing.has(t) ? "" : ` ${tr("(new)")}`}
-                        </option>
-                      ))}
-                    </select>
+                    <FolderPicker
+                      options={pathPicks(choices).map((o) => (existing.has(o.value) ? o : { ...o, hint: tr("(new)") }))}
+                      value={r.topic}
+                      disabled={r.skip || phase !== "review"}
+                      onChange={(t) => setRow(r.id, { topic: t })}
+                      placeholder={tr("Pick a topic")}
+                      ariaLabel={tr("Topic for {name}", { name: r.file.name })}
+                    />
                     {extOf(r.file.name) === "pdf" && (
                       <select value={r.kind} disabled={r.skip || phase !== "review"} onChange={(e) => setRow(r.id, { kind: e.target.value as FileKind })} aria-label={tr("Kind of file for {name}", { name: r.file.name })}>
                         {FILE_KINDS.map((k) => (

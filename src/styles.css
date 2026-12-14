@@ -6111,13 +6111,8 @@ h1 .graded-pill {
 }
 .exam-textbook input[type="number"] {
   width: 80px;
+}
 /* ---- PDFs in folders by kind, and sorting uploads ---- */
-.tree-row.is-folder {
-  color: var(--text);
-}
-.tree-row.is-folder .tree-icon {
-  margin-left: 0;
-}
 .lesson-source-group {
   margin-top: 6px;
 }
@@ -6196,6 +6191,7 @@ h1 .graded-pill {
 .file-kind-group h4 {
   margin: 10px 0 4px;
   font-weight: 600;
+}
 /* Photos or PDF pages of the learner's work, attached to an answer. */
 .attach-work {
   display: flex;
@@ -6263,4 +6259,100 @@ h1 .graded-pill {
 }
 .lesson-exit-option.is-danger:hover {
   border-color: var(--danger, #e5484d);
+}
+
+/* ---- Folder pickers: topics, PDFs and exams shown as folders ---- */
+.folder-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  justify-content: space-between;
+}
+.folder-picker.small {
+  width: auto;
+  max-width: 100%;
+}
+.folder-picker-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.folder-picker.is-empty .folder-picker-value {
+  color: var(--text-muted);
+}
+.folder-picker-caret {
+  color: var(--text-muted);
+  flex: none;
+}
+.folder-picker-icon {
+  margin-right: 4px;
+}
+.folder-picker-pop {
+  position: fixed;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 6px;
+  min-height: 120px;
+}
+.folder-picker-search {
+  margin-bottom: 6px;
+}
+.folder-picker-list {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+.folder-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.folder-picker-row.is-folder {
+  color: var(--text-muted);
+}
+.folder-picker-row.is-active {
+  background: var(--bg-hover);
+}
+.folder-picker-row.is-picked {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.folder-picker-caret-space {
+  display: inline-block;
+  width: 18px;
+  flex: none;
+}
+.folder-picker-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.folder-picker-hint {
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folder-picker-none {
+  padding: 6px;
+}
+.check-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.check-tree-row .checkbox {
+  margin: 0;
 }

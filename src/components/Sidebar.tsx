@@ -5,7 +5,7 @@ import type { WorkspaceActions } from "./Workspace";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { SpendingBar } from "./Ai";
 import { api } from "../lib/api";
-import { byKind, FILE_KINDS, isExamFile, KIND_ICON, kindLabel, kindName, wantsFolders } from "../lib/kinds";
+import { FILE_KINDS, isExamFile, KIND_ICON, kindName } from "../lib/kinds";
 
 import { tr, plural } from "../i18n";
 /** Flashcards in a topic and every topic inside it. */
@@ -378,48 +378,9 @@ export default function Sidebar({
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
 
-  /** A topic's contents, with its PDFs in folders by kind when it has a few. */
-  const renderChildren = (node: TreeNode, depth: number) => {
-    const pdfs = node.children.filter((c) => c.kind === "pdf");
-    if (!wantsFolders(pdfs)) return node.children.map((c) => renderNode(c, depth));
-    const topics = node.children.filter((c) => c.kind === "topic");
-    const files = node.children.filter((c) => c.kind !== "topic" && c.kind !== "pdf");
-    return [
-      ...topics.map((c) => renderNode(c, depth)),
-      ...byKind(pdfs, (p) => p.group).map(({ kind, items }) => {
-        const key = `${node.path}/#${kind}`;
-        const isOpen = expanded.has(key);
-        return (
-          <li key={key}>
-            <div
-              className="tree-row is-folder"
-              style={{ paddingLeft: 8 + depth * 14 }}
-              onClick={() => toggle(key)}
-              title={kindLabel(kind)}
-            >
-              <button
-                className={`tree-caret${isOpen ? " is-open" : ""}`}
-                aria-label={isOpen ? tr("Collapse") : tr("Expand")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggle(key);
-                }}
-              >
-                ›
-              </button>
-              <span className="tree-icon">{KIND_ICON[kind]}</span>
-              <span className="tree-label">{kindLabel(kind)}</span>
-              <span className="tree-badge" title={plural(items.length, "{n} PDF", "{n} PDFs")}>
-                {items.length}
-              </span>
-            </div>
-            {isOpen && <ul className="tree">{items.map((c) => renderNode(c, depth + 1))}</ul>}
-          </li>
-        );
-      }),
-      ...files.map((c) => renderNode(c, depth)),
-    ];
-  };
+  /** A topic's contents. PDFs kept with an exam are left out: they're on the Exams page. */
+  const renderChildren = (node: TreeNode, depth: number) =>
+    node.children.filter((c) => !isExamFile(c.path)).map((c) => renderNode(c, depth));
 
   const renderNode = (node: TreeNode, depth: number) => {
     const isTopic = node.kind === "topic";

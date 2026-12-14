@@ -10,6 +10,8 @@ import type { ChainStep, TopicLinks, TreeNode, WeakAreas } from "../lib/types";
 import { knownness } from "./GraphView";
 import type { WorkspaceActions } from "./Workspace";
 
+import FolderPicker from "./FolderPicker";
+import { pathPicks } from "../lib/pickers";
 import { tr } from "../i18n";
 const within = (inner: string, outer: string) => inner === outer || inner.startsWith(`${outer}/`);
 const WEAK = 0.7;
@@ -236,14 +238,7 @@ export function PrereqEditor({
           </p>
         )}
         <div className="prereq-add">
-          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={tr("Topic to add")}>
-            <option value="">{tr("Choose a topic…")}</option>
-            {options.map((t) => (
-              <option key={t} value={t}>
-                {t.split("/").join(" › ")}
-              </option>
-            ))}
-          </select>
+          <FolderPicker options={pathPicks(options)} value={pick} onChange={setPick} placeholder={tr("Choose a topic…")} ariaLabel={tr("Topic to add")} />
           <button className="primary" disabled={!pick || busy} onClick={() => save([...entries, pick])}>
             {tr("Add")}</button>
         </div>

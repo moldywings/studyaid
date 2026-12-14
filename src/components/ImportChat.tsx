@@ -10,6 +10,8 @@ import type { ChatReview, TreeNode } from "../lib/types";
 import { isTiny, money } from "./Ai";
 import type { WorkspaceActions } from "./Workspace";
 
+import FolderPicker from "./FolderPicker";
+import { pathPicks } from "../lib/pickers";
 import { tr } from "../i18n";
 type Plan = { chat: Chat; parts: string[]; cost: number; remaining: number | null };
 
@@ -252,13 +254,6 @@ export default function ImportChatModal({
 
 function TopicSelect({ topics, value, onChange, empty }: { topics: string[]; value: string; onChange: (t: string) => void; empty?: string }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
-      {empty !== undefined && <option value="">{empty}</option>}
-      {topics.map((t) => (
-        <option key={t} value={t}>
-          {t.split("/").join(" › ")}
-        </option>
-      ))}
-    </select>
+    <FolderPicker options={pathPicks(topics)} value={value} onChange={onChange} empty={empty} placeholder={tr("Pick a topic")} />
   );
 }

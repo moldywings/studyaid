@@ -928,7 +928,7 @@ const commands: Record<string, (a: any) => unknown> = {
   add_related: ({ topic, other }: { topic: string; other: string }) => G.addRelated(gfs, topic, other),
   remove_related: ({ topic, other }: { topic: string; other: string }) => G.removeRelated(gfs, topic, other),
   dismiss_link: ({ a, b }: { a: string; b: string }) => G.dismiss(a, b),
-  look: ({ path }: { path: string }) => {
+  look: ({ path, pages }: { path: string; pages?: string | null }) => {
     path = path.replace(/^\/+|\/+$/g, "");
     const text = (p: string) => {
       const f = files.get(p);
@@ -940,7 +940,11 @@ const commands: Record<string, (a: any) => unknown> = {
       return `The topic ${path}\n\nIts own note (${path}/${name}.md), shown as the topic's overview page:\n${text(`${path}/${name}.md`) || "(empty)"}\n\nInside it:\n${inside.join("\n") || "nothing"}`;
     }
     if (!files.has(path)) throw new Error(`${path} was not found`);
-    return path.endsWith(".md") ? `The note ${path}:\n${text(path)}` : `The PDF ${path}.`;
+    if (path.endsWith(".pdf") && pages) {
+      const all = pdfText.get(path) ?? [];
+      return `The PDF ${path} (${all.length} pages), pages ${pages}:\n${all.map((t, i) => `--- Page ${i + 1} ---\n${t}`).join("\n").slice(0, 3000)}`;
+    }
+    return path.endsWith(".md") ? `The note ${path}:\n${text(path)}` : `The PDF ${path} has many pages, too many to show at once. Ask for pages to read them.`;
   },
   graph_layout: () => G.layout(),
   save_graph_layout: ({ layout }: { layout: unknown }) => G.saveLayout(layout),
@@ -1591,7 +1595,23 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     const step = (op: string, f: Record<string, unknown> = {}) => ({ op, path: "", parent: "", name: "", before: "", names: [], text: "", answer: "", ...f });
     let reply = "In the browser preview the assistant only knows a few requests: re-organize, quiz me, make flashcards, summarize this note, and delete Calculus. Your connected model handles anything in the desktop app.";
     let steps: ReturnType<typeof step>[] = [];
-    if (/look at|read|description/.test(ask)) {
+    if (/chapter/.test(ask)) {
+      // Acts like a model that reads an outline, then pages, then only
+      // promises the note until the app reminds it.
+      const book = "Biology/Biology Textbook.pdf";
+      if (!looked) {
+        reply = "Looking at the textbook first.";
+        steps = [step("look", { path: book })];
+      } else if (!/pages 2-3/.test(looked)) {
+        reply = "Reading pages 2-3.";
+        steps = [step("look", { path: book, name: "2-3" })];
+      } else if (!/\[App:/.test(looked)) {
+        reply = "I'll write a Chapter 2 note from pages 2-3 in the same style as your notes.";
+      } else {
+        reply = "Here's a **Chapter 2** note from pages 2-3.";
+        steps = [step("create_note", { parent: "Biology", name: "Chapter 2", text: "## Key ideas\n\n- Preview of a note written from the textbook's pages." })];
+      }
+    } else if (/look at|read|description/.test(ask)) {
       // Asks to look first, then answers from what it saw.
       const seen = /^The (?:topic|note) (.+?):?$/m.exec(looked ?? "")?.[1];
       if (!seen) {

@@ -239,7 +239,7 @@ export const api = {
   graph: (withNotes: boolean) => call<Graph>("graph", { withNotes }),
   /** The graph view's saved settings and dot positions for this library (null if none). */
   /** What the assistant sees of a note, topic or PDF. */
-  look: (path: string) => call<string>("look", { path }),
+  look: (path: string, pages?: string) => call<string>("look", { path, pages: pages || null }),
   graphLayout: () => call<unknown>("graph_layout"),
   saveGraphLayout: (layout: unknown) => call<void>("save_graph_layout", { layout }),
   topicLinks: (topic: string) => call<TopicLinks>("topic_links", { topic }),

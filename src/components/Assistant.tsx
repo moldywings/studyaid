@@ -24,6 +24,12 @@ const CONFIRM_ABOVE_USD = 0.1;
 /** After this long, the progress line says a stop and retry is fine. */
 const SLOW_AFTER_MS = 90_000;
 
+/** Rounds of looking before the assistant must answer (as the prompt says). */
+const LOOK_ROUNDS = 4;
+/** A reply that says what it will do, e.g. "I'll read pages 59-73 and write
+ *  the note": with no steps, nothing would happen. */
+const PROMISE = /\b(I'll|I will|I'm going to|Let me|I can now)\b|(します|しましょう|していきます)[。.!！]?\s*$/i;
+
 /** Job ids, unique for this run of the app. */
 let nextJob = Date.now();
 
@@ -239,9 +245,19 @@ export default function Assistant({
       const open = await unlessStopped(describeOpen(openKind, openPath, { signal, onPage: openPath ? reading(openPath) : undefined }), signal);
       // The assistant can ask to look at notes, topics and PDFs; the app
       // sends their contents back and asks again (a few rounds at most).
-      let looked = "";
-      const seen = new Set<string>();
+      // What it looked at, by path and pages. Reading pages of a PDF
+      // replaces its outline, to leave room for the pages.
+      const lookedAt = new Map<string, string>();
+      /** Notes to the model about its last answer. */
+      let nudge = "";
+      let nudged = false;
+      let looking = 0;
+      const lookKey = (s: AssistantStep) => `${s.path}#${s.op === "look" && extOf(s.path) === "pdf" ? s.name : ""}`;
+      const lookLabel = (s: AssistantStep) =>
+        extOf(s.path) === "pdf" && s.name ? tr("{name}, pages {pages}", { name: baseName(s.path), pages: s.name }) : baseName(s.path) || s.path;
       for (let round = 0; ; round++) {
+        const looked = [...lookedAt.values(), nudge].filter(Boolean).join("\n\n");
+        nudge = "";
         const est = await unlessStopped(ai.estimateAssistant(turns, library, open, looked), signal);
         if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd) {
           say({
@@ -275,19 +291,47 @@ export default function Assistant({
           if (job.current === id) job.current = null;
         });
         if (chat.current !== thisChat) return;
-        const looks = r.steps.filter((s) => s.op === "look" && !seen.has(s.path)).slice(0, 8);
-        if (looks.length && round < 3) {
-          say({ text: tr("Looking at {v0}…", { v0: looks.map((s) => s.path.split("/").pop()).join(", ") }), quiet: true });
-          for (const s of looks) {
-            seen.add(s.path);
-            step(tr("Looking at {v0}…", { v0: baseName(s.path) || s.path }));
-            const body = await unlessStopped(lookAt(s.path, { signal, onPage: reading(s.path) }), signal).catch((e) => {
-              if (signal.aborted) throw e;
-              return `Couldn't open ${s.path}: ${message(e)}`;
-            });
-            looked += `${body}\n\n`;
+        const asked = r.steps.filter((s) => s.op === "look");
+        const looks = asked.filter((s) => !lookedAt.has(lookKey(s))).slice(0, 8);
+        const work = r.steps.filter((s) => s.op !== "look");
+        if (asked.length && !work.length) {
+          if (looking < LOOK_ROUNDS && looks.length) {
+            looking++;
+            say({ text: tr("Looking at {v0}…", { v0: looks.map(lookLabel).join(", ") }), quiet: true });
+            for (const s of looks) {
+              step(tr("Looking at {v0}…", { v0: lookLabel(s) }));
+              const pages = extOf(s.path) === "pdf" ? s.name : "";
+              const body = await unlessStopped(lookAt(s.path, { signal, onPage: reading(s.path), pages }), signal).catch((e) => {
+                if (signal.aborted) throw e;
+                return `Couldn't open ${s.path}: ${message(e)}`;
+              });
+              if (pages) lookedAt.delete(`${s.path}#`);
+              lookedAt.set(lookKey(s), body);
+            }
+            continue;
           }
+          if (!nudged) {
+            // Asked again for what it has, or ran out of rounds: one more
+            // try, told to answer from what it has.
+            nudged = true;
+            nudge = looks.length
+              ? "[App: you've used every round of looking. Answer now with the steps that do what the student asked, from what's above.]"
+              : `[App: you already have ${asked.map((s) => lookLabel(s)).join(", ")} above. Don't ask for it again: give the steps that do what the student asked, or look at different pages.]`;
+            continue;
+          }
+        } else if (!r.steps.length && round > 0 && PROMISE.test(r.reply) && !nudged) {
+          // Said what it would do, then stopped.
+          nudged = true;
+          nudge = `[App: your last answer was "${r.reply.slice(0, 300)}" with no steps, so nothing happened. Do it now: give the steps.]`;
           continue;
+        }
+        if (!work.length && asked.length) {
+          say({
+            text: tr("The assistant kept asking to read more instead of answering, so it was stopped. Try asking for a smaller part, like fewer pages."),
+            error: true,
+            retry: text,
+          });
+          break;
         }
         const steps = plan(
           r.steps.filter((s) => s.op !== "look"),

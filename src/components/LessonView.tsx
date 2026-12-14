@@ -68,12 +68,15 @@ export default function LessonView({
   status,
   onSetup,
   onSpent,
+  exitAsk = 0,
 }: {
   note: string;
   actions: WorkspaceActions;
   status: AiStatus | null;
   onSetup: () => void;
   onSpent: () => void;
+  /** Goes up each time the learner tries to close this lesson's tab. */
+  exitAsk?: number;
 }) {
   const d = useDialogs();
   const [lesson, setLesson] = useState<Lesson | null>(null);
@@ -97,6 +100,9 @@ export default function LessonView({
   const [attached, setAttached] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [exiting, setExiting] = useState(false);
+  useEffect(() => {
+    if (exitAsk > 0) setExiting(true);
+  }, [exitAsk]);
   const scroller = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);

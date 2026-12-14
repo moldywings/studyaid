@@ -11,7 +11,7 @@ import { readBookPages, MAX_BOOK_PAGES } from "../lib/examFiles";
 import { examNumbers } from "../lib/examNumbers";
 import { baseName, examOwner } from "../lib/paths";
 import { weakFoundations } from "./PrereqView";
-import type { ChainStep, ExampleQuestion, Grade, Instance, Question, Response, TreeNode, WeakAreas, WeakItem, WeakTopic, PaperStat } from "../lib/types";
+import type { ChainStep, ExampleQuestion, Grade, Instance, Question, Response, TreeNode, WeakAreas, WeakItem, WeakTopic, PaperStat, Graph } from "../lib/types";
 import { isTiny, money } from "./Ai";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
@@ -879,7 +879,7 @@ export function ExamView({
           <div className="dialog-buttons">
             {misses.length > 0 && (
               <button onClick={practiceMisses} title={tr("Practice problems like the ones you missed, with the tutor")}>
-                {tr("🎯 Practice what I missed")}</button>
+                {tr("✦ Practice what I missed")}</button>
             )}
             {set ? (
               <>
@@ -987,30 +987,118 @@ export function ExamView({
 
 // ---- Weak areas -----------------------------------------------------------------
 
-/** Weak areas grouped by subject: its topics weakest first, and graded papers filed under no listed topic. */
-function bySubject(data: WeakAreas) {
+interface WeakGroup {
+  name: string;
+  /** The section's topic, or null for the subject's "Other" topics. */
+  path: string | null;
+  topics: WeakTopic[];
+  answers: number;
+  misses: number;
+  accuracy: number;
+}
+interface WeakSubject extends WeakGroup {
+  groups: WeakGroup[];
+  /** Graded papers filed under no listed topic. */
+  papers: PaperStat[];
+}
+
+const under = (path: string, folder: string) => path === folder || path.startsWith(folder + "/");
+
+/** Accuracy weighted by answers; the core's per-topic accuracy already favours recent answers. */
+function tally(g: WeakGroup) {
+  g.answers = g.topics.reduce((n, t) => n + t.answers, 0);
+  g.misses = g.topics.reduce((n, t) => n + t.misses, 0);
+  g.accuracy = g.answers ? g.topics.reduce((n, t) => n + t.accuracy * t.answers, 0) / g.answers : 1;
+}
+
+/**
+ * Orders items so whatever must come first (a prerequisite) comes first,
+ * keeping the given order otherwise. Cycles fall back to the given order.
+ */
+export function prereqOrder<T>(items: T[], comesBefore: (a: T, b: T) => boolean): T[] {
+  const left = [...items];
+  const out: T[] = [];
+  while (left.length) {
+    let i = left.findIndex((b) => !left.some((a) => a !== b && comesBefore(a, b) && !comesBefore(b, a)));
+    if (i < 0) i = 0;
+    out.push(left.splice(i, 1)[0]);
+  }
+  return out;
+}
+
+/** Each topic's prerequisites, direct and indirect, from the graph's prerequisite links. */
+export function prereqReach(graph: Graph | null) {
+  const direct = new Map<string, string[]>();
+  for (const e of graph?.edges ?? [])
+    if (e.kind === "prerequisite") direct.set(e.target, [...(direct.get(e.target) ?? []), e.source]);
+  const memo = new Map<string, Set<string>>();
+  const reach = (t: string): Set<string> => {
+    let r = memo.get(t);
+    if (r) return r;
+    memo.set(t, (r = new Set()));
+    for (const p of direct.get(t) ?? []) {
+      r.add(p);
+      for (const q of reach(p)) r.add(q);
+    }
+    return r;
+  };
+  return reach;
+}
+
+/**
+ * Weak areas grouped by subject, then by section (the subject's course folders,
+ * such as Math/Calculus 1), with topics in no section under "Other". Sections and
+ * the topics in them run from the most basic prerequisite down to what builds on it.
+ */
+export function bySubject(data: WeakAreas, graph: Graph | null): WeakSubject[] {
   const top = (t: string) => t.split("/")[0];
   const listed = new Set(data.topics.map((t) => t.topic));
-  const subjects = new Map<string, { name: string; topics: WeakTopic[]; papers: PaperStat[]; answers: number; misses: number; accuracy: number }>();
+  const folders = new Set((graph?.nodes ?? []).filter((n) => n.kind === "topic" && n.parent).map((n) => n.parent!));
+  const topics = (graph?.nodes ?? []).filter((n) => n.kind === "topic").map((n) => n.id);
+  const reach = prereqReach(graph);
+  const needs = (b: string, a: string) => reach(b).has(a) || [...reach(b)].some((p) => under(p, a));
+
+  const subjects = new Map<string, WeakSubject>();
   const get = (name: string) => {
     let s = subjects.get(name);
-    if (!s) subjects.set(name, (s = { name, topics: [], papers: [], answers: 0, misses: 0, accuracy: 1 }));
+    if (!s) subjects.set(name, (s = { name, path: name, topics: [], groups: [], papers: [], answers: 0, misses: 0, accuracy: 1 }));
     return s;
   };
-  for (const t of data.topics) {
-    const s = get(top(t.topic));
-    s.topics.push(t);
-    s.answers += t.answers;
-    s.misses += t.misses;
-  }
+  for (const t of data.topics) get(top(t.topic)).topics.push(t);
   for (const p of data.papers) if (!listed.has(p.topic)) get(top(p.topic) || p.exam.split("/")[0]).papers.push(p);
-  const all = [...subjects.values()];
-  for (const s of all) {
-    // Weighted by answers; the core's per-topic accuracy already favours recent answers.
-    const w = s.topics.reduce((n, t) => n + t.answers, 0);
-    s.accuracy = w ? s.topics.reduce((n, t) => n + t.accuracy * t.answers, 0) / w : 1;
+
+  for (const s of subjects.values()) {
+    tally(s);
+    const sections = new Map<string, WeakGroup>();
+    const other: WeakGroup = { name: tr("Other"), path: null, topics: [], answers: 0, misses: 0, accuracy: 1 };
+    for (const t of s.topics) {
+      const segs = t.topic.split("/");
+      const section = segs.length >= 3 || (segs.length === 2 && folders.has(t.topic)) ? segs.slice(0, 2).join("/") : null;
+      if (!section) {
+        other.topics.push(t);
+        continue;
+      }
+      let g = sections.get(section);
+      if (!g) sections.set(section, (g = { name: section.split("/")[1], path: section, topics: [], answers: 0, misses: 0, accuracy: 1 }));
+      g.topics.push(t);
+    }
+    // A section comes after another when something in it needs something in the other.
+    const inside = (folder: string) => [folder, ...topics.filter((t) => under(t, folder))];
+    const groups = prereqOrder(
+      [...sections.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      (a, b) => inside(b.path!).some((t) => needs(t, a.path!)),
+    );
+    if (other.topics.length) groups.push(other);
+    for (const g of groups) {
+      tally(g);
+      // Weakest first, then each topic after its prerequisites.
+      g.topics = prereqOrder(g.topics, (a, b) => needs(b.topic, a.topic) || (b.topic !== a.topic && under(b.topic, a.topic)));
+    }
+    s.groups = groups;
   }
-  return all.sort((a, b) => Number(b.answers >= 3) - Number(a.answers >= 3) || a.accuracy - b.accuracy || a.name.localeCompare(b.name));
+  return [...subjects.values()].sort(
+    (a, b) => Number(b.answers >= 3) - Number(a.answers >= 3) || a.accuracy - b.accuracy || a.name.localeCompare(b.name),
+  );
 }
 
 function PaperList({ papers, actions }: { papers: PaperStat[]; actions: WorkspaceActions }) {
@@ -1071,10 +1159,30 @@ function MissedItem({ it, actions }: { it: WeakItem; actions: WorkspaceActions }
   );
 }
 
+const WEAK_OPEN_KEY = "studyaid.weakAreas.open";
+
 export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
   const [data, setData] = useState<WeakAreas | null>(null);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // Everything starts closed; what's opened is remembered until the app closes.
+  const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(WEAK_OPEN_KEY) ?? "{}");
+    } catch {
+      return {};
+    }
+  });
+  const toggle = (key: string) =>
+    setOpen((o) => {
+      const next = { ...o, [key]: !o[key] };
+      try {
+        sessionStorage.setItem(WEAK_OPEN_KEY, JSON.stringify(next));
+      } catch {
+        // Not remembered, which is fine.
+      }
+      return next;
+    });
   const [error, setError] = useState<string | null>(null);
+  const [graph, setGraph] = useState<Graph | null>(null);
   const [foundations, setFoundations] = useState<{ topic: string; weak: ChainStep[] }[]>([]);
 
   useEffect(() => {
@@ -1082,6 +1190,11 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
       .weakAreas(90, null)
       .then(setData)
       .catch((e) => setError(message(e)));
+    // For sections and prerequisite order; without it topics are just weakest first.
+    api
+      .graph(false)
+      .then(setGraph)
+      .catch(() => setGraph(null));
   }, [actions.version]);
 
   // Weak topics whose prerequisites are weak too.
@@ -1100,13 +1213,96 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
   if (error) return <div className="empty-state ai-error">{error}</div>;
   if (!data) return <div className="study-view loading" />;
   const ranked = data.topics.filter((t) => t.answers >= 3);
-  const subjects = bySubject(data);
+  const subjects = bySubject(data, graph);
   const itemsOf = (topic: string) => data.items.filter((it) => it.topic === topic);
   const papersOf = (topic: string) => data.papers.filter((p) => p.topic === topic);
-  const inside = (topic: string, subject: string) => {
-    const mid = topic.slice(subject.length + 1, Math.max(subject.length + 1, topic.lastIndexOf("/")));
+  const inside = (topic: string, folder: string) => {
+    const mid = topic.slice(folder.length + 1, Math.max(folder.length + 1, topic.lastIndexOf("/")));
     return mid ? mid.split("/").join(" › ") : "";
   };
+  const stats = (g: WeakGroup) => (
+    <span className="muted small">
+      {" "}
+      {tr("{answers} answer", { answers: g.answers })}{g.answers === 1 ? "" : "s"}
+      {g.answers >= 3 ? tr(", {v0}% right", { v0: Math.round(g.accuracy * 100) }) : ""}
+    </span>
+  );
+  const toggleButton = (key: string, label: string) => (
+    <button className="weak-toggle" aria-expanded={!!open[key]} aria-label={open[key] ? tr("Close {v0}", { v0: label }) : tr("Open {v0}", { v0: label })} onClick={() => toggle(key)}>
+      {open[key] ? "▾" : "▸"}
+    </button>
+  );
+
+  const topicRow = (t: WeakTopic, folder: string) => {
+    const pct = Math.round(t.accuracy * 100);
+    const level = t.answers < 3 ? "" : pct < 60 ? "is-high" : pct < 80 ? "is-warn" : "is-ok";
+    const missed = itemsOf(t.topic);
+    const papers = papersOf(t.topic);
+    const more = missed.length + papers.length;
+                  const isOpen = more > 0 && !!open[`t:${t.topic}`];
+    return (
+      <li key={t.topic} className={`weak-topic${isOpen ? " is-open" : ""}`} data-topic={t.topic}>
+        <div className="weak-topic-row">
+          <button
+            className="weak-toggle"
+            disabled={!more}
+            aria-expanded={isOpen}
+            aria-label={isOpen ? tr("Hide what you missed") : tr("Show what you missed")}
+            onClick={() => toggle(`t:${t.topic}`)}
+          >
+            {more ? (isOpen ? "▾" : "▸") : ""}
+          </button>
+          <span className="weak-topic-name">
+            <button className="link" onClick={() => actions.open(t.topic, { kind: "topic" })} title={t.topic}>
+              {baseName(t.topic)}
+            </button>
+            <span className="muted small"> {inside(t.topic, folder)}</span>
+          </span>
+          <div className={`accuracy ${level}`} title={tr("{pct}% right", { pct })}>
+            <div className="spending-bar">
+              <div style={{ width: `${pct}%` }} />
+            </div>
+            <span>{t.answers < 3 ? "too few to tell" : `${pct}%`}</span>
+          </div>
+          <span className="muted small weak-counts">
+            {tr("{misses} missed of {answers}", { misses: t.misses, answers: t.answers })}
+          </span>
+          <span className="row-actions">
+            <button className="small" onClick={() => actions.quiz(t.topic)}>
+              {tr("Quiz")}</button>
+            <button className="small" onClick={() => actions.practice(t.topic)}>
+              {tr("Cards")}</button>
+            <button
+              className="small"
+              title={tr("Practice problems on what you miss here, with the tutor")}
+              onClick={() =>
+                actions.practiceWithTutor(t.topic, {
+                  about: "What I keep missing here",
+                  focus: itemsOf(t.topic)
+                    .slice(0, 15)
+                    .map((it) => (it.why ? `${it.label} (lost marks because: ${it.why})` : it.label)),
+                })
+              }
+            >
+              {tr("✦ Practice")}</button>
+          </span>
+        </div>
+        {isOpen && (
+          <div className="weak-topic-detail">
+            {papers.length > 0 && <PaperList papers={papers} actions={actions} />}
+            {missed.length > 0 && (
+              <ul className="weak-items">
+                {missed.map((it) => (
+                  <MissedItem key={it.path} it={it} actions={actions} />
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </li>
+    );
+  };
+  const topicList = (topics: WeakTopic[], folder: string) => <ul className="weak-topics">{topics.map((t) => topicRow(t, folder))}</ul>;
 
   const weakest = ranked.filter((t) => t.accuracy < 0.85).slice(0, 3);
 
@@ -1164,97 +1360,51 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
         </section>
       )}
 
-      {subjects.map((sub) => (
-        <section key={sub.name} className="weak-subject">
-          <h3>
-            <button className="link" onClick={() => actions.open(sub.name, { kind: "topic" })}>
-              {sub.name}
-            </button>
-            <span className="muted small">
-              {" "}
-              {tr("{answers} answer", { answers: sub.answers })}{sub.answers === 1 ? "" : "s"}
-              {sub.answers >= 3 ? tr(", {v0}% right", { v0: Math.round(sub.accuracy * 100) }) : ""}
-            </span>
-          </h3>
-          <ul className="weak-topics">
-            {sub.topics.map((t) => {
-              const pct = Math.round(t.accuracy * 100);
-              const level = t.answers < 3 ? "" : pct < 60 ? "is-high" : pct < 80 ? "is-warn" : "is-ok";
-              const missed = itemsOf(t.topic);
-              const papers = papersOf(t.topic);
-              const more = missed.length + papers.length;
-              // Open where something was missed, unless the topic is going well overall.
-              const isOpen = open[t.topic] ?? (more > 0 && !(t.answers >= 3 && t.accuracy >= 0.85));
-              return (
-                <li key={t.topic} className={`weak-topic${isOpen ? " is-open" : ""}`} data-topic={t.topic}>
-                  <div className="weak-topic-row">
-                    <button
-                      className="weak-toggle"
-                      disabled={!more}
-                      aria-expanded={isOpen}
-                      aria-label={isOpen ? tr("Hide what you missed") : tr("Show what you missed")}
-                      onClick={() => setOpen((o) => ({ ...o, [t.topic]: !isOpen }))}
-                    >
-                      {more ? (isOpen ? "▾" : "▸") : ""}
-                    </button>
-                    <span className="weak-topic-name">
-                      <button className="link" onClick={() => actions.open(t.topic, { kind: "topic" })} title={t.topic}>
-                        {baseName(t.topic)}
-                      </button>
-                      <span className="muted small"> {inside(t.topic, sub.name)}</span>
-                    </span>
-                    <div className={`accuracy ${level}`} title={tr("{pct}% right", { pct })}>
-                      <div className="spending-bar">
-                        <div style={{ width: `${pct}%` }} />
-                      </div>
-                      <span>{t.answers < 3 ? "too few to tell" : `${pct}%`}</span>
-                    </div>
-                    <span className="muted small weak-counts">
-                      {tr("{misses} missed of {answers}", { misses: t.misses, answers: t.answers })}
-                    </span>
-                    <span className="row-actions">
-                      <button className="small" onClick={() => actions.quiz(t.topic)}>
-                        {tr("Quiz")}</button>
-                      <button className="small" onClick={() => actions.practice(t.topic)}>
-                        {tr("Cards")}</button>
-                      <button
-                        className="small"
-                        title={tr("Practice problems on what you miss here, with the tutor")}
-                        onClick={() =>
-                          actions.practiceWithTutor(t.topic, {
-                            about: "What I keep missing here",
-                            focus: itemsOf(t.topic)
-                              .slice(0, 15)
-                              .map((it) => (it.why ? `${it.label} (lost marks because: ${it.why})` : it.label)),
-                          })
-                        }
-                      >
-                        {tr("🎯 Practice")}</button>
-                    </span>
+      {subjects.map((sub) => {
+        const subOpen = !!open[`s:${sub.name}`];
+        const sectioned = sub.groups.some((g) => g.path);
+        return (
+          <section key={sub.name} className={`weak-subject${subOpen ? " is-open" : ""}`}>
+            <h3 className="weak-subject-head">
+              {toggleButton(`s:${sub.name}`, sub.name)}
+              <button className="link" onClick={() => actions.open(sub.name, { kind: "topic" })}>
+                {sub.name}
+              </button>
+              {stats(sub)}
+            </h3>
+            {subOpen && (
+              <>
+                {sectioned
+                  ? sub.groups.map((g) => {
+                      const key = `g:${sub.name}/${g.path ?? ""}`;
+                      return (
+                        <div key={key} className={`weak-section${open[key] ? " is-open" : ""}`}>
+                          <h4 className="weak-section-head">
+                            {toggleButton(key, g.name)}
+                            {g.path ? (
+                              <button className="link" onClick={() => actions.open(g.path!, { kind: "topic" })} title={g.path}>
+                                {g.name}
+                              </button>
+                            ) : (
+                              <span>{g.name}</span>
+                            )}
+                            {stats(g)}
+                          </h4>
+                          {open[key] && topicList(g.topics, g.path ?? sub.name)}
+                        </div>
+                      );
+                    })
+                  : topicList(sub.groups.flatMap((g) => g.topics), sub.name)}
+                {sub.papers.length > 0 && (
+                  <div className="weak-subject-papers">
+                    <PaperList papers={sub.papers} actions={actions} />
                   </div>
-                  {isOpen && (
-                    <div className="weak-topic-detail">
-                      {papers.length > 0 && <PaperList papers={papers} actions={actions} />}
-                      {missed.length > 0 && (
-                        <ul className="weak-items">
-                          {missed.map((it) => (
-                            <MissedItem key={it.path} it={it} actions={actions} />
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {sub.papers.length > 0 && (
-            <div className="weak-subject-papers">
-              <PaperList papers={sub.papers} actions={actions} />
-            </div>
-          )}
-        </section>
-      ))}
+                )}
+              </>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

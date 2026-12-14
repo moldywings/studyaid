@@ -876,9 +876,9 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
             </ul>
             <div className="graph-card-buttons">
               <button className="small primary" onClick={learnPicks}>
-                {tr("🎓 Start a lesson on these")}</button>
+                {tr("✦ Start a lesson on these")}</button>
               <button className="small" onClick={practicePicks}>
-                {tr("🎯 Practice these")}</button>
+                {tr("✦ Practice these")}</button>
               <button className="small" onClick={() => setPicks([])}>
                 {tr("Clear")}</button>
             </div>

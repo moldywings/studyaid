@@ -136,9 +136,9 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
           <button disabled={!k?.propositions.length} onClick={cueCards} title={tr("Flashcards that cue each idea several ways (the ticked ones, or all)")}>
             {tr("🃏 Cue cards")}</button>
           <button disabled={!picked.size} onClick={practice} title={tr("Practice problems on the ideas you ticked")}>
-            {tr("🎯 Practice these")}</button>
+            {tr("✦ Practice these")}</button>
           <button className="primary" disabled={!picked.size} onClick={learn} title={tr("Start a lesson that covers the ideas you ticked")}>
-            {tr("🎓 Learn these")}{picked.size ? ` (${picked.size})` : ""}
+            {tr("✦ Learn these")}{picked.size ? ` (${picked.size})` : ""}
           </button>
         </div>
       </div>

@@ -115,9 +115,9 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                 onClick={() => actions.learn(topic)}
                 title={tr("Learn with the tutor: it finds out what you know, then teaches the shortest route to your goal")}
               >
-                {tr("🎓 Learn")}</button>
+                {tr("✦ Learn")}</button>
               <button onClick={() => actions.practiceWithTutor(topic)} title={tr("Practice problems with the tutor, weakest ideas first")}>
-                {tr("🎯 Practice")}</button>
+                {tr("✦ Practice")}</button>
               <button onClick={() => actions.ideasView(topic)} title={tr("The ideas taught in this topic and how they connect")}>
                 {tr("💡 Ideas")}</button>
             </div>
@@ -212,7 +212,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                     {lessons.map((l) => (
                       <div key={l.id} className="tile lesson-tile">
                         <button className="tile-main" onClick={() => actions.open(l.note, { kind: "lesson" })}>
-                          <span className="tile-title">🎓 {l.goal}</span>
+                          <span className="tile-title">{l.goal}</span>
                           <span className="muted small">
                             {l.phase === "done" ? tr("Finished") : l.phase === "teach" ? tr("Teaching") : tr("Getting started")}
                             {l.steps > 0 ? tr(" · {stepsDone} of {steps} steps", { stepsDone: l.stepsDone, steps: l.steps }) : ""} · {new Date(l.created).toLocaleDateString()}
@@ -237,7 +237,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                       </div>
                     ))}
                     <button className="tile tile-add" onClick={() => actions.learn(topic)}>
-                      <span className="tile-title">{tr("🎓 New lesson")}</span>
+                      <span className="tile-title">{tr("✦ New lesson")}</span>
                     </button>
                   </div>
                 </section>

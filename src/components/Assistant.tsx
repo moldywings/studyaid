@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ai, api } from "../lib/api";
+import { ai, api, onEvent } from "../lib/api";
 import {
   applyChanges,
   changesLibrary,
@@ -21,6 +21,36 @@ import type { WorkspaceActions } from "./Workspace";
 import { tr, N_, plural } from "../i18n";
 /** Messages that could cost more than this ask once per chat first. */
 const CONFIRM_ABOVE_USD = 0.1;
+/** After this long, the progress line says a stop and retry is fine. */
+const SLOW_AFTER_MS = 90_000;
+
+/** Job ids, unique for this run of the app. */
+let nextJob = Date.now();
+
+/** What the assistant is doing right now, shown while it works. */
+interface Progress {
+  step: string;
+  /** A second line, e.g. why the last try failed. */
+  detail?: string;
+  started: number;
+}
+
+class Stopped extends Error {}
+
+/** Resolves or rejects like `p`, unless `signal` aborts first. */
+function unlessStopped<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Stopped());
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new Stopped());
+    signal.addEventListener("abort", stop, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
+function clock(ms: number) {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
 
 type PlanState = "proposed" | "applying" | "applied" | "cancelled" | "undoing" | "undone";
 
@@ -38,6 +68,8 @@ interface Message {
   outcome?: string;
   /** A small status line ("Looking at …"), not a full message. */
   quiet?: boolean;
+  /** For an error or a stop: the message to send again. */
+  retry?: string;
 }
 
 const SUGGESTIONS = [
@@ -83,6 +115,12 @@ export default function Assistant({
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [working, setWorking] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [now, setNow] = useState(Date.now());
+  /** Stops the message being worked on. */
+  const abort = useRef<AbortController | null>(null);
+  /** The backend job of the request in flight, if one is. */
+  const job = useRef<number | null>(null);
   const confirmedBig = useRef(false);
   const nextId = useRef(1);
   const chat = useRef(0);
@@ -97,6 +135,28 @@ export default function Assistant({
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
   }, [messages, working]);
+  // The elapsed time ticks while it works.
+  useEffect(() => {
+    if (!working) return;
+    setNow(Date.now());
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [working]);
+  // The backend says when a try failed and it's trying again.
+  useEffect(
+    () =>
+      onEvent<{ job: number; attempt: number; attempts: number; error: string }>("ai-progress", (p) => {
+        if (p.job !== job.current) return;
+        setProgress((old) =>
+          old && {
+            ...old,
+            step: tr("Trying again ({n} of {total})…", { n: p.attempt, total: p.attempts }),
+            detail: tr("The last try failed: {error}", { error: p.error }),
+          },
+        );
+      }),
+    [],
+  );
 
   const update = (id: number, patch: Partial<Message>) =>
     setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, ...patch } : m)));
@@ -139,30 +199,50 @@ export default function Assistant({
     }
   };
 
-  const send = async (text: string) => {
+  const stop = () => {
+    abort.current?.abort();
+    if (job.current !== null) void ai.cancel(job.current).catch(() => {});
+  };
+
+  /** Sends `text`. `drop` leaves earlier messages out (a retry replaces the
+   *  failed try). */
+  const send = async (text: string, drop: number[] = []) => {
     text = text.trim();
     if (!text || working) return;
     const thisChat = chat.current;
+    const controller = new AbortController();
+    abort.current = controller;
+    const signal = controller.signal;
+    const started = Date.now();
+    const step = (s: string, detail?: string) => {
+      if (!signal.aborted) setProgress({ step: s, detail, started });
+    };
+    const model = status?.settings.smartModel || status?.settings.fastModel || tr("the model");
     const student: Message = { id: nextId.current++, speaker: "student", text };
-    const turns: AssistantTurn[] = [...messages.filter((m) => !m.error && !m.quiet), student].map((m) => ({
+    const kept = messages.filter((m) => !drop.includes(m.id));
+    const turns: AssistantTurn[] = [...kept.filter((m) => !m.error && !m.quiet), student].map((m) => ({
       speaker: m.speaker,
       text: turnText(m),
     }));
-    setMessages((ms) => [...ms, student]);
+    setMessages((ms) => [...ms.filter((m) => !drop.includes(m.id)), student]);
     setDraft("");
     setWorking(true);
+    step(tr("Getting ready…"));
     const say = (m: Omit<Message, "id" | "speaker">) => {
       if (chat.current === thisChat) setMessages((ms) => [...ms, { id: nextId.current++, speaker: "assistant", ...m }]);
     };
     try {
       const library = outline(treeRef.current);
-      const open = await describeOpen(openKind, openPath);
+      const reading = (path: string) => (done: number, total: number) =>
+        step(tr("Reading the text of {name} (page {n} of {total})…", { name: baseName(path), n: done + 1, total }));
+      if (openPath && openKind && ["note", "topic", "pdf", "file"].includes(openKind)) step(tr("Reading {name}…", { name: baseName(openPath) || openPath }));
+      const open = await unlessStopped(describeOpen(openKind, openPath, { signal, onPage: openPath ? reading(openPath) : undefined }), signal);
       // The assistant can ask to look at notes, topics and PDFs; the app
       // sends their contents back and asks again (a few rounds at most).
       let looked = "";
       const seen = new Set<string>();
       for (let round = 0; ; round++) {
-        const est = await ai.estimateAssistant(turns, library, open, looked);
+        const est = await unlessStopped(ai.estimateAssistant(turns, library, open, looked), signal);
         if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd) {
           say({
             text: tr("This message could take you past your spending limit ({v0} left), so it wasn't sent. You can raise the limit in Settings.", { v0: money(Math.max(0, est.remainingUsd)) }),
@@ -171,6 +251,7 @@ export default function Assistant({
           return;
         }
         if (round === 0 && est.remainingUsd !== null && est.maxCostUsd > CONFIRM_ABOVE_USD && !confirmedBig.current) {
+          setProgress(null);
           const ok = await d.confirm(
             tr("Messages here are bigger jobs"),
             tr("Your whole library outline goes with each message, so one could cost up to {v0} (usually much less). You have {v1} left this month. You won't be asked again in this chat.", { v0: money(est.maxCostUsd), v1: money(est.remainingUsd) }),
@@ -183,14 +264,27 @@ export default function Assistant({
           }
           confirmedBig.current = true;
         }
-        const r = await ai.assistant(turns, library, open, looked);
+        step(
+          round === 0
+            ? tr("Waiting for {model} to answer…", { model })
+            : tr("Waiting for {model} to answer, with what it looked at (round {n})…", { model, n: round + 1 }),
+        );
+        const id = nextJob++;
+        job.current = id;
+        const r = await unlessStopped(ai.assistant(turns, library, open, looked, id), signal).finally(() => {
+          if (job.current === id) job.current = null;
+        });
         if (chat.current !== thisChat) return;
         const looks = r.steps.filter((s) => s.op === "look" && !seen.has(s.path)).slice(0, 8);
         if (looks.length && round < 3) {
           say({ text: tr("Looking at {v0}…", { v0: looks.map((s) => s.path.split("/").pop()).join(", ") }), quiet: true });
           for (const s of looks) {
             seen.add(s.path);
-            const body = await lookAt(s.path).catch((e) => `Couldn't open ${s.path}: ${message(e)}`);
+            step(tr("Looking at {v0}…", { v0: baseName(s.path) || s.path }));
+            const body = await unlessStopped(lookAt(s.path, { signal, onPage: reading(s.path) }), signal).catch((e) => {
+              if (signal.aborted) throw e;
+              return `Couldn't open ${s.path}: ${message(e)}`;
+            });
             looked += `${body}\n\n`;
           }
           continue;
@@ -210,10 +304,18 @@ export default function Assistant({
         break;
       }
     } catch (e) {
-      say({ text: message(e), error: true });
+      if (signal.aborted || e instanceof Stopped || message(e) === "Stopped.") {
+        say({ text: tr("Stopped after {time}. Nothing was changed.", { time: clock(Date.now() - started) }), quiet: true, retry: text });
+      } else {
+        say({ text: message(e), error: true, retry: text });
+      }
     } finally {
       actions.aiSpent();
-      if (chat.current === thisChat) setWorking(false);
+      if (abort.current === controller) abort.current = null;
+      if (chat.current === thisChat) {
+        setWorking(false);
+        setProgress(null);
+      }
     }
   };
 
@@ -232,7 +334,13 @@ export default function Assistant({
     const chosen = m.steps!.filter((s, i) => m.ticked![i] && !s.problem);
     const changes: AssistantStep[] = chosen.filter((s) => changesLibrary(s.step)).map((s) => s.step);
     update(m.id, { state: "applying" });
-    const r = await applyChanges(changes);
+    let r: Awaited<ReturnType<typeof applyChanges>>;
+    try {
+      r = await applyChanges(changes);
+    } catch (e) {
+      update(m.id, { state: "proposed", outcome: message(e) });
+      return;
+    }
     actions.pathsChanged(r.moves, r.trashed);
     actions.refresh();
     const n = (k: number) => plural(k, "{n} change", "{n} changes");
@@ -243,7 +351,7 @@ export default function Assistant({
         ? tr("Made {done} of {total}, then stopped: {error}", { done: r.done, total: n(changes.length), error: r.error }) + (r.done ? tr(" Undo puts back what was changed.") : "")
         : tr("Done: {n} made.", { n: n(r.done) }),
     });
-    if (!r.error) await runNavigation(chosen);
+    if (!r.error) await runNavigation(chosen).catch((e) => update(m.id, { outcome: message(e) }));
   };
 
   const undo = async (m: Message) => {
@@ -260,6 +368,7 @@ export default function Assistant({
   };
 
   const newChat = () => {
+    stop();
     chat.current++;
     setMessages([]);
     setWorking(false);
@@ -316,11 +425,39 @@ export default function Assistant({
             ) : (
               <div key={m.id} className={`assistant-msg is-assistant${m.error ? " is-error" : ""}${m.quiet ? " is-quiet" : ""}`}>
                 {m.error ? <p className="ai-error">{m.text}</p> : m.text && <Markdown text={m.text} sourcePath="" />}
+                {m.retry && m.id === messages[messages.length - 1]?.id && !working && (
+                  <button
+                    className="small assistant-retry"
+                    onClick={() => {
+                      // The failed try and the message it answered make way for the new try.
+                      const i = messages.indexOf(m);
+                      const asked = messages.slice(0, i).reverse().find((x) => x.speaker === "student");
+                      void send(m.retry!, [m.id, ...(asked && asked.text === m.retry ? [asked.id] : [])]);
+                    }}
+                  >
+                    {tr("Try again")}</button>
+                )}
                 {!!m.steps?.length && <Plan m={m} onToggle={(i) => toggle(m, i)} onApply={() => void apply(m)} onCancel={() => update(m.id, { state: "cancelled" })} onUndo={() => void undo(m)} />}
               </div>
             ),
           )}
-          {working && <div className="assistant-msg is-assistant is-working">{tr("Thinking…")}</div>}
+          {working && (
+            <div className="assistant-msg is-assistant is-working" role="status">
+              <div className="assistant-progress">
+                <span className="assistant-spinner" aria-hidden />
+                <span className="assistant-progress-step">{progress?.step ?? tr("Thinking…")}</span>
+                {progress && <span className="assistant-progress-time">{clock(now - progress.started)}</span>}
+              </div>
+              {progress?.detail && <p className="small ai-error">{progress.detail}</p>}
+              {progress && now - progress.started > SLOW_AFTER_MS && (
+                <p className="small muted">{tr("This is taking longer than usual. Big libraries and slow models can take a few minutes. If it seems stuck, stop it and try again.")}</p>
+              )}
+              {progress && (
+                <button className="small" onClick={stop}>
+                  {tr("Stop")}</button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -345,8 +482,13 @@ export default function Assistant({
               }
             }}
           />
-          <button className="primary" type="submit" disabled={working || !draft.trim()}>
-            {tr("Send")}</button>
+          {working ? (
+            <button type="button" onClick={stop}>
+              {tr("Stop")}</button>
+          ) : (
+            <button className="primary" type="submit" disabled={!draft.trim()}>
+              {tr("Send")}</button>
+          )}
         </form>
       )}
     </aside>

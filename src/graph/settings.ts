@@ -41,6 +41,19 @@ export interface GraphSettings {
     /** Their size on screen, in pixels. */
     labelSize: number;
   };
+  /**
+   * Which kinds of dot show their names. A hidden name keeps its dot; the
+   * name shows only while that dot is under the mouse or selected.
+   */
+  names: {
+    topic: boolean;
+    /** Notes and PDFs. */
+    file: boolean;
+    /** A topic's key ideas. */
+    idea: boolean;
+    /** Ideas taught in lessons (named around the one in focus). */
+    prop: boolean;
+  };
   physics: {
     /** How hard dots push each other apart. */
     repulsion: number;
@@ -120,6 +133,7 @@ export const KNOBS = {
 export const DEFAULT_SETTINGS: GraphSettings = {
   display: { dotSize: 1, lineWidth: 1, arrowSize: 1, labelSize: 1, labelZoom: 1 },
   groups: { by: "subject", colors: true, spread: 30, softness: 20, strength: 0.14, labels: true, labelSize: 15 },
+  names: { topic: true, file: true, idea: true, prop: true },
   physics: { repulsion: 240, linkPull: 1, linkLength: 60, centerPull: 0.05, groupPull: 0.1, friction: 0.4 },
   orientation: { mode: "free", levels: "both", strength: 0.8, spacing: 80, innerRadius: 100 },
 };
@@ -174,6 +188,8 @@ export function cleanSettings(raw: unknown): GraphSettings {
   };
   const g = section(r.groups);
   const o = section(r.orientation);
+  const nm = section(r.names);
+  const flag = (k: keyof GraphSettings["names"]) => (typeof nm[k] === "boolean" ? (nm[k] as boolean) : d.names[k]);
   return {
     display: {
       dotSize: num("display", "dotSize"),
@@ -191,6 +207,7 @@ export function cleanSettings(raw: unknown): GraphSettings {
       labels: typeof g.labels === "boolean" ? g.labels : d.groups.labels,
       labelSize: num("groups", "labelSize"),
     },
+    names: { topic: flag("topic"), file: flag("file"), idea: flag("idea"), prop: flag("prop") },
     physics: {
       repulsion: num("physics", "repulsion"),
       linkPull: num("physics", "linkPull"),

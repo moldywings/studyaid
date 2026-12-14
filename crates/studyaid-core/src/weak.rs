@@ -408,6 +408,7 @@ mod tests {
                     source: None,
                     covers: None,
                     number: None,
+                    language: None,
                 },
                 today,
             )
@@ -510,6 +511,7 @@ mod tests {
                     source: None,
                     covers: Some("Math/Calc".into()),
                     number: None,
+                    language: None,
                 },
                 today,
             )

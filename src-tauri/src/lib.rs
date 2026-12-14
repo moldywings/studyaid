@@ -25,6 +25,7 @@ use studyaid_core::search::Hit;
 use studyaid_core::srs::Rating;
 use studyaid_core::vault::TreeNode;
 use studyaid_core::weak::WeakAreas;
+use studyaid_core::worksheets::{Worksheet, WorksheetItem};
 use studyaid_core::Vault;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -634,6 +635,49 @@ fn create_exam(
     with_vault(&state, |v| v.create_exam(&topic, &name, group, today()))
 }
 
+// ---- Worksheets ---------------------------------------------------------------
+
+#[tauri::command]
+fn create_worksheet(
+    state: State<AppState>,
+    topic: String,
+    name: String,
+    items: Vec<WorksheetItem>,
+) -> CmdResult<Worksheet> {
+    with_vault(&state, |v| v.create_worksheet(&topic, &name, &items, today()))
+}
+
+#[tauri::command]
+fn list_worksheets(state: State<AppState>, topic: String) -> CmdResult<Vec<Worksheet>> {
+    with_vault(&state, |v| v.list_worksheets(&topic))
+}
+
+#[tauri::command]
+fn read_worksheet(state: State<AppState>, path: String) -> CmdResult<Worksheet> {
+    with_vault(&state, |v| v.read_worksheet(&path))
+}
+
+#[tauri::command]
+fn save_worksheet_results(
+    state: State<AppState>,
+    path: String,
+    score: f64,
+    total: usize,
+    results: String,
+) -> CmdResult<Worksheet> {
+    with_vault(&state, |v| v.save_worksheet_results(&path, score, total, &results, today()))
+}
+
+/// Copies a vault file to a place outside the vault (such as Downloads).
+#[tauri::command]
+fn export_file(state: State<AppState>, path: String, dest: String) -> CmdResult<()> {
+    let src = with_vault(&state, |v| v.abs(&path))?;
+    if !src.is_file() {
+        return Err(format!("{path} wasn't found."));
+    }
+    std::fs::copy(&src, PathBuf::from(&dest)).map(|_| ()).map_err(err)
+}
+
 #[tauri::command]
 fn set_exam_group(state: State<AppState>, path: String, group: ExamGroup) -> CmdResult<String> {
     with_vault(&state, |v| v.set_exam_group(&path, group))
@@ -864,6 +908,10 @@ pub fn run() {
             ai::ai_sort_notes,
             ai::ai_estimate_modeled,
             ai::ai_modeled_questions,
+            ai::ai_estimate_worksheet,
+            ai::ai_grade_worksheet,
+            ai::ai_estimate_textbook,
+            ai::ai_textbook_problems,
             ai::ai_estimate_questions,
             ai::ai_generate_cards,
             ai::ai_generate_questions,
@@ -949,6 +997,11 @@ pub fn run() {
             list_exams,
             read_exam,
             create_exam,
+            create_worksheet,
+            list_worksheets,
+            read_worksheet,
+            save_worksheet_results,
+            export_file,
             set_exam_group,
             set_exam_files,
             set_exam_graded,

@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ai, api, newSeed } from "../lib/api";
 import { baseName, examOwner } from "../lib/paths";
 import type { Choice, Grade, Instance, Question, QuestionFields, QuestionKind, Response } from "../lib/types";
-import { QUESTION_KINDS } from "../lib/types";
+import { CODE_LANGUAGES, QUESTION_KINDS } from "../lib/types";
+import CodeBox, { languageLabel } from "./CodeBox";
+import { QuizStart, WorksheetGrader } from "./Worksheet";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import type { WorkspaceActions } from "./Workspace";
@@ -17,6 +19,7 @@ export const KIND_LABEL: Record<QuestionKind, string> = {
   "short-answer": N_("Short answer"),
   "fill-blank": N_("Fill in the blank"),
   template: N_("Math problem"),
+  code: N_("Write code"),
 };
 
 export const emptyResponse = (): Response => ({ choices: [], text: "", blanks: [] });
@@ -59,6 +62,7 @@ export function AnswerArea({
   onSubmit,
   sourcePath,
   autoFocus = false,
+  language,
 }: {
   kind: QuestionKind;
   instance: Instance;
@@ -68,6 +72,8 @@ export function AnswerArea({
   onSubmit?: () => void;
   sourcePath: string;
   autoFocus?: boolean;
+  /** For a code question: its language. */
+  language?: string | null;
 }) {
   const enter = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && onSubmit) {
@@ -145,6 +151,18 @@ export function AnswerArea({
       </label>
     );
   }
+  if (kind === "code") {
+    return (
+      <CodeBox
+        value={value.text}
+        language={language}
+        disabled={disabled}
+        autoFocus={autoFocus}
+        onSubmit={onSubmit}
+        onChange={(text) => onChange({ ...value, text })}
+      />
+    );
+  }
   return (
     <textarea
       className="written-answer"
@@ -171,12 +189,14 @@ export function GradeBox({
   sourcePath,
   onExplain,
   transcription,
+  transcriptionLabel,
 }: {
   grade: Grade;
   explanation: string;
   sourcePath: string;
   onExplain?: () => void;
   transcription?: string;
+  transcriptionLabel?: string;
 }) {
   const partial = grade.correct === false && grade.score > 0;
   const label =
@@ -189,7 +209,7 @@ export function GradeBox({
       </div>
       {transcription && (
         <details className="transcription">
-          <summary className="muted small">{tr("What the AI read from your photo")}</summary>
+          <summary className="muted small">{transcriptionLabel ?? tr("What the AI read from your photo")}</summary>
           <Markdown text={transcription} sourcePath={sourcePath} />
         </details>
       )}
@@ -247,6 +267,7 @@ const PROMPT_HINT: Record<QuestionKind, string> = {
   "short-answer": N_("The question"),
   "fill-blank": N_("Write the sentence and put each blank in double braces, like: Cells divide by {{mitosis}}. Separate accepted spellings with |, like {{color|colour}}."),
   template: N_("Use {{name}} for each number that changes, like: A car travels {{d}} km in {{t}} hours. What is its speed?"),
+  code: N_("What to write, like: Write a function is_even(n) that returns True when n is even. Put example code in a fenced block (```python ... ```)."),
 };
 
 /** Shows how a question will look, with fresh numbers on request. */
@@ -394,6 +415,40 @@ export function QuestionFieldsEditor({
           <span>{tr("Model answer (used to grade written answers)")}</span>
           <textarea rows={2} value={fields.answer} onChange={(e) => set({ answer: e.target.value })} />
         </label>
+      )}
+
+      {fields.kind === "code" && (
+        <div className="code-fields">
+          <label className="field">
+            <span>{tr("Language")}</span>
+            <input
+              list="code-languages"
+              value={languageLabel(fields.language) || fields.language || ""}
+              placeholder="Python"
+              onChange={(e) => {
+                const typed = e.target.value.trim();
+                const known = CODE_LANGUAGES.find((l) => l.label.toLowerCase() === typed.toLowerCase() || l.id === typed.toLowerCase());
+                set({ language: known ? known.id : typed.toLowerCase() || null });
+              }}
+            />
+            <datalist id="code-languages">
+              {CODE_LANGUAGES.map((l) => (
+                <option key={l.id} value={l.label} />
+              ))}
+            </datalist>
+          </label>
+          <div className="field">
+            <span>{tr("Model solution (used to grade the code)")}</span>
+            <CodeBox
+              value={fields.answer}
+              language={fields.language}
+              rows={compact ? 4 : 6}
+              label={tr("Model solution")}
+              placeholder={tr("A correct solution")}
+              onChange={(answer) => set({ answer })}
+            />
+          </div>
+        </div>
       )}
 
       {fields.kind === "template" && (
@@ -648,8 +703,16 @@ interface QuizResult {
   correct: boolean;
 }
 
-/** Questions one at a time, checked as you go. */
+/** First a choice: the quiz on screen, or a worksheet to print. */
 export function QuizView({ topic, actions, only }: { topic: string; actions: WorkspaceActions; only?: string[] }) {
+  const [mode, setMode] = useState<"choose" | "quiz" | { grade: string }>(only ? "quiz" : "choose");
+  if (mode === "quiz") return <OnScreenQuiz topic={topic} actions={actions} only={only} />;
+  if (mode === "choose") return <QuizStart topic={topic} actions={actions} onQuiz={() => setMode("quiz")} onGrade={(w) => setMode({ grade: w })} />;
+  return <WorksheetGrader path={mode.grade} actions={actions} onBack={() => setMode("choose")} />;
+}
+
+/** Questions one at a time, checked as you go. */
+function OnScreenQuiz({ topic, actions, only }: { topic: string; actions: WorkspaceActions; only?: string[] }) {
   const d = useDialogs();
   const [queue, setQueue] = useState<Question[] | null>(null);
   const [index, setIndex] = useState(0);
@@ -712,7 +775,7 @@ export function QuizView({ topic, actions, only }: { topic: string; actions: Wor
         setGrade(g);
         await record(g.correct, g.score);
       } else if (actions.ai.ready) {
-        const r = await ai.gradeWritten([{ question: instance.prompt, expected: current.answer, given: response.text }]);
+        const r = await ai.gradeWritten([{ question: instance.prompt, expected: current.answer, given: response.text, language: current.kind === "code" ? current.language ?? null : null }]);
         actions.aiSpent();
         const ag = { ...r.grades[0], expected: current.answer };
         setGrade(ag);
@@ -815,6 +878,7 @@ export function QuizView({ topic, actions, only }: { topic: string; actions: Wor
               disabled={!!grade || busy}
               onSubmit={check}
               sourcePath={current.path}
+              language={current.language}
               autoFocus
             />
             {grade && (
@@ -826,7 +890,7 @@ export function QuizView({ topic, actions, only }: { topic: string; actions: Wor
       <div className="study-buttons">
         {!grade ? (
           <button className="primary big" disabled={!instance || busy || !hasAnswer(current.kind, response, instance)} onClick={check}>
-            {busy ? (current.kind === "short-answer" ? tr("Grading…") : tr("Checking…")) : tr("Check")}
+            {busy ? (current.kind === "short-answer" || current.kind === "code" ? tr("Grading…") : tr("Checking…")) : tr("Check")}
           </button>
         ) : selfMark ? (
           <>

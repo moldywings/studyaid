@@ -23,7 +23,7 @@ use studyaid_core::ai::provider::{
 };
 use studyaid_core::ai::tasks::{
     self, ExamPart, ExamQuestion, ExampleQuestion, ExplainStyle, GeneratedCard, GeneratedQuestion,
-    PhotoGrade, Tier, WrittenAnswer,
+    PhotoGrade, TextbookProblem, Tier, WorksheetAnswer, WorksheetQuestion, WrittenAnswer,
 };
 use studyaid_core::questions::{Grade, QuestionKind};
 use tauri::{AppHandle, Manager, State};
@@ -1179,6 +1179,87 @@ pub async fn ai_modeled_questions(
     .await?;
     Ok(ExamReadResult {
         questions,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+// ---- Worksheets and textbook problems ---------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorksheetGradeResult {
+    answers: Vec<WorksheetAnswer>,
+    cost_usd: f64,
+}
+
+#[tauri::command]
+pub fn ai_estimate_worksheet(
+    app: AppHandle,
+    questions: Vec<WorksheetQuestion>,
+    work: ExamPart,
+) -> CmdResult<Estimate> {
+    estimate(&app, &tasks::worksheet_grade_request(&questions, work), Tier::Smart)
+}
+
+/// Grades a solved worksheet from pictures of its pages, with the stronger model.
+#[tauri::command]
+pub async fn ai_grade_worksheet(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    questions: Vec<WorksheetQuestion>,
+    work: ExamPart,
+) -> CmdResult<WorksheetGradeResult> {
+    if work.images.is_empty() && work.text.trim().is_empty() {
+        return Err("Upload your solved worksheet first.".into());
+    }
+    check_pages(&[&work])?;
+    let req = tasks::worksheet_grade_request(&questions, work);
+    let (answers, cost) = run(&app, &state, "worksheet-grade", Tier::Smart, req, None, |r| {
+        tasks::parse_worksheet_grades(&r.text, &questions)
+    })
+    .await?;
+    Ok(WorksheetGradeResult {
+        answers,
+        cost_usd: micros_to_dollars(cost),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextbookResult {
+    problems: Vec<TextbookProblem>,
+    cost_usd: f64,
+}
+
+#[tauri::command]
+pub fn ai_estimate_textbook(
+    app: AppHandle,
+    book: String,
+    topics: Vec<String>,
+    pages: ExamPart,
+    count: u32,
+) -> CmdResult<Estimate> {
+    estimate(&app, &tasks::textbook_request(&book, &topics, pages, count), Tier::Smart)
+}
+
+/// Copies practice problems printed in a textbook's pages.
+#[tauri::command]
+pub async fn ai_textbook_problems(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    book: String,
+    topics: Vec<String>,
+    pages: ExamPart,
+    count: u32,
+) -> CmdResult<TextbookResult> {
+    check_pages(&[&pages])?;
+    let req = tasks::textbook_request(&book, &topics, pages, count);
+    let (problems, cost) = run(&app, &state, "textbook", Tier::Smart, req, None, |r| {
+        tasks::parse_textbook(&r.text, &topics, count)
+    })
+    .await?;
+    Ok(TextbookResult {
+        problems,
         cost_usd: micros_to_dollars(cost),
     })
 }

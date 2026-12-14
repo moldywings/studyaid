@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ai, api, newSeed } from "../lib/api";
+import { readBookPages, MAX_BOOK_PAGES } from "../lib/examFiles";
 import { examNumbers } from "../lib/examNumbers";
 import { baseName, examOwner } from "../lib/paths";
 import { weakFoundations } from "./PrereqView";
@@ -17,7 +18,7 @@ import Markdown from "./Markdown";
 import { AnswerArea, GradeBox, KIND_LABEL, describeAnswer, emptyResponse, hasAnswer } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
 
-import { tr } from "../i18n";
+import { tr, plural } from "../i18n";
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -91,6 +92,64 @@ async function examExamples(picked: string[]): Promise<Example[]> {
   return out;
 }
 
+/** A textbook the picked topics link pages of (under "## Textbook pages"
+ *  in their notes), or any other PDF in the library. */
+interface Book {
+  path: string;
+  name: string;
+  /** Pages linked from the picked topics, such as [3, 6]. */
+  linked: [number, number] | null;
+}
+
+const PAGE_LINK = /\[\[([^\]|#]+\.pdf)#page=(\d+)(?:-(\d+))?(?:\|[^\]]*)?\]\]/gi;
+
+async function findBooks(picked: string[], tree: TreeNode[]): Promise<Book[]> {
+  const out = new Map<string, Book>();
+  const inPicked = (p: string) => picked.some((t) => p === t || p.startsWith(`${t}/`));
+  const topics = allTopics(tree).filter((t) => inPicked(t.path));
+  for (const t of topics) {
+    const note = `${t.path}/${t.name}.md`;
+    const text = await api.readText(note).catch(() => "");
+    const at = text.indexOf("## Textbook pages");
+    if (at < 0) continue;
+    const section = text.slice(at).split(/\n#{1,2} /)[0];
+    for (const m of section.matchAll(PAGE_LINK)) {
+      const path = await api.resolveLink(m[1], note).catch(() => null);
+      if (!path) continue;
+      const a = Number(m[2]);
+      const b = Number(m[3] ?? m[2]);
+      const old = out.get(path)?.linked;
+      out.set(path, { path, name: baseName(path), linked: old ? [Math.min(old[0], a), Math.max(old[1], b)] : [a, b] });
+    }
+  }
+  const pdfs: string[] = [];
+  const walk = (nodes: TreeNode[]) => {
+    for (const n of nodes) {
+      if (n.kind === "pdf") pdfs.push(n.path);
+      if (n.kind === "topic") walk(n.children);
+    }
+  };
+  walk(tree);
+  // Linked books first, then PDFs in the picked topics, then the rest.
+  const rest = pdfs.filter((p) => !out.has(p)).sort((a, b) => Number(inPicked(b)) - Number(inPicked(a)) || a.localeCompare(b));
+  return [...out.values(), ...rest.map((path) => ({ path, name: baseName(path), linked: null }))];
+}
+
+/** Whether a question was made from (or copied out of) this book. */
+const fromBook = (q: Question, book: string) => {
+  const src = q.source ?? "";
+  return src.includes(`[[${book}#`) || src.includes(`[[${book}|`) || src.includes(`[[${book}]]`) || src.includes(`[[${baseName(book)}#`) || src.includes(`[[${baseName(book)}]]`) || src.includes(`[[${baseName(book)}|`);
+};
+
+/** Only the textbook's problems: which book, which pages, and how many new ones to copy. */
+export interface TextbookChoice {
+  book: string;
+  from: number;
+  to: number;
+  /** How many more problems to copy from those pages with AI (0 for none). */
+  copy: number;
+}
+
 /** Where a problem came from, shown with the results (not while taking
  *  the exam): a past paper and its number there, or the past exam a new
  *  AI problem was modeled on. */
@@ -102,6 +161,8 @@ function origin(q: Question, paper: string | null, takingThatExam: boolean): str
   }
   const m = /\[\[([^\]|]*\/Exams\/(?:My|Past) exams\/[^\]|]*)(?:\|([^\]]*))?\]\]/.exec(q.source ?? "");
   if (m) return tr("A new problem modeled on {exam}.", { exam: m[2] || baseName(paths(m[1])) });
+  const book = /\[\[([^\]|#]+\.pdf)#page=(\d+)[^\]|]*(?:\|([^\]]*))?\]\]/i.exec(q.source ?? "");
+  if (book) return book[3] ? tr("From {book}.", { book: book[3] }) : tr("From {book}, page {page}.", { book: baseName(book[1]), page: book[2] });
   return null;
 }
 const paths = (note: string) => note.replace(/\/[^/]*$/, "");
@@ -137,9 +198,17 @@ function ExamSetup({
   review?: string;
   defaultCount: number;
   aiReady: boolean;
-  onStart: (topics: string[], count: number, modeled: Modeled | null, past: string[]) => void;
+  onStart: (topics: string[], count: number, modeled: Modeled | null, past: string[], textbook?: TextbookChoice | null) => void;
 }) {
   const topics = useMemo(() => allTopics(tree), [tree]);
+  const [onlyBook, setOnlyBook] = useState(false);
+  const [books, setBooks] = useState<Book[]>([]);
+  const [book, setBook] = useState("");
+  const [pageFrom, setPageFrom] = useState("");
+  const [pageTo, setPageTo] = useState("");
+  const [bookQuestions, setBookQuestions] = useState<number | null>(null);
+  const [copyOn, setCopyOn] = useState(true);
+  const [copyCount, setCopyCount] = useState(10);
   const [picked, setPicked] = useState<string[]>(initialTopics);
   const [whole, setWhole] = useState(true);
   const [chainEmpty, setChainEmpty] = useState(false);
@@ -223,6 +292,48 @@ function ExamSetup({
     };
   }, [picked]);
 
+  // Textbooks the picked topics link, and the questions already taken from the chosen one.
+  useEffect(() => {
+    if (!onlyBook) return;
+    let cancelled = false;
+    findBooks(picked, tree).then((bs) => {
+      if (cancelled) return;
+      setBooks(bs);
+      const keep = bs.find((b) => b.path === book) ?? bs[0];
+      setBook(keep?.path ?? "");
+      if (keep?.linked && (keep.path !== book || !pageFrom)) {
+        setPageFrom(String(keep.linked[0]));
+        setPageTo(String(keep.linked[1]));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [onlyBook, picked, tree]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let cancelled = false;
+    setBookQuestions(null);
+    if (!onlyBook || !book) return;
+    Promise.all(picked.map((t) => api.listQuestions(t, true).catch(() => [] as Question[]))).then((lists) => {
+      if (cancelled) return;
+      const qs = new Map(lists.flat().map((q) => [q.path, q]));
+      setBookQuestions([...qs.values()].filter((q) => fromBook(q, book)).length);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [onlyBook, book, picked]);
+  const pickBook = (path: string) => {
+    setBook(path);
+    const b = books.find((x) => x.path === path);
+    setPageFrom(b?.linked ? String(b.linked[0]) : "");
+    setPageTo(b?.linked ? String(b.linked[1]) : "");
+  };
+  const fromN = Number(pageFrom);
+  const toN = Number(pageTo || pageFrom);
+  const pagesOk = fromN >= 1 && toN >= fromN;
+  const copyOnNow = onlyBook && aiReady && copyOn && pagesOk && !!book;
+
   // Ticking a topic covers its subtopics, so they're shown ticked too.
   const covered = (path: string) => picked.some((p) => path === p || path.startsWith(`${p}/`));
   const toggle = (path: string) =>
@@ -264,7 +375,76 @@ function ExamSetup({
           );
         })}
       </div>
-      {examples.length > 0 && (
+      <div className="exam-source">
+        <span className="muted small">{tr("Questions from")}</span>
+        <div className="graph-seg">
+          <button className={!onlyBook ? "is-active" : ""} aria-pressed={!onlyBook} onClick={() => setOnlyBook(false)}>
+            {tr("All my questions")}</button>
+          <button className={onlyBook ? "is-active" : ""} aria-pressed={onlyBook} onClick={() => setOnlyBook(true)}>
+            {tr("Only the textbook")}</button>
+        </div>
+      </div>
+      {onlyBook && (
+        <div className="exam-textbook">
+          {books.length === 0 ? (
+            <p className="muted">{tr("There are no PDFs in your library yet. Import your textbook first.")}</p>
+          ) : (
+            <>
+              <div className="field-row">
+                <label className="field grow">
+                  <span>{tr("Textbook")}</span>
+                  <select value={book} onChange={(e) => pickBook(e.target.value)}>
+                    {books.map((b) => (
+                      <option key={b.path} value={b.path}>
+                        {b.linked ? tr("{name} (linked: pages {from}–{to})", { name: b.name, from: b.linked[0], to: b.linked[1] }) : b.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>{tr("From page")}</span>
+                  <input type="number" min={1} value={pageFrom} onChange={(e) => setPageFrom(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>{tr("To page")}</span>
+                  <input type="number" min={1} value={pageTo} onChange={(e) => setPageTo(e.target.value)} />
+                </label>
+              </div>
+              <p className="muted small">
+                {bookQuestions === null
+                  ? ""
+                  : bookQuestions
+                    ? plural(bookQuestions, "{n} question in these topics already comes from this book.", "{n} questions in these topics already come from this book.")
+                    : tr("No questions in these topics come from this book yet.")}
+                {" "}
+                {!books.find((b) => b.path === book)?.linked && tr("Tip: link the pages a topic is on (📖 Link textbook pages on its page) and they're filled in here.")}
+              </p>
+              <div className="modeled-row">
+                <label className="checkbox">
+                  <input type="checkbox" checked={copyOnNow} disabled={!aiReady || !pagesOk} onChange={(e) => setCopyOn(e.target.checked)} />
+                  {tr("✦ Copy up to")}</label>
+                <input
+                  type="number"
+                  className="inline-number"
+                  aria-label={tr("Problems to copy")}
+                  min={1}
+                  max={25}
+                  value={copyCount}
+                  disabled={!copyOnNow}
+                  onChange={(e) => setCopyCount(Math.max(1, Math.min(25, Number(e.target.value) || 1)))}
+                />
+                <span>{tr("more problems printed on these pages")}</span>
+              </div>
+              <p className="muted small">
+                {aiReady
+                  ? tr("Your AI copies the book's own exercises and review questions (not worked examples), with answers from the book where the pages have them. They're saved as practice questions, so next time they're already here. At most {max} pages at a time.", { max: MAX_BOOK_PAGES })
+                  : tr("Set up AI in Settings to copy problems out of the book. Without it, the exam uses questions you already made from it.")}
+              </p>
+            </>
+          )}
+        </div>
+      )}
+      {!onlyBook && examples.length > 0 && (
         <div className="exam-modeled">
           <label className="checkbox exam-past">
             <input type="checkbox" checked={pastOn} onChange={(e) => setUsePast(e.target.checked)} /> {" "}{tr("Include the {length} problem", { length: examples.length })}{examples.length === 1 ? "" : "s"} {" "}{tr("from {exams} past exam", { exams })}{exams === 1 ? "" : "s"} {" "}{tr("on these topics")}</label>
@@ -296,7 +476,15 @@ function ExamSetup({
           <input type="number" min={1} max={200} value={count} onChange={(e) => setCount(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} />
         </label>
         <span className="muted small">
-          {available === null
+          {onlyBook
+            ? copyOnNow
+              ? bookQuestions
+                ? tr("Up to {copy} copied from the book, and the rest from the {have} you already have from it.", { copy: Math.min(copyCount, count), have: bookQuestions })
+                : tr("Up to {copy} copied from the book.", { copy: Math.min(copyCount, count) })
+              : (bookQuestions ?? 0) === 0
+                ? tr("No questions from this book yet.")
+                : tr("{have} available from this book.", { have: bookQuestions })
+            : available === null
             ? ""
             : modeledOn
               ? tr("{newCount} new, and {v1} from the {pool} {v3} you have.", { newCount, v1: Math.min(pool, count - newCount), pool, v3: pastOn ? "questions and past exam problems" : `practice question${pool === 1 ? "" : "s"}` })
@@ -307,8 +495,12 @@ function ExamSetup({
         <span className="spacer" />
         <button
           className="primary big"
-          disabled={!pool && !modeledOn}
-          onClick={() => onStart(picked, count, modeledOn ? { examples, count: newCount } : null, pastOn ? examples.map((e) => e.path) : [])}
+          disabled={onlyBook ? !book || (!copyOnNow && !bookQuestions) : !pool && !modeledOn}
+          onClick={() =>
+            onlyBook
+              ? onStart(picked, count, null, [], { book, from: pagesOk ? fromN : 0, to: pagesOk ? toN : 0, copy: copyOnNow ? Math.min(copyCount, count) : 0 })
+              : onStart(picked, count, modeledOn ? { examples, count: newCount } : null, pastOn ? examples.map((e) => e.path) : [])
+          }
         >
           {tr("Start exam")}</button>
       </div>
@@ -382,6 +574,8 @@ export function ExamView({
   const [topics, setTopics] = useState<string[]>(initialTopics);
   const [progress, setProgress] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** The textbook the last exam came from, so a retake stays with it. */
+  const [lastBook, setLastBook] = useState<TextbookChoice | null>(null);
 
   const begin = async (qs: Question[], id: string) => {
     const built: Item[] = [];
@@ -400,7 +594,9 @@ export function ExamView({
     window.scrollTo(0, 0);
   };
 
-  const start = async (ts: string[], count: number, modeled: Modeled | null, past: string[] = []) => {
+  const start = async (ts: string[], count: number, modeled: Modeled | null, past: string[] = [], textbook: TextbookChoice | null = null) => {
+    if (textbook) return startFromBook(ts, count, textbook);
+    setLastBook(null);
     try {
       const made: Question[] = [];
       if (modeled) {
@@ -442,6 +638,58 @@ export function ExamView({
         pool = shuffle([...pool, ...fromExams]);
       }
       await begin([...made, ...pool.slice(0, rest)], new Date().toISOString());
+      setTopics(ts);
+    } catch (e) {
+      setPhase("setup");
+      d.toast(message(e), true);
+    }
+  };
+
+  // Only the textbook's problems: ones already taken from it, and new ones copied now.
+  const startFromBook = async (ts: string[], count: number, tb: TextbookChoice) => {
+    setLastBook({ ...tb, copy: 0 });
+    try {
+      const made: Question[] = [];
+      if (tb.copy > 0) {
+        setPhase("loading");
+        setProgress(tr("Reading pages {from}–{to} of {book}…", { from: tb.from, to: tb.to, book: baseName(tb.book) }));
+        const pages = await readBookPages(tb.book, tb.from, tb.to);
+        if (!pages.text.trim() && !pages.images.length) throw new Error(tr("Those pages couldn't be read."));
+        const est = await ai.estimateTextbook(baseName(tb.book), ts, pages, tb.copy);
+        if (est.remainingUsd !== null && est.maxCostUsd > est.remainingUsd)
+          throw new Error(tr("Copying problems could take you past your spending limit ({v0} left), so it wasn't sent.", { v0: money(Math.max(0, est.remainingUsd)) }));
+        setProgress(tr("Copying problems from {book}…", { book: baseName(tb.book) }));
+        try {
+          const r = await ai.textbookProblems(baseName(tb.book), ts, pages, tb.copy);
+          const existing = (await Promise.all(ts.map((t) => api.listQuestions(t, true).catch(() => [] as Question[])))).flat();
+          const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+          for (const p of r.problems) {
+            const { number, page, topic, ...fields } = p;
+            const label = number ? tr("{book}, problem {number}", { book: baseName(tb.book), number }) : "";
+            const source = `[[${baseName(tb.book)}${page ? `#page=${page}` : ""}${label ? `|${label}` : ""}]]`;
+            // Copied before: use the saved one.
+            const same = existing.find((q) => fromBook(q, tb.book) && norm(q.prompt) === norm(fields.prompt));
+            if (same) {
+              made.push(same);
+              continue;
+            }
+            try {
+              made.push(await api.saveQuestion({ ...fields, path: null, topic: topic || ts[0], covers: null, number: null, source }));
+            } catch {
+              // One that can't be saved is left out.
+            }
+          }
+        } finally {
+          actions.aiSpent();
+        }
+        actions.refresh();
+      }
+      const all = (await Promise.all(ts.map((t) => api.listQuestions(t, true).catch(() => [] as Question[])))).flat();
+      const seen = new Set(made.map((q) => q.path));
+      const pool = shuffle(all.filter((q) => fromBook(q, tb.book) && !seen.has(q.path) && (seen.add(q.path), true)));
+      const picked = [...made, ...pool].slice(0, count);
+      if (!picked.length) throw new Error(tr("No questions from {book} yet. Tick “Copy” to have your AI copy problems from its pages.", { book: baseName(tb.book) }));
+      await begin(shuffle(picked), new Date().toISOString());
       setTopics(ts);
     } catch (e) {
       setPhase("setup");
@@ -521,7 +769,7 @@ export function ExamView({
         setProgress(tr("Grading {length} written answer{v1}…", { length: written.length, v1: written.length === 1 ? "" : "s" }));
         try {
           const r = await ai.gradeWritten(
-            written.map((it) => ({ question: it.instance.prompt, expected: it.question.answer, given: it.response.text })),
+            written.map((it) => ({ question: it.instance.prompt, expected: it.question.answer, given: it.response.text, language: it.question.kind === "code" ? it.question.language ?? null : null })),
           );
           written.forEach((it, i) => {
             it.grade = { ...r.grades[i], expected: it.question.answer };
@@ -647,7 +895,7 @@ export function ExamView({
                 <button onClick={() => setPhase("setup")}>{tr("New exam")}</button>
                 <button onClick={() => begin(items.map((it) => it.question), new Date().toISOString()).catch((e) => d.toast(message(e), true))}>
                   {tr("Retake these questions")}</button>
-                <button className="primary" onClick={() => start(topics, items.length, null)}>
+                <button className="primary" onClick={() => start(topics, items.length, null, [], lastBook)}>
                   {tr("Retake with new questions")}</button>
               </>
             )}
@@ -682,6 +930,7 @@ export function ExamView({
                 onChange={(r) => update(i, { response: r })}
                 disabled={graded}
                 sourcePath={it.question.path}
+                language={it.question.language}
               />
               {(canPhoto || it.photos.length > 0) && (
                 <PhotoPicker photos={it.photos} onChange={(p) => update(i, { photos: p })} disabled={graded} />

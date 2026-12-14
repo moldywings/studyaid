@@ -2155,6 +2155,71 @@ span.pdf-outline-toggle {
   width: 100%;
   resize: vertical;
 }
+
+/* ---- Code answers ---- */
+.code-box {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.code-box:focus-within {
+  border-color: var(--accent);
+}
+.code-box.is-disabled {
+  opacity: 0.85;
+}
+.code-box-lang {
+  position: absolute;
+  right: 10px;
+  top: 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+.code-box-body {
+  display: flex;
+  max-height: 480px;
+  overflow: auto;
+}
+.code-box-gutter {
+  flex: none;
+  padding: 10px 8px 10px 10px;
+  text-align: right;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  user-select: none;
+  border-right: 1px solid var(--border);
+}
+.code-box-input {
+  flex: 1;
+  min-width: 0;
+  border: none !important;
+  outline: none;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  tab-size: 4;
+  white-space: pre;
+  overflow-x: auto;
+  overflow-y: hidden;
+  resize: none;
+  color: var(--text);
+}
+.code-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.code-fields input[list] {
+  max-width: 220px;
+}
 .grade-box {
   margin-top: 16px;
   padding: 12px 14px;
@@ -5766,6 +5831,286 @@ h1 .graded-pill {
   gap: 6px;
 }
 
+/* ---- Worksheet PDF (drawn off screen, always light) ---- */
+.worksheet-print {
+  --bg: #ffffff;
+  --bg-alt: #f6f6f6;
+  --border: #c8c8c8;
+  --text: #111111;
+  --text-muted: #555555;
+  --text-faint: #888888;
+  --code-bg: #f3f3f3;
+  --mark: #fff3a3;
+  position: fixed;
+  left: -30000px;
+  top: 0;
+  background: #ffffff;
+  color: #111111;
+  font-family: var(--font-text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.worksheet-print > * {
+  background: #ffffff;
+  padding: 4px 2px;
+}
+.ws-header h1 {
+  font-size: 22px;
+  margin: 0 0 2px;
+}
+.ws-sub,
+.ws-hint {
+  color: #555555;
+  font-size: 12.5px;
+  margin: 4px 0;
+}
+.ws-name {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 14px 0 8px;
+}
+.ws-blank-line {
+  flex: 1;
+  min-width: 120px;
+  border-bottom: 1px solid #333;
+  height: 18px;
+}
+.ws-blank-line.short {
+  flex: 0 0 140px;
+}
+.ws-block {
+  border-top: 1px solid #dddddd;
+  padding-top: 10px !important;
+}
+.ws-q {
+  display: flex;
+  gap: 8px;
+}
+.ws-number {
+  font-weight: 700;
+  min-width: 22px;
+}
+.ws-prompt {
+  flex: 1;
+  min-width: 0;
+}
+.ws-prompt .markdown > :first-child,
+.ws-prompt > div > :first-child {
+  margin-top: 0;
+}
+.ws-space {
+  margin: 6px 0 0 30px;
+}
+.ws-choices {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+}
+.ws-choices li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 6px 0;
+}
+.ws-choices li p {
+  margin: 0;
+}
+.ws-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid #555;
+  border-radius: 50%;
+  font-size: 12px;
+  flex: none;
+}
+.ws-letter.wide {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 14px;
+  height: 26px;
+}
+.ws-tf {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.ws-blanks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 420px;
+}
+.ws-blank,
+.ws-final {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.ws-final {
+  max-width: 360px;
+  margin-top: 10px;
+}
+.ws-work,
+.ws-code {
+  position: relative;
+  border: 1px solid #bbbbbb;
+  border-radius: 4px;
+}
+.ws-code {
+  background: #fafafa;
+  padding-top: 20px;
+}
+.ws-work-label {
+  position: absolute;
+  left: 8px;
+  top: 3px;
+  font-size: 11px;
+  color: #888888;
+}
+.ws-lines {
+  display: flex;
+  flex-direction: column;
+}
+.ws-line {
+  border-bottom: 1px solid #e2e2e2;
+}
+.ws-footer {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #777777;
+}
+
+/* ---- Quiz options and worksheets ---- */
+.quiz-start,
+.worksheet-grade {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 24px 32px 64px;
+}
+.quiz-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin: 16px 0 28px;
+}
+.quiz-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-alt);
+}
+.quiz-mode h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.quiz-mode p {
+  margin: 0;
+}
+.quiz-mode .spacer {
+  flex: 1;
+}
+.quiz-mode > button {
+  align-self: flex-start;
+}
+.worksheet-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.worksheet-options input[type="number"] {
+  width: 64px;
+}
+.worksheet-options .grow {
+  flex: 1;
+  min-width: 180px;
+}
+.worksheet-options .grow input {
+  width: 100%;
+}
+.worksheet-list h2 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+.worksheet-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.worksheet-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.worksheet-row-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 180px;
+}
+.worksheet-row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pill.is-graded {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--text);
+}
+.file-chip.is-off {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.file-chip input[type="checkbox"] {
+  margin: 0 2px 0 0;
+}
+
+/* ---- Exam: only the textbook ---- */
+.exam-source {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 6px;
+}
+.exam-textbook {
+  margin: 8px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.exam-textbook p {
+  margin: 0;
+}
+.exam-textbook .field-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.exam-textbook .field.grow {
+  flex: 1;
+  min-width: 220px;
+}
+.exam-textbook input[type="number"] {
+  width: 80px;
 /* ---- PDFs in folders by kind, and sorting uploads ---- */
 .tree-row.is-folder {
   color: var(--text);

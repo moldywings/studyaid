@@ -65,6 +65,10 @@ pub struct TreeNode {
     /// For topics: flashcards directly inside this topic.
     pub card_count: usize,
     pub children: Vec<TreeNode>,
+    /// For PDFs: what kind of material it is (see [`crate::kinds`]), so the
+    /// sidebar can show them in folders.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<crate::kinds::FileKind>,
 }
 
 #[derive(Debug, Clone)]
@@ -118,10 +122,15 @@ impl Vault {
 
     /// The library tree: subjects, topics and the files in each.
     pub fn tree(&self) -> Result<Vec<TreeNode>> {
-        self.children_of(&self.root)
+        let filed = self.filed_kinds();
+        self.children_of(&self.root, &filed)
     }
 
-    fn children_of(&self, dir: &Path) -> Result<Vec<TreeNode>> {
+    fn children_of(
+        &self,
+        dir: &Path,
+        filed: &std::collections::BTreeMap<String, crate::kinds::FileKind>,
+    ) -> Result<Vec<TreeNode>> {
         let mut topics = Vec::new();
         let mut files = Vec::new();
         let dir_name = dir
@@ -152,21 +161,41 @@ impl Vault {
                     kind: NodeKind::Topic,
                     note,
                     card_count: count_cards(&path.join(CARDS_DIR)),
-                    children: self.children_of(&path)?,
+                    children: self.children_of(&path, filed)?,
+                    group: None,
                 });
             } else if ft.is_file() {
                 // The folder note is shown as the topic itself.
                 if dir != self.root && name == format!("{dir_name}.md") {
                     continue;
                 }
+                let kind = NodeKind::of_file(&name);
                 files.push(TreeNode {
-                    kind: NodeKind::of_file(&name),
+                    group: (kind == NodeKind::Pdf).then(|| self.file_kind(&rel, filed)),
+                    kind,
                     name,
                     path: rel,
                     note: None,
                     card_count: 0,
                     children: Vec::new(),
                 });
+            }
+        }
+        // The PDFs kept with the topic's exams and worksheets, which the
+        // sidebar shows in the topic's Exams and Graded work folders.
+        if dir != self.root {
+            if let Some(rel) = self.rel(dir) {
+                for pdf in self.exam_pdfs(&rel) {
+                    files.push(TreeNode {
+                        group: Some(self.file_kind(&pdf, filed)),
+                        kind: NodeKind::Pdf,
+                        name: paths::file_name(&pdf).to_string(),
+                        path: pdf,
+                        note: None,
+                        card_count: 0,
+                        children: Vec::new(),
+                    });
+                }
             }
         }
         topics.sort_by_key(|n| n.name.to_lowercase());
@@ -283,6 +312,7 @@ impl Vault {
         }
         fs::rename(&from, &to).at(&from)?;
         self.history_moved(rel, &new_rel)?;
+        self.kinds_moved(rel.trim_matches('/'), &new_rel)?;
         if is_dir {
             let old_note = to.join(format!("{old_name}.md"));
             let new_note = to.join(format!("{new_name}.md"));

@@ -8,7 +8,12 @@ export interface TreeNode {
   note?: string;
   cardCount: number;
   children: TreeNode[];
+  /** For PDFs: what kind of material it is, for showing it in its folder. */
+  group?: FileKind;
 }
+
+/** What kind of material a PDF is. */
+export type FileKind = "textbook" | "slides" | "worksheet" | "exam" | "graded" | "other";
 
 export interface Schedule {
   due: string | null;
@@ -829,6 +834,8 @@ export interface Material {
   overview: boolean;
   /** Pages the topic's overview links to, like "40-48". */
   range: string | null;
+  /** For a PDF: what kind of material it is. */
+  group?: FileKind;
 }
 
 export interface LessonInfo {
@@ -859,4 +866,23 @@ export interface ServiceKey {
   name: "tavily" | "brave" | "exa" | "deepgram";
   label: string;
   storage: "system" | "sessionOnly" | null;
+}
+
+/** An uploaded file, as the AI sees it when sorting (see sort_notes.rs). */
+export interface SortFile {
+  id: number;
+  name: string;
+  /** The start of its text ("" for a picture or a scan). */
+  text: string;
+  /** A small picture of it, base64. */
+  image?: { mediaType: string; data: string } | null;
+}
+
+/** Where the AI would put one uploaded file. */
+export interface Placement {
+  id: number;
+  /** A topic's path (maybe a new one), or "" when it gave none that can be used. */
+  topic: string;
+  kind: FileKind;
+  why: string;
 }

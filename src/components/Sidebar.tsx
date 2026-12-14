@@ -5,6 +5,7 @@ import type { WorkspaceActions } from "./Workspace";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { SpendingBar } from "./Ai";
 import { api } from "../lib/api";
+import { byKind, FILE_KINDS, isExamFile, KIND_ICON, kindLabel, kindName, wantsFolders } from "../lib/kinds";
 
 import { tr, plural } from "../i18n";
 /** Flashcards in a topic and every topic inside it. */
@@ -172,6 +173,8 @@ export default function Sidebar({
   const onRowPointerDown = (e: ReactPointerEvent, node: TreeNode) => {
     suppressClick.current = false;
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    // Files kept with an exam stay with it.
+    if (isExamFile(node.path)) return;
     drag.current = { node, x: e.clientX, y: e.clientY, started: false };
   };
 
@@ -298,6 +301,27 @@ export default function Sidebar({
     });
   }, []);
 
+  /** Choices for which folder a PDF shows in. */
+  const fileAsMenu = (e: MouseEvent, node: TreeNode) => {
+    const setKind = (kind: (typeof FILE_KINDS)[number] | null) =>
+      api
+        .setFileKind(node.path, kind)
+        .then(() => actions.refresh())
+        .catch(() => undefined);
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        ...FILE_KINDS.map((k) => ({
+          label: `${node.group === k ? "✓ " : ""}${KIND_ICON[k]} ${kindName(k)}`,
+          onClick: () => void setKind(k),
+        })),
+        "separator",
+        { label: tr("Let the app decide"), hint: tr("From its name and where it's kept"), onClick: () => void setKind(null) },
+      ],
+    });
+  };
+
   const openMenu = (e: MouseEvent, node: TreeNode) => {
     e.preventDefault();
     e.stopPropagation();
@@ -309,6 +333,7 @@ export default function Sidebar({
             { label: tr("Add flashcard"), onClick: () => actions.editCard({ topic: node.path }) },
             { label: tr("Add question"), onClick: () => actions.editQuestion({ topic: node.path }) },
             { label: tr("Import files (PDFs, photos, slides, Word)…"), onClick: () => actions.importInto(node.path) },
+            { label: tr("✦ Upload notes and sort them…"), onClick: () => actions.sortUploads(node.path) },
             { label: tr("Add a web page or video…"), onClick: () => actions.addLink(node.path) },
             { label: tr("Import a chat from another AI…"), onClick: () => actions.importChat(node.path) },
             ...(node.children.some((c) => c.kind === "image")
@@ -327,12 +352,22 @@ export default function Sidebar({
             { label: tr("Rename"), onClick: () => actions.rename(node.path) },
             { label: tr("Move to trash"), danger: true, onClick: () => actions.trash(node.path) },
           ]
-        : [
+        : isExamFile(node.path)
+          ? [
+              { label: tr("Open in new tab"), onClick: () => actions.open(node.path, { newTab: true }) },
+              ...(node.kind === "pdf" ? [{ label: tr("File as…"), onClick: () => fileAsMenu(e, node) }] : []),
+              "separator",
+              { label: tr("Exams…"), hint: tr("Kept with an uploaded exam"), onClick: () => actions.exams() },
+            ]
+          : [
             { label: tr("Open in new tab"), onClick: () => actions.open(node.path, { newTab: true }) },
             ...(node.kind === "image"
               ? [{ label: tr("Make a searchable PDF…"), onClick: () => actions.photosToPdf(parentOf(node.path), [node.path]) }]
               : node.kind === "pdf"
-                ? [{ label: tr("Read scanned pages…"), onClick: () => actions.makeSearchable(node.path) }]
+                ? [
+                    { label: tr("File as…"), onClick: () => fileAsMenu(e, node) },
+                    { label: tr("Read scanned pages…"), onClick: () => actions.makeSearchable(node.path) },
+                  ]
                 : /\.(pptx|docx)$/i.test(node.path)
                   ? [{ label: tr("Make a note from it"), onClick: () => void actions.convertOffice(node.path) }]
                   : []),
@@ -341,6 +376,49 @@ export default function Sidebar({
             { label: tr("Move to trash"), danger: true, onClick: () => actions.trash(node.path) },
           ];
     setMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
+  /** A topic's contents, with its PDFs in folders by kind when it has a few. */
+  const renderChildren = (node: TreeNode, depth: number) => {
+    const pdfs = node.children.filter((c) => c.kind === "pdf");
+    if (!wantsFolders(pdfs)) return node.children.map((c) => renderNode(c, depth));
+    const topics = node.children.filter((c) => c.kind === "topic");
+    const files = node.children.filter((c) => c.kind !== "topic" && c.kind !== "pdf");
+    return [
+      ...topics.map((c) => renderNode(c, depth)),
+      ...byKind(pdfs, (p) => p.group).map(({ kind, items }) => {
+        const key = `${node.path}/#${kind}`;
+        const isOpen = expanded.has(key);
+        return (
+          <li key={key}>
+            <div
+              className="tree-row is-folder"
+              style={{ paddingLeft: 8 + depth * 14 }}
+              onClick={() => toggle(key)}
+              title={kindLabel(kind)}
+            >
+              <button
+                className={`tree-caret${isOpen ? " is-open" : ""}`}
+                aria-label={isOpen ? tr("Collapse") : tr("Expand")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggle(key);
+                }}
+              >
+                ›
+              </button>
+              <span className="tree-icon">{KIND_ICON[kind]}</span>
+              <span className="tree-label">{kindLabel(kind)}</span>
+              <span className="tree-badge" title={plural(items.length, "{n} PDF", "{n} PDFs")}>
+                {items.length}
+              </span>
+            </div>
+            {isOpen && <ul className="tree">{items.map((c) => renderNode(c, depth + 1))}</ul>}
+          </li>
+        );
+      }),
+      ...files.map((c) => renderNode(c, depth)),
+    ];
   };
 
   const renderNode = (node: TreeNode, depth: number) => {
@@ -403,9 +481,7 @@ export default function Sidebar({
             </button>
           )}
         </div>
-        {isTopic && isOpen && node.children.length > 0 && (
-          <ul className="tree">{node.children.map((c) => renderNode(c, depth + 1))}</ul>
-        )}
+        {isTopic && isOpen && node.children.length > 0 && <ul className="tree">{renderChildren(node, depth + 1)}</ul>}
       </li>
     );
   };
@@ -419,6 +495,9 @@ export default function Sidebar({
         <div className="sidebar-buttons">
           <button className="icon-button" title={tr("Search (Ctrl+K)")} onClick={onSearch}>
             ⌕
+          </button>
+          <button className="icon-button" title={tr("Upload notes and have your AI sort them into topics")} onClick={() => actions.sortUploads(null)}>
+            ⇪
           </button>
           <button className="icon-button" title={tr("New subject")} onClick={() => actions.newTopic("")}>
             ＋
@@ -447,6 +526,7 @@ export default function Sidebar({
           e.preventDefault();
           setMenu({ x: e.clientX, y: e.clientY, items: [
               { label: tr("New subject"), onClick: () => actions.newTopic("") },
+              { label: tr("✦ Upload notes and sort them…"), onClick: () => actions.sortUploads(null) },
               { label: tr("Add a shared topic…"), onClick: () => void actions.addSharedTopic() },
             ],
           });

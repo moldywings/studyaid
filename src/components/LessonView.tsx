@@ -16,6 +16,7 @@ import { DemoView, FigureView, ImageView } from "./LessonVisuals";
 import { ProblemCard, type ProblemProps } from "./Practice";
 import type { WorkspaceActions } from "./Workspace";
 
+import { byKind, isExamFile, KIND_ICON, kindLabel } from "../lib/kinds";
 import { tr, trc, N_ } from "../i18n";
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
@@ -1330,7 +1331,8 @@ export function StartLessonModal({
       .material(topic)
       .then((m) => {
         setMaterial(m);
-        setPicked(new Set(m.map((x) => x.path)));
+        // Exams and graded work are there to pick, not taught from by default.
+        setPicked(new Set(m.filter((x) => !isExamFile(x.path)).map((x) => x.path)));
         setRanges(Object.fromEntries(m.filter((x) => x.range).map((x) => [x.path, x.range!])));
       })
       .catch(() => setMaterial([]));
@@ -1353,6 +1355,44 @@ export function StartLessonModal({
       setBusy(false);
     }
   };
+  const renderSource = (m: Material) => {
+    const rel = (m.path.startsWith(`${topic}/`) ? m.path.slice(topic.length + 1) : m.path).replace(/(^|\/)Exams\/(My exams|Past exams|Worksheets)\//, "$1");
+    return (
+      <li key={m.path}>
+        <label>
+          <input
+            type="checkbox"
+            checked={picked.has(m.path)}
+            onChange={(e) =>
+              setPicked((p) => {
+                const n = new Set(p);
+                if (e.target.checked) n.add(m.path);
+                else n.delete(m.path);
+                return n;
+              })
+            }
+          />
+          <span>{m.kind === "pdf" ? "📕" : "📝"}</span>
+          <span className="lesson-source-name">{m.overview ? `${rel.replace(/\.md$/, "")} (overview)` : rel.replace(/\.md$/, "")}</span>
+          {m.kind === "pdf" && (
+            <span className="muted small">{m.pages ? `${m.pages} page${m.pages === 1 ? "" : "s"}` : tr("text not read yet: open it once")}</span>
+          )}
+        </label>
+        {m.kind === "pdf" && picked.has(m.path) && (
+          <label className="lesson-source-range" title={tr("The pages this topic is on, read first. Link them from the topic's overview to keep them.")}>
+            <span className="muted small">{tr("Pages")}</span>
+            <input
+              value={ranges[m.path] ?? ""}
+              placeholder="all"
+              aria-label={tr("Pages of {rel} to teach from", { rel })}
+              onChange={(e) => setRanges((r) => ({ ...r, [m.path]: e.target.value }))}
+            />
+          </label>
+        )}
+      </li>
+    );
+  };
+
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal ai-modal start-lesson" role="dialog" aria-label={tr("Learn with the tutor")}>
@@ -1408,44 +1448,16 @@ export function StartLessonModal({
                   <span className="muted small">{tr("The tutor starts from these and cites their pages; it only goes beyond them where they don't cover something.")}</span>
                 </div>
                 <ul>
-                  {material.map((m) => {
-                    const rel = m.path.startsWith(`${topic}/`) ? m.path.slice(topic.length + 1) : m.path;
-                    return (
-                      <li key={m.path}>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={picked.has(m.path)}
-                            onChange={(e) =>
-                              setPicked((p) => {
-                                const n = new Set(p);
-                                if (e.target.checked) n.add(m.path);
-                                else n.delete(m.path);
-                                return n;
-                              })
-                            }
-                          />
-                          <span>{m.kind === "pdf" ? "📕" : "📝"}</span>
-                          <span className="lesson-source-name">{m.overview ? `${rel.replace(/\.md$/, "")} (overview)` : rel.replace(/\.md$/, "")}</span>
-                          {m.kind === "pdf" && (
-                            <span className="muted small">{m.pages ? `${m.pages} page${m.pages === 1 ? "" : "s"}` : tr("text not read yet: open it once")}</span>
-                          )}
-                        </label>
-                        {m.kind === "pdf" && picked.has(m.path) && (
-                          <label className="lesson-source-range" title={tr("The pages this topic is on, read first. Link them from the topic's overview to keep them.")}>
-                            <span className="muted small">{tr("Pages")}</span>
-                            <input
-                              value={ranges[m.path] ?? ""}
-                              placeholder="all"
-                              aria-label={tr("Pages of {rel} to teach from", { rel })}
-                              onChange={(e) => setRanges((r) => ({ ...r, [m.path]: e.target.value }))}
-                            />
-                          </label>
-                        )}
-                      </li>
-                    );
-                  })}
+                  {material.filter((m) => m.kind !== "pdf").map(renderSource)}
                 </ul>
+                {byKind(material.filter((m) => m.kind === "pdf"), (m) => m.group).map(({ kind, items }) => (
+                  <div key={kind} className="lesson-source-group">
+                    <div className="lesson-source-group-head muted small">
+                      {KIND_ICON[kind]} {kindLabel(kind)}
+                    </div>
+                    <ul>{items.map(renderSource)}</ul>
+                  </div>
+                ))}
               </div>
             )}
             {material && material.length === 0 && (

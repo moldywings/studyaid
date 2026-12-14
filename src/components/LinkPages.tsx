@@ -9,15 +9,16 @@ import type { TreeNode } from "../lib/types";
 import { useDialogs } from "./Dialogs";
 import type { WorkspaceActions } from "./Workspace";
 
+import { byKind, kindLabel } from "../lib/kinds";
 import { tr } from "../i18n";
 const HEADING = "## Textbook pages";
 
-function walk(nodes: TreeNode[], topics: { path: string; depth: number; name: string }[], pdfs: string[], depth = 0) {
+function walk(nodes: TreeNode[], topics: { path: string; depth: number; name: string }[], pdfs: TreeNode[], depth = 0) {
   for (const n of nodes) {
     if (n.kind === "topic") {
       topics.push({ path: n.path, name: n.name, depth });
       walk(n.children, topics, pdfs, depth + 1);
-    } else if (n.kind === "pdf") pdfs.push(n.path);
+    } else if (n.kind === "pdf") pdfs.push(n);
   }
 }
 
@@ -67,11 +68,13 @@ export function LinkPagesModal({
   useEffect(() => {
     api.tree().then(setTree, () => setTree([]));
   }, []);
-  const { topics, pdfs } = useMemo(() => {
+  const { topics, pdfs, groups } = useMemo(() => {
     const topics: { path: string; depth: number; name: string }[] = [];
-    const pdfs: string[] = [];
-    walk(tree ?? [], topics, pdfs);
-    return { topics, pdfs };
+    const nodes: TreeNode[] = [];
+    walk(tree ?? [], topics, nodes);
+    // Textbooks first, then the other kinds, each in its own group.
+    const groups = byKind(nodes, (n) => n.group);
+    return { topics, pdfs: groups.flatMap((g) => g.items.map((n) => n.path)), groups };
   }, [tree]);
   useEffect(() => {
     if (!topic && initialPdf) setTopic(initialPdf.split("/").slice(0, -1).join("/"));
@@ -132,10 +135,14 @@ export function LinkPagesModal({
             <label>
               <span>{tr("Textbook")}</span>
               <select value={pdf} onChange={(e) => setPdf(e.target.value)} aria-label={tr("Textbook")}>
-                {pdfs.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
+                {groups.map((g) => (
+                  <optgroup key={g.kind} label={kindLabel(g.kind)}>
+                    {g.items.map((n) => (
+                      <option key={n.path} value={n.path}>
+                        {n.path}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </label>

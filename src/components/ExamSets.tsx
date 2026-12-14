@@ -94,8 +94,9 @@ export function ExamsHome({ tree, actions }: { tree: TreeNode[]; actions: Worksp
 
   if (error) return <div className="empty-state"><p className="ai-error">{error}</p></div>;
   if (!sets) return null;
-  const mine = sets.filter((s) => s.group === "mine");
-  const past = sets.filter((s) => s.group === "past");
+  const mine = sets.filter((s) => s.group === "mine" && !s.graded);
+  const past = sets.filter((s) => s.group === "past" && !s.graded);
+  const graded = sets.filter((s) => s.graded);
   const generated = runs.filter((r) => !r.exam);
   const shown = showAll ? generated : generated.slice(0, 8);
   const hasTopics = tree.some((n) => n.kind === "topic");
@@ -125,6 +126,23 @@ export function ExamsHome({ tree, actions }: { tree: TreeNode[]; actions: Worksp
         ) : (
           <p className="muted small">{tr("Quizzes and exams you upload, with their answer keys, are kept here.")}</p>
         )}
+      </section>
+
+      <section>
+        <details className="exam-folder" open={graded.length > 0 && graded.length <= 5}>
+          <summary>
+            <span className="exam-folder-icon">✅</span> {" "}{tr("Graded work")}{" "}<span className="muted">({graded.length})</span>
+          </summary>
+          {graded.length ? (
+            <ul className="exam-list">
+              {graded.map((s) => (
+                <ExamRow key={s.path} set={s} actions={actions} />
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small">{tr("Your marked exams and worksheets, uploaded so the AI can find what you got wrong. Tick \"This is my graded work\" when you upload one.")}</p>
+          )}
+        </details>
       </section>
 
       <section>

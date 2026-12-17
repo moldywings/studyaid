@@ -1393,6 +1393,96 @@ function layoutPlan(plan: PlanStep[]) {
   return { width, height, pos };
 }
 
+/** Notes in a folder of the topic, with the folders inside it. */
+type SourceFolder = { name: string; path: string; notes: Material[]; folders: SourceFolder[] };
+
+/** Groups a topic's notes by the folders they sit in (relative to the topic). */
+function noteFolders(notes: Material[], relOf: (m: Material) => string): SourceFolder {
+  const root: SourceFolder = { name: "", path: "", notes: [], folders: [] };
+  for (const m of notes) {
+    const parts = relOf(m).split("/");
+    let at = root;
+    for (const part of parts.slice(0, -1)) {
+      const path = at.path ? `${at.path}/${part}` : part;
+      let next = at.folders.find((f) => f.name === part);
+      if (!next) {
+        next = { name: part, path, notes: [], folders: [] };
+        at.folders.push(next);
+      }
+      at = next;
+    }
+    at.notes.push(m);
+  }
+  const sort = (f: SourceFolder) => {
+    f.folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    f.folders.forEach(sort);
+  };
+  sort(root);
+  return root;
+}
+
+function folderPaths(f: SourceFolder): string[] {
+  return [...f.notes.map((m) => m.path), ...f.folders.flatMap(folderPaths)];
+}
+
+/** The topic's notes, with notes in folders (like Glossary) under a folder you can open, close and tick as a whole. */
+function SourceTree({
+  folders,
+  picked,
+  onSetMany,
+  renderSource,
+}: {
+  folders: SourceFolder;
+  picked: Set<string>;
+  onSetMany: (paths: string[], on: boolean) => void;
+  renderSource: (m: Material) => React.ReactElement;
+}) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const renderFolder = (f: SourceFolder, depth: number): React.ReactElement => {
+    const all = folderPaths(f);
+    const count = all.filter((p) => picked.has(p)).length;
+    const isOpen = open.has(f.path);
+    return (
+      <li key={`dir:${f.path}`} className="lesson-source-folder">
+        <div className="lesson-source-folder-row">
+          <button
+            type="button"
+            className={`tree-caret${isOpen ? " is-open" : ""}`}
+            aria-label={isOpen ? tr("Collapse") : tr("Expand")}
+            aria-expanded={isOpen}
+            onClick={() =>
+              setOpen((s) => {
+                const n = new Set(s);
+                if (n.has(f.path)) n.delete(f.path);
+                else n.add(f.path);
+                return n;
+              })
+            }
+          >
+            ›
+          </button>
+          <label>
+            <input
+              type="checkbox"
+              checked={count > 0 && count === all.length}
+              ref={(el) => {
+                if (el) el.indeterminate = count > 0 && count < all.length;
+              }}
+              onChange={() => onSetMany(all, count < all.length)}
+            />
+            <span>📁</span>
+            <span className="lesson-source-name">{f.name}</span>
+            <span className="muted small">{tr("{count} of {total}", { count, total: all.length })}</span>
+          </label>
+        </div>
+        {isOpen && <ul className="lesson-source-folder-items">{renderItems(f, depth + 1)}</ul>}
+      </li>
+    );
+  };
+  const renderItems = (f: SourceFolder, depth: number) => [...f.notes.map(renderSource), ...f.folders.map((c) => renderFolder(c, depth))];
+  return <ul>{renderItems(folders, 0)}</ul>;
+}
+
 /** Asks what to learn in a topic, then starts the lesson. */
 export function StartLessonModal({
   topic,
@@ -1450,8 +1540,18 @@ export function StartLessonModal({
       setBusy(false);
     }
   };
+  const relOf = (m: Material) => (m.path.startsWith(`${topic}/`) ? m.path.slice(topic.length + 1) : m.path);
+  const setMany = (paths: string[], on: boolean) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      for (const x of paths) {
+        if (on) n.add(x);
+        else n.delete(x);
+      }
+      return n;
+    });
   const renderSource = (m: Material) => {
-    const rel = (m.path.startsWith(`${topic}/`) ? m.path.slice(topic.length + 1) : m.path).replace(/(^|\/)Exams\/(My exams|Past exams|Worksheets)\//, "$1");
+    const rel = (m.kind === "pdf" ? relOf(m) : relOf(m).split("/").pop()!).replace(/(^|\/)Exams\/(My exams|Past exams|Worksheets)\//, "$1");
     return (
       <li key={m.path}>
         <label>
@@ -1542,9 +1642,12 @@ export function StartLessonModal({
                   <span>{tr("Teach from")}</span>
                   <span className="muted small">{tr("The tutor starts from these and cites their pages; it only goes beyond them where they don't cover something.")}</span>
                 </div>
-                <ul>
-                  {material.filter((m) => m.kind !== "pdf").map(renderSource)}
-                </ul>
+                <SourceTree
+                  folders={noteFolders(material.filter((m) => m.kind !== "pdf"), relOf)}
+                  picked={picked}
+                  onSetMany={setMany}
+                  renderSource={renderSource}
+                />
                 {byKind(material.filter((m) => m.kind === "pdf"), (m) => m.group).map(({ kind, items }) => (
                   <div key={kind} className="lesson-source-group">
                     <div className="lesson-source-group-head muted small">

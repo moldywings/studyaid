@@ -386,9 +386,22 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
         </div>
         <DollarInput value={draft.dailyLimit} min={0} optional onCommit={(v) => save({ ...draft, dailyLimit: v && v > 0 ? v : null })} />
       </div>
+      <label className="setting">
+        <div>
+          <div className="setting-name">{tr("Pause when a request repeats")}</div>
+          <div className="setting-desc">
+            {tr("Pause AI if the same request is sent several times in a row, in case something is stuck in a loop. Long assistant tasks can trip it, and the assistant's Stop button already ends a task, so it's off unless you want it.")}</div>
+        </div>
+        <input
+          type="checkbox"
+          checked={!!draft.pauseOnRepeat}
+          onChange={(e) => void save({ ...draft, pauseOnRepeat: e.target.checked })}
+          aria-label={tr("Pause when a request repeats")}
+        />
+      </label>
       {guide && <p className="muted small">{tr("Backstop: {backstop}", { backstop: tr(guide.backstop) })}</p>}
       <p className="muted small">
-        {tr("Spending is counted from the usage your provider reports for each request. Requests are also limited to a set size, to 12 a minute and to 2 automatic retries, and AI pauses itself if the same request keeps repeating.")}</p>
+        {tr("Spending is counted from the usage your provider reports for each request. Requests are also limited to a set size, to 12 a minute and to 2 automatic retries.")}</p>
     </div>
   );
 }

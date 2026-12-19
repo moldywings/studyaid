@@ -1162,7 +1162,7 @@ const CLAUDE_PRICES: Record<string, { input: number; output: number }> = {
   "claude-opus-5-5": { input: 4, output: 20 },
 };
 
-let aiSettings: AiSettings = { provider: null, baseUrl: "", fastModel: "", smartModel: "", monthlyCap: 5, dailyLimit: null, prices: {}, tutor: { ...DEFAULT_TUTOR } };
+let aiSettings: AiSettings = { provider: null, baseUrl: "", fastModel: "", smartModel: "", monthlyCap: 5, dailyLimit: null, pauseOnRepeat: false, prices: {}, tutor: { ...DEFAULT_TUTOR } };
 const aiKeys = new Map<ProviderKind, string>();
 let aiSpent = 0;
 let aiPaused: string | null = null;
@@ -1240,6 +1240,7 @@ const aiCommands: Record<string, (a: any) => unknown> = {
   },
   ai_save_settings: ({ ai }: { ai: AiSettings }) => {
     aiSettings = ai;
+    if (!ai.pauseOnRepeat) aiPaused = null;
   },
   ai_set_key: ({ provider, key }: { provider: ProviderKind; key: string }) => {
     if (!key.trim()) fail("Paste a key first.");

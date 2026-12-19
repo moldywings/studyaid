@@ -35,6 +35,8 @@ export interface DrawNode {
   circle?: boolean;
   /** The circle this dot is drawn inside, if any. */
   within?: string | null;
+  /** A folded circle: one dot for everything inside it, with how many dots that is. */
+  folded?: number;
 }
 
 export interface DrawEdge {
@@ -342,7 +344,7 @@ export class GraphRenderer {
     };
     const chains = new Map(this.nodes.map((n) => [n.id, chain(n)]));
     // What's in a circle keeps together, around its middle.
-    const pull = Math.max(alpha, 0.1) * 0.12;
+    const pull = Math.max(alpha, 0.1) * 0.06;
     for (const n of this.nodes) {
       const g = !n.circle && n.within ? this.rings.get(n.within) : undefined;
       if (!g) continue;
@@ -414,7 +416,7 @@ export class GraphRenderer {
   /** Forgets every position and lays the graph out again. */
   relayout() {
     const groups = [...this.groups.values()];
-    const nodes: DrawNode[] = this.nodes.map(({ id, name, kind, group, color, r, level, circle, within }) => ({ id, name, kind, group, color, r, level, circle, within }));
+    const nodes: DrawNode[] = this.nodes.map(({ id, name, kind, group, color, r, level, circle, within, folded }) => ({ id, name, kind, group, color, r, level, circle, within, folded }));
     const edges: DrawEdge[] = this.links.map((l) => ({ source: (l.source as SimNode).id, target: (l.target as SimNode).id, kind: l.kind, weight: l.weight, label: l.label }));
     this.nodes = [];
     this.setData(nodes, edges, groups, new Map(), { fit: true, propNames: this.propNamesByZoom ? "zoom" : "hover" });
@@ -1027,6 +1029,26 @@ export class GraphRenderer {
         ctx.arc(n.x!, n.y!, halo, 0, Math.PI * 2);
         ctx.fill();
       }
+      if (n.folded !== undefined) {
+        // A folded circle: see-through, ringed, with how much is inside it.
+        const [R, G, B] = rgb(paint(n.color));
+        ctx.globalAlpha = faded ? 0.25 : 1;
+        ctx.fillStyle = `rgba(${R},${G},${B},0.22)`;
+        ctx.beginPath();
+        ctx.arc(n.x!, n.y!, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = n.id === this.selected || n.id === this.hover ? accent : `rgb(${R},${G},${B})`;
+        ctx.lineWidth = 1.6 / k;
+        ctx.stroke();
+        if (r * k > 9) {
+          ctx.fillStyle = css("--text");
+          ctx.font = `600 ${Math.min(r * 0.8, 13 / k)}px ${css("--font-ui")}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(n.folded), n.x!, n.y!);
+        }
+        continue;
+      }
       ctx.globalAlpha = faded ? 0.15 : 1;
       ctx.fillStyle = n.id === this.selected ? accent : paint(n.color);
       ctx.beginPath();
@@ -1066,18 +1088,64 @@ export class GraphRenderer {
       ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * cx, dpr * cy);
     }
 
-    // Dot names. The one in focus is drawn last, over the others, with an
-    // outline in the background color so it reads even in a crowd.
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
+    // Names. A name that would cover one already placed is left out, so
+    // what shows is always readable: the one in focus goes first, then the
+    // circles' names, then what's next to the focus, then the most
+    // important dots (topics before notes, bigger and better linked first).
+    // A left-out name shows when you zoom in or point at its dot.
     const text = css("--text");
-    let focused: SimNode | null = null;
+    const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    const gap = 2 / k;
+    const fits = (x0: number, y0: number, x1: number, y1: number) => {
+      for (const b of placed) if (x0 < b.x1 + gap && x1 > b.x0 - gap && y0 < b.y1 + gap && y1 > b.y0 - gap) return false;
+      placed.push({ x0, y0, x1, y1 });
+      return true;
+    };
+    const view = { x0: -cx / k, y0: -cy / k, x1: (w - cx) / k, y1: (h - cy) / k };
+    const onScreen = (x: number, y: number, pad: number) => x > view.x0 - pad && x < view.x1 + pad && y > view.y0 - pad && y < view.y1 + pad;
+    const dotFont = (12 * S.display.labelSize * zoomFeel) / k;
+    const focusFont = (14 * S.display.labelSize * zoomFeel) / k;
+    const ringFont = (13 * S.display.labelSize) / k;
+    const nameY = (n: SimNode) => n.y! + n.r * dot + 3 / k;
+
+    const focused = focus ? this.byId.get(focus) : undefined;
+    if (focused && !focused.circle) {
+      ctx.font = `600 ${focusFont}px ${font}`;
+      const tw = ctx.measureText(focused.name).width;
+      placed.push({ x0: focused.x! - tw / 2, y0: nameY(focused), x1: focused.x! + tw / 2, y1: nameY(focused) + focusFont * 1.2 });
+    }
+
+    // Circle names, along the top of each circle (outer circles first).
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.font = `600 ${ringFont}px ${font}`;
+    for (const [id, g] of [...this.rings].sort((a, b) => a[1].depth - b[1].depth)) {
+      const n = this.byId.get(id)!;
+      const y = g.y - g.R - 3 / k;
+      const tw = ctx.measureText(n.name).width;
+      if (!onScreen(g.x, y, tw) || (!fits(g.x - tw / 2, y - ringFont * 1.2, g.x + tw / 2, y) && id !== focus)) continue;
+      ctx.globalAlpha = near.size > 0 && !near.has(id) ? 0.3 : 1;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 3 / k;
+      ctx.strokeStyle = css("--bg");
+      ctx.strokeText(n.name, g.x, y);
+      ctx.fillStyle = id === focus ? text : paint(n.color);
+      ctx.fillText(n.name, g.x, y);
+    }
+
+    // Dot names.
+    ctx.textBaseline = "top";
+    const degree = new Map<string, number>();
+    for (const l of this.links) {
+      const a = (l.source as SimNode).id;
+      const b = (l.target as SimNode).id;
+      degree.set(a, (degree.get(a) ?? 0) + 1);
+      degree.set(b, (degree.get(b) ?? 0) + 1);
+    }
+    const RANK: Record<string, number> = { topic: 0, idea: 1, prop: 2, note: 3, file: 3 };
+    const named: { n: SimNode; a: number; near: boolean }[] = [];
     for (const n of this.nodes) {
-      if (n.circle) continue;
-      if (n.id === focus) {
-        focused = n;
-        continue;
-      }
+      if (n.circle || n.id === focus) continue;
       // A kind whose names are turned off keeps its dots, and only names
       // the one under the mouse (or selected).
       if (!S.names[n.kind === "note" ? "file" : n.kind]) continue;
@@ -1089,31 +1157,32 @@ export class GraphRenderer {
       // hover, not by zoom; in the learned graph they're named like the rest.
       const zoomed = n.kind === "prop" && !this.propNamesByZoom ? 0 : nameAlpha;
       const a = faded ? Math.min(0.15, zoomed) : always ? 1 : zoomed;
-      if (a < 0.02) continue;
+      if (a < 0.02 || !onScreen(n.x!, n.y!, 200 / k)) continue;
+      named.push({ n, a, near: near.has(n.id) });
+    }
+    named.sort(
+      (p, q) =>
+        Number(q.near) - Number(p.near) ||
+        RANK[p.n.kind] - RANK[q.n.kind] ||
+        q.n.r - p.n.r ||
+        (degree.get(q.n.id) ?? 0) - (degree.get(p.n.id) ?? 0) ||
+        (p.n.id < q.n.id ? -1 : 1),
+    );
+    ctx.font = `${dotFont}px ${font}`;
+    ctx.fillStyle = text;
+    for (const { n, a } of named) {
+      const y = nameY(n);
+      const tw = ctx.measureText(n.name).width;
+      if (!fits(n.x! - tw / 2, y, n.x! + tw / 2, y + dotFont * 1.2)) continue;
       ctx.globalAlpha = a;
-      ctx.fillStyle = text;
-      ctx.font = `${(12 * S.display.labelSize * zoomFeel) / k}px ${font}`;
-      ctx.fillText(n.name, n.x!, n.y! + n.r * dot + 3 / k);
+      ctx.fillText(n.name, n.x!, y);
     }
-    // Circle names, along the top of each circle, always shown.
-    ctx.textBaseline = "bottom";
-    for (const [id, g] of this.rings) {
-      const n = this.byId.get(id)!;
-      ctx.globalAlpha = near.size > 0 && !near.has(id) ? 0.3 : 1;
-      ctx.font = `600 ${(13 * S.display.labelSize) / k}px ${font}`;
-      ctx.lineJoin = "round";
-      ctx.lineWidth = 3 / k;
-      ctx.strokeStyle = css("--bg");
-      ctx.strokeText(n.name, g.x, g.y - g.R - 3 / k);
-      ctx.fillStyle = id === focus ? text : paint(n.color);
-      ctx.fillText(n.name, g.x, g.y - g.R - 3 / k);
-    }
-    ctx.textBaseline = "top";
-    if (focused) {
+
+    if (focused && !focused.circle) {
       const n = focused;
-      const y = n.y! + n.r * dot + 3 / k;
+      const y = nameY(n);
       ctx.globalAlpha = 1;
-      ctx.font = `600 ${(14 * S.display.labelSize * zoomFeel) / k}px ${font}`;
+      ctx.font = `600 ${focusFont}px ${font}`;
       ctx.lineJoin = "round";
       ctx.lineWidth = 4 / k;
       ctx.strokeStyle = css("--bg");

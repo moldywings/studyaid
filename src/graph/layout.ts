@@ -31,6 +31,8 @@ export interface LayoutNode extends SimulationNodeDatum {
   level: number;
   /** A topic drawn as a circle around what's inside it. */
   circle?: boolean;
+  /** The circle this dot is in, if any. */
+  within?: string | null;
 }
 
 export interface LayoutLink extends SimulationLinkDatum<LayoutNode> {
@@ -124,6 +126,10 @@ export function levels(ids: readonly string[], lines: readonly { source: string;
 /** How hard each kind of dot pushes others away, relative to a topic. */
 const PUSH: Record<GraphNodeKind, number> = { topic: 1, idea: 0.55, prop: 0.4, note: 0.3, file: 0.3 };
 
+/** How much harder dots inside a circle push, and the room kept around them. */
+const INSIDE_PUSH = 1.8;
+const INSIDE_ROOM = 12;
+
 /** A pull toward the middle of each dot's group. */
 function groupForce(strength: number) {
   let nodes: LayoutNode[] = [];
@@ -167,9 +173,11 @@ export function applyForces(sim: Simulation<LayoutNode, LayoutLink>, links: Layo
         .distance((l) => lengthOf(l.kind))
         .strength((l) => pullOf(l.kind)),
     )
-    // A topic drawn as a circle sits in the middle of what's inside it, so it doesn't push.
-    .force("charge", forceManyBody<LayoutNode>().strength((n) => (n.circle ? 0 : -p.repulsion * PUSH[n.kind])).distanceMax(900))
-    .force("collide", forceCollide<LayoutNode>((n) => n.r * dotSize + 3))
+    // A topic drawn as a circle sits in the middle of what's inside it, so
+    // it doesn't push. Dots inside a circle push harder and keep more space
+    // around them, so the circle grows rather than packing them in.
+    .force("charge", forceManyBody<LayoutNode>().strength((n) => (n.circle ? 0 : -p.repulsion * PUSH[n.kind] * (n.within ? INSIDE_PUSH : 1))).distanceMax(900))
+    .force("collide", forceCollide<LayoutNode>((n) => n.r * dotSize + (n.within ? INSIDE_ROOM : 3)))
     .force("group", groupForce(p.groupPull));
   const maxLevel = Math.max(0, ...sim.nodes().map((n) => n.level));
   const pull = o.strength * 0.25;

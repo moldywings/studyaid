@@ -1867,6 +1867,8 @@ const ja: Record<string, string> = {
   "Unmark as topic": "トピックのマークを外す",
   "Show it as a dot in the graph again": "グラフで再び点として表示します",
   "Show it in the graph as a circle around everything inside it": "グラフで、中にあるものすべてを囲む円として表示します",
+  "Fold the circle": "円をたたむ",
+  "Open the circle": "円を開く",
 };
 
 export default ja;

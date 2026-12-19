@@ -29,6 +29,8 @@ export interface LayoutNode extends SimulationNodeDatum {
   r: number;
   group: string | null;
   level: number;
+  /** A topic drawn as a circle around what's inside it. */
+  circle?: boolean;
 }
 
 export interface LayoutLink extends SimulationLinkDatum<LayoutNode> {
@@ -165,7 +167,8 @@ export function applyForces(sim: Simulation<LayoutNode, LayoutLink>, links: Layo
         .distance((l) => lengthOf(l.kind))
         .strength((l) => pullOf(l.kind)),
     )
-    .force("charge", forceManyBody<LayoutNode>().strength((n) => -p.repulsion * PUSH[n.kind]).distanceMax(900))
+    // A topic drawn as a circle sits in the middle of what's inside it, so it doesn't push.
+    .force("charge", forceManyBody<LayoutNode>().strength((n) => (n.circle ? 0 : -p.repulsion * PUSH[n.kind])).distanceMax(900))
     .force("collide", forceCollide<LayoutNode>((n) => n.r * dotSize + 3))
     .force("group", groupForce(p.groupPull));
   const maxLevel = Math.max(0, ...sim.nodes().map((n) => n.level));

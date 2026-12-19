@@ -1862,6 +1862,10 @@ const ja: Record<string, string> = {
   "Learned": "学んだこと",
   "The ideas taught in your lessons, in their topics, and the chains they make": "レッスンで教わったアイデアを、トピックごとに、そのつながりとともに表示",
   "in topic": "トピック内",
+  "Mark as topic": "トピックとしてマーク",
+  "Unmark as topic": "トピックのマークを外す",
+  "Show it as a dot in the graph again": "グラフで再び点として表示します",
+  "Show it in the graph as a circle around everything inside it": "グラフで、中にあるものすべてを囲む円として表示します",
 };
 
 export default ja;

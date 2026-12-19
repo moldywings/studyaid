@@ -519,13 +519,23 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       shown.nodes.map((n) => n.id),
       shown.edges.filter((e) => isLevelLine(e.kind, lvFrom)),
     );
+    // Topics marked as circles: each dot sits in the nearest marked topic
+    // it's inside (a taught idea in the circle of its topic, too).
+    const parentOf = new Map((full?.nodes ?? []).map((n) => [n.id, n.parent]));
+    const circles = new Set(shown.nodes.filter((n) => n.kind === "topic" && n.circle).map((n) => n.id));
+    const withinOf = (n: GraphNode): string | null => {
+      for (let p = n.parent; p; p = parentOf.get(p) ?? null) if (circles.has(p)) return p;
+      return null;
+    };
     const nodes: DrawNode[] = shown.nodes.map((n) => ({
       id: n.id,
       name: n.name,
       kind: n.kind,
       group: groupOf(n),
       level: lv.get(n.id) ?? 0,
-      r: radius(n),
+      circle: circles.has(n.id),
+      within: circles.size ? withinOf(n) : null,
+      r: circles.has(n.id) ? 2 : radius(n),
       color:
         prefs.color === "known" && n.kind === "topic"
           ? knownColor(knownness(weak, n.id), (v) => v)
@@ -543,7 +553,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     }));
     const edges: DrawEdge[] = shown.edges.map((e) => ({ source: e.source, target: e.target, kind: e.kind, weight: e.weight, label: e.label }));
     return { nodes, edges, groups };
-  }, [shown, settings.groups.by, settings.orientation.levels, prefs.color, weak, subjectColor]);
+  }, [shown, full, settings.groups.by, settings.orientation.levels, prefs.color, weak, subjectColor]);
 
   // ---- The engine ----
 
@@ -703,6 +713,9 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
           },
         },
         { label: tr("Prerequisite view"), onClick: () => actions.prereqView(n.id) },
+        n.circle
+          ? { label: tr("Unmark as topic"), hint: tr("Show it as a dot in the graph again"), onClick: () => markCircle(n.id, false) }
+          : { label: tr("Mark as topic"), hint: tr("Show it in the graph as a circle around everything inside it"), onClick: () => markCircle(n.id, true) },
         "separator",
         { label: tr("Review prerequisites…"), onClick: () => actions.reviewPrereqs(n.id) },
       );
@@ -737,6 +750,12 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
         });
     },
   };
+
+  const markCircle = (topic: string, on: boolean) =>
+    void api
+      .setTopicCircle(topic, on)
+      .then(() => actions.refresh())
+      .catch((e) => d.toast(String(e?.message ?? e), true));
 
   const relayout = () => {
     savedBy.current[engineView.current] = new Map();

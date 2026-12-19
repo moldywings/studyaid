@@ -450,6 +450,13 @@ fn set_file_kind(state: State<AppState>, path: String, kind: Option<String>) -> 
     with_vault(&state, |v| v.set_file_kind(&path, kind))
 }
 
+/// Marks a topic to show as a circle around what's inside it in the graph,
+/// or as a dot again.
+#[tauri::command]
+fn set_topic_circle(state: State<AppState>, topic: String, on: bool) -> CmdResult<()> {
+    with_vault(&state, |v| v.set_topic_circle(&topic, on))
+}
+
 /// Kinds of files that can be read before they're sorted into the library.
 const SORTABLE: &[&str] = &["pdf", "md", "txt", "docx", "pptx", "png", "jpg", "jpeg", "gif", "webp"];
 
@@ -987,6 +994,7 @@ pub fn run() {
             set_order,
             import_files,
             set_file_kind,
+            set_topic_circle,
             read_picked_file,
             resolve_link,
             open_in_system,

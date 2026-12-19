@@ -58,6 +58,8 @@ interface Prefs {
   folders: string[];
   /** Which panel sections are open. */
   open: string[];
+  /** Topic circles opened up; the rest start folded into one dot. */
+  unfolded: string[];
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -71,13 +73,14 @@ const DEFAULT_PREFS: Prefs = {
   panel: true,
   folders: [],
   open: ["show", "names", "color"],
+  unfolded: [],
 };
 
 function loadPrefs(): Prefs {
   try {
     const p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") };
     delete p.taught;
-    return { ...p, view: p.view === "learned" ? "learned" : "material", folders: Array.isArray(p.folders) ? p.folders : [], open: Array.isArray(p.open) ? p.open : DEFAULT_PREFS.open };
+    return { ...p, view: p.view === "learned" ? "learned" : "material", folders: Array.isArray(p.folders) ? p.folders : [], open: Array.isArray(p.open) ? p.open : DEFAULT_PREFS.open, unfolded: Array.isArray(p.unfolded) ? p.unfolded : [] };
   } catch {
     return DEFAULT_PREFS;
   }
@@ -519,23 +522,38 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       shown.nodes.map((n) => n.id),
       shown.edges.filter((e) => isLevelLine(e.kind, lvFrom)),
     );
-    // Topics marked as circles: each dot sits in the nearest marked topic
-    // it's inside (a taught idea in the circle of its topic, too).
+    // Topics marked as circles: each dot sits in the nearest open circle
+    // it's inside (a taught idea in the circle of its topic, too). A folded
+    // circle is one dot, standing in for everything inside it, with its
+    // lines. While searching, every circle is open so matches can show.
     const parentOf = new Map((full?.nodes ?? []).map((n) => [n.id, n.parent]));
-    const circles = new Set(shown.nodes.filter((n) => n.kind === "topic" && n.circle).map((n) => n.id));
+    const marked = shown.nodes.filter((n) => n.kind === "topic" && n.circle).map((n) => n.id);
+    const folded = new Set(query.trim() ? [] : marked.filter((id) => !prefs.unfolded.includes(id)));
+    const circles = new Set(marked.filter((id) => !folded.has(id)));
     const withinOf = (n: GraphNode): string | null => {
       for (let p = n.parent; p; p = parentOf.get(p) ?? null) if (circles.has(p)) return p;
       return null;
     };
-    const nodes: DrawNode[] = shown.nodes.map((n) => ({
+    /** The outermost folded circle a dot is hidden in, if any. */
+    const hiddenIn = new Map<string, string>();
+    if (folded.size)
+      for (const n of shown.nodes) {
+        let rep: string | null = null;
+        for (let p = n.parent; p; p = parentOf.get(p) ?? null) if (folded.has(p)) rep = p;
+        if (rep) hiddenIn.set(n.id, rep);
+      }
+    const inside = new Map<string, number>();
+    for (const rep of hiddenIn.values()) inside.set(rep, (inside.get(rep) ?? 0) + 1);
+    const nodes: DrawNode[] = shown.nodes.filter((n) => !hiddenIn.has(n.id)).map((n) => ({
       id: n.id,
       name: n.name,
       kind: n.kind,
       group: groupOf(n),
       level: lv.get(n.id) ?? 0,
       circle: circles.has(n.id),
+      folded: folded.has(n.id) ? (inside.get(n.id) ?? 0) : undefined,
       within: circles.size ? withinOf(n) : null,
-      r: circles.has(n.id) ? 2 : radius(n),
+      r: circles.has(n.id) ? 2 : folded.has(n.id) ? Math.min(30, 9 + Math.sqrt(inside.get(n.id) ?? 0) * 2.4) : radius(n),
       color:
         prefs.color === "known" && n.kind === "topic"
           ? knownColor(knownness(weak, n.id), (v) => v)
@@ -551,9 +569,44 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       name: g.startsWith("s:") ? g.slice(2) : baseName(g.slice(2)),
       color: subjectColor(g.startsWith("s:") ? g.slice(2) : (subjectOf.get(g.slice(2)) ?? g.slice(2).split("/")[0])),
     }));
-    const edges: DrawEdge[] = shown.edges.map((e) => ({ source: e.source, target: e.target, kind: e.kind, weight: e.weight, label: e.label }));
-    return { nodes, edges, groups };
-  }, [shown, full, settings.groups.by, settings.orientation.levels, prefs.color, weak, subjectColor]);
+    // Lines to dots in a folded circle go to the folded circle instead.
+    const merged = new Map<string, DrawEdge>();
+    for (const e of shown.edges) {
+      const source = hiddenIn.get(e.source) ?? e.source;
+      const target = hiddenIn.get(e.target) ?? e.target;
+      if (source === target) continue;
+      const key = `${source}|${target}|${e.kind}`;
+      const had = merged.get(key);
+      if (had) had.weight += e.weight;
+      else merged.set(key, { source, target, kind: e.kind, weight: e.weight, label: hiddenIn.size && (source !== e.source || target !== e.target) ? undefined : e.label });
+    }
+    const edges = [...merged.values()];
+    return { nodes, edges, groups, hiddenIn };
+  }, [shown, full, query, prefs.unfolded, settings.groups.by, settings.orientation.levels, prefs.color, weak, subjectColor]);
+
+  /** Opens a folded circle, with what's inside it starting where the folded dot is. */
+  const unfoldCircle = (id: string) => {
+    keepPositions();
+    const saved = savedBy.current[engineView.current];
+    const at = saved.get(id);
+    const inner = [...(drawn?.hiddenIn ?? [])].filter(([, rep]) => rep === id).map(([n]) => n);
+    const known = inner.map((n) => saved.get(n)).filter((p): p is Pt => !!p);
+    if (at && known.length) {
+      const mx = known.reduce((t, p) => t + p.x, 0) / known.length;
+      const my = known.reduce((t, p) => t + p.y, 0) / known.length;
+      for (const n of inner) {
+        const p = saved.get(n);
+        if (p) saved.set(n, { x: p.x - mx + at.x, y: p.y - my + at.y });
+      }
+    }
+    setCard(null);
+    setPrefs({ unfolded: [...prefs.unfolded.filter((x) => x !== id), id] });
+  };
+  const foldCircle = (id: string) => {
+    setCard(null);
+    setSelected(null);
+    setPrefs({ unfolded: prefs.unfolded.filter((x) => x !== id && !within(x, id)) });
+  };
 
   // ---- The engine ----
 
@@ -713,6 +766,13 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
           },
         },
         { label: tr("Prerequisite view"), onClick: () => actions.prereqView(n.id) },
+        ...(n.circle
+          ? [
+              drawn?.nodes.some((x) => x.id === n.id && x.folded !== undefined)
+                ? { label: tr("Open the circle"), onClick: () => unfoldCircle(n.id) }
+                : { label: tr("Fold the circle"), onClick: () => foldCircle(n.id) },
+            ]
+          : []),
         n.circle
           ? { label: tr("Unmark as topic"), hint: tr("Show it as a dot in the graph again"), onClick: () => markCircle(n.id, false) }
           : { label: tr("Mark as topic"), hint: tr("Show it in the graph as a circle around everything inside it"), onClick: () => markCircle(n.id, true) },
@@ -725,6 +785,8 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   handlers.current = {
     select: (id, at) => {
       setMenu(null);
+      // A click on a folded circle opens it up.
+      if (id && drawn?.nodes.some((n) => n.id === id && n.folded !== undefined)) return unfoldCircle(id);
       setSelected(id);
       if (id) showCard(id, at);
       else setCard(null);
@@ -941,6 +1003,10 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                   )}
                   <button className="small" onClick={() => actions.prereqView(cardNode.id)}>
                     {tr("Prerequisites")}</button>
+                  {cardNode.circle && (
+                    <button className="small" onClick={() => foldCircle(cardNode.id)}>
+                      {tr("Fold the circle")}</button>
+                  )}
                 </>
               )}
             </div>

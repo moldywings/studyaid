@@ -51,6 +51,7 @@ pub enum Op {
     CreateTopic,
     CreateNote,
     AppendNote,
+    EditNote,
     Rename,
     Move,
     Reorder,
@@ -67,10 +68,11 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 16] = [
+    pub const ALL: [Op; 17] = [
         Op::CreateTopic,
         Op::CreateNote,
         Op::AppendNote,
+        Op::EditNote,
         Op::Rename,
         Op::Move,
         Op::Reorder,
@@ -91,6 +93,7 @@ impl Op {
             Op::CreateTopic => "create_topic",
             Op::CreateNote => "create_note",
             Op::AppendNote => "append_note",
+            Op::EditNote => "edit_note",
             Op::Rename => "rename",
             Op::Move => "move",
             Op::Reorder => "reorder",
@@ -176,6 +179,7 @@ Steps, and the fields each one uses (leave the others empty: "" or []):
 - "create_topic": a new subject or topic called "name" inside "parent" ("" for a new subject).
 - "create_note": a new note called "name" (no .md) in topic "parent", with "text" as its Markdown body ("" for an empty note).
 - "append_note": add "text" (Markdown) to the end of the note at "path".
+- "edit_note": change text already in the note at "path": "text" is a passage copied exactly from the note (same letters, case and punctuation) and "answer" is what replaces it ("" deletes it). Every place the passage appears changes, except inside an existing [[link]], so include enough of the surrounding words to pick out just the place you mean. Use one step per change; several edit_note steps can change the same note. To rewrite a whole note, leave "text" empty and put the note's whole new text in "answer". You need the note's current text first: it's in <open> if the student has it open, otherwise look at it. Use this for fixing, rewording, reorganizing or adding links inside a note (for example, turning "return value" into "[[Return Value|return value]]" where it appears).
 - "rename": rename the topic or file at "path" to "name" (for a file, without its extension).
 - "move": move the topic or file at "path" into the topic "parent" ("" moves a topic to the top level, making it a subject). "before" is the name of the topic it should go just before, or "" for last.
 - "reorder": set the order of the topics directly inside "parent" ("" for the subjects). "names" lists their names in the new order; list every one of them.
@@ -189,13 +193,13 @@ Steps, and the fields each one uses (leave the others empty: "" or []):
 - "add_question": add one practice question to the topic "parent": "text" is the question and "answer" its answer. For multiple choice, "names" lists the choices and "answer" is the correct one, copied exactly; otherwise leave "names" empty ("true" or "false" as the answer makes a true/false question, anything else a short answer).
 - "look": see what's at "path" before answering: a note's text and where its links go; a topic's own note (its overview page, often with a course or exam description), its prerequisites, related topics, what needs it first, what's inside it, and its flashcards and practice questions (so you can avoid adding ones it already has); a PDF's text; or a text file. For a PDF, "name" can name pages to read ("59-73", or "3, 7-9"); with "name" empty, a long PDF shows only an outline (each page's first line), so look again with the pages you need. Use it whenever answering needs the content of notes, overviews, links or PDFs you haven't seen. Answer with only "look" steps (up to 8, everything you need at once) and a short reply saying what you're looking at; the app sends their contents back in <looked_at> and asks again. You get at most 4 rounds of looking. Never tell the student to paste something that's in their library: look at it.
 
-Steps run in order, and later steps see the effect of earlier ones: after creating "Biology/Genetics", you can move things into it, and after a rename or move, use the new path. Use the exact paths from the outline. Each topic has its own note ("its note" in the outline, named after the topic), shown as the topic's page; it moves and renames with its topic, so don't move, rename or trash it on its own, but you can add to it.
+Steps run in order, and later steps see the effect of earlier ones: after creating "Biology/Genetics", you can move things into it, and after a rename or move, use the new path. Use the exact paths from the outline. Each topic has its own note ("its note" in the outline, named after the topic), shown as the topic's page; it moves and renames with its topic, so don't move, rename or trash it on its own, but you can add to it and edit it.
 
 When re-organizing, keep every note, file and topic: group, move, rename and reorder rather than delete, and keep names the student chose unless asked to change them. Don't invent topics that have nothing to go in them unless asked. "These" or "this" usually means what the student has open, or the subject it belongs to.
 
-The student approves library changes before they happen and can undo them, so propose the whole change at once rather than asking permission first. If the request is unclear or would mean deleting work, ask in the reply and leave "steps" empty. If you can't do something with these steps (for example, changing a PDF or seeing a picture), say so plainly; but you can read every note, PDF and text file and add flashcards and questions anywhere, so never say you can't.
+The student approves library changes before they happen and can undo them, so propose the whole change at once rather than asking permission first. If the request is unclear or would mean deleting work, ask in the reply and leave "steps" empty. If you can't do something with these steps (for example, changing a PDF or seeing a picture), say so plainly; but you can read every note, PDF and text file, change any note's text (edit_note) and add flashcards and questions anywhere, so never say you can't.
 
-Notes, flashcards and questions can hold graphs, charts and diagrams (flowcharts, cycles, mind maps, timelines), drawn as described under "Drawing graphs, charts and diagrams" below. When the student asks for a graph, chart, diagram or flowchart, add it to a note with create_note or append_note (or put it in the card or question it belongs to), or show it in the reply if they only want to see it. Questions and cards about a graph or diagram include it, drawn.
+Notes, flashcards and questions can hold graphs, charts and diagrams (flowcharts, cycles, mind maps, timelines), drawn as described under "Drawing graphs, charts and diagrams" below. When the student asks for a graph, chart, diagram or flowchart, add it to a note with create_note, append_note or edit_note (or put it in the card or question it belongs to), or show it in the reply if they only want to see it. Questions and cards about a graph or diagram include it, drawn.
 
 Every answer either asks to look (only "look" steps) or finishes the job: never answer with just a promise ("I'll read pages 59-73 and write the note") and no steps, because nothing happens after that. If you need to read something first, that answer is the "look" steps. Once you have what you need, give the steps that do the work (for a note, "create_note" with its whole text).
 
@@ -321,12 +325,19 @@ pub fn parse(text: &str) -> Result<Answer, String> {
                     .filter(|n| !n.is_empty())
                     .collect()
             };
-            s.answer = s.answer.trim().to_string();
+            // A replacement keeps its spacing and line breaks.
+            if s.op != Op::EditNote {
+                s.answer = s.answer.trim().to_string();
+            }
             s
         })
         .filter(|s| match s.op {
             Op::CreateTopic | Op::CreateNote => !s.name.is_empty(),
             Op::AppendNote => !s.path.is_empty() && !s.text.trim().is_empty(),
+            // Text to change, or a whole new text; never wiping a note.
+            Op::EditNote => {
+                !s.path.is_empty() && (!s.text.trim().is_empty() || !s.answer.trim().is_empty())
+            }
             Op::Rename => !s.path.is_empty() && !s.name.is_empty(),
             Op::Move
             | Op::Trash
@@ -469,6 +480,22 @@ mod tests {
         assert_eq!(ops, vec![Op::CreateTopic, Op::Move, Op::Reorder, Op::Study]);
         assert_eq!(a.steps[0].name, "Genetics");
         assert_eq!(a.steps[1].path, "Biology/DNA");
+    }
+
+    #[test]
+    fn parses_note_edits_keeping_the_replacement_as_written() {
+        let a = parse(r##"{"reply":"Linking.","steps":[
+            {"op":"edit_note","path":"CS/Ch 4.md","parent":"","name":"","before":"","names":[],"text":"return value","answer":"[[Return Value|return value]]"},
+            {"op":"edit_note","path":"CS/Ch 4.md","parent":"","name":"","before":"","names":[],"text":"old line","answer":"\nnew line\n"},
+            {"op":"edit_note","path":"CS/Ch 5.md","parent":"","name":"","before":"","names":[],"text":"","answer":"# Ch 5\n\nRewritten."},
+            {"op":"edit_note","path":"CS/Ch 6.md","parent":"","name":"","before":"","names":[],"text":" ","answer":""}
+        ]}"##)
+        .unwrap();
+        assert_eq!(a.steps.len(), 3);
+        assert!(a.steps.iter().all(|s| s.op == Op::EditNote));
+        assert_eq!(a.steps[0].answer, "[[Return Value|return value]]");
+        assert_eq!(a.steps[1].answer, "\nnew line\n");
+        assert_eq!(a.steps[2].text, "");
     }
 
     #[test]

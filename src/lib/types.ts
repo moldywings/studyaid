@@ -544,6 +544,7 @@ export type AssistantOp =
   | "create_topic"
   | "create_note"
   | "append_note"
+  | "edit_note"
   | "rename"
   | "move"
   | "reorder"
@@ -567,7 +568,7 @@ export interface AssistantStep {
   before: string;
   names: string[];
   text: string;
-  /** A new card's back, or a new question's answer (for multiple choice, the correct choice from `names`). */
+  /** A new card's back, a new question's answer (for multiple choice, the correct choice from `names`), or for edit_note the text that replaces `text`. */
   answer: string;
 }
 

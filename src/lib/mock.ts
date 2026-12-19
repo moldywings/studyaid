@@ -1650,6 +1650,12 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     } else if (/flashcard|cards/.test(ask)) {
       reply = "Opening the flashcard writer for this note.";
       steps = [step("make_cards", { path: openPath.endsWith(".md") ? openPath : "Biology/Cell Biology/Mitosis/Mitosis.md" })];
+    } else if (/\blink|reword|fix|edit|change/.test(ask) && files.has(openPath.endsWith(".md") ? openPath : `${openPath}/${base(openPath)}.md`)) {
+      const note = openPath.endsWith(".md") ? openPath : `${openPath}/${base(openPath)}.md`;
+      const body = String(files.get(note)).replace(/^---[\s\S]*?---/, "").replace(/^#.*$/gm, "").replace(/\[\[[^\]]*\]\]/g, "");
+      const word = /[A-Za-z]{6,}/.exec(body)?.[0] ?? "cell";
+      reply = `I'll link "${word}" where it appears in this note.`;
+      steps = [step("edit_note", { path: note, text: word, answer: `[[${word}]]` })];
     } else if (/summar/.test(ask)) {
       reply = "I'll add a short summary to the end of the note.";
       steps = [step("append_note", { path: openPath.endsWith(".md") ? openPath : "Biology/Biology.md", text: "## Summary\n\nA placeholder summary from the browser preview." })];

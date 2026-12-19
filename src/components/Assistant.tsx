@@ -6,6 +6,7 @@ import {
   describeOpen,
   lookAt,
   outline,
+  checkEdits,
   plan,
   undoChanges,
   type PlannedStep,
@@ -333,9 +334,11 @@ export default function Assistant({
           });
           break;
         }
-        const steps = plan(
-          r.steps.filter((s) => s.op !== "look"),
-          treeRef.current,
+        const steps = await checkEdits(
+          plan(
+            r.steps.filter((s) => s.op !== "look"),
+            treeRef.current,
+          ),
         );
         const changes = steps.some((s) => changesLibrary(s.step));
         say({
@@ -365,10 +368,11 @@ export default function Assistant({
 
   /** Ticking or unticking a step re-checks the rest, since later steps can
    *  depend on earlier ones. */
-  const toggle = (m: Message, i: number) => {
+  const toggle = async (m: Message, i: number) => {
     const ticked = m.ticked!.map((t, j) => (j === i ? !t : t));
+    update(m.id, { ticked });
     const chosen = m.steps!.filter((_, j) => ticked[j]).map((s) => s.step);
-    const replanned = plan(chosen, treeRef.current);
+    const replanned = await checkEdits(plan(chosen, treeRef.current));
     let k = 0;
     const steps = m.steps!.map((s, j) => (ticked[j] ? { ...replanned[k++] } : { ...s, problem: null }));
     update(m.id, { ticked, steps });
@@ -481,7 +485,7 @@ export default function Assistant({
                   >
                     {tr("Try again")}</button>
                 )}
-                {!!m.steps?.length && <Plan m={m} onToggle={(i) => toggle(m, i)} onApply={() => void apply(m)} onCancel={() => update(m.id, { state: "cancelled" })} onUndo={() => void undo(m)} />}
+                {!!m.steps?.length && <Plan m={m} onToggle={(i) => void toggle(m, i)} onApply={() => void apply(m)} onCancel={() => update(m.id, { state: "cancelled" })} onUndo={() => void undo(m)} />}
               </div>
             ),
           )}
@@ -573,6 +577,13 @@ function Plan({
               <details>
                 <summary className="muted small">{tr("Text")}</summary>
                 <pre className="assistant-text">{s.step.text.trim()}</pre>
+              </details>
+            ) : null}
+            {s.step.op === "edit_note" ? (
+              <details>
+                <summary className="muted small">{s.step.text.trim() ? tr("Change") : tr("New text")}</summary>
+                {s.step.text.trim() && <pre className="assistant-text is-old">{s.step.text}</pre>}
+                <pre className="assistant-text is-new">{s.step.answer || tr("(removed)")}</pre>
               </details>
             ) : null}
             {s.step.op === "add_card" || s.step.op === "add_question" ? (

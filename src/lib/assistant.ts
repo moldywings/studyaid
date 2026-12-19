@@ -8,7 +8,7 @@ import { readPdfText } from "./searchable";
 import { baseName, extOf, joinPath, parentOf, stripExt } from "./paths";
 import type { AssistantOp, AssistantStep, QuestionFields, TreeNode } from "./types";
 
-const CHANGES: AssistantOp[] = ["create_topic", "create_note", "append_note", "rename", "move", "reorder", "trash", "add_card", "add_question"];
+const CHANGES: AssistantOp[] = ["create_topic", "create_note", "append_note", "edit_note", "rename", "move", "reorder", "trash", "add_card", "add_question"];
 
 /** Steps that change the library, which need the student's OK. */
 export const changesLibrary = (s: AssistantStep) => CHANGES.includes(s.op);
@@ -230,6 +230,10 @@ export function plan(steps: AssistantStep[], tree: TreeNode[]): PlannedStep[] {
         label = `Add to the note ${nameOf(path)}`;
         needs(path, "note");
         break;
+      case "edit_note":
+        label = step.text.trim() ? `Change text in the note ${nameOf(path)}` : `Rewrite the note ${nameOf(path)}`;
+        needs(path, "note");
+        break;
       case "rename": {
         const topic = lib.isTopic(path);
         const e = extOf(path);
@@ -312,6 +316,86 @@ export function plan(steps: AssistantStep[], tree: TreeNode[]): PlannedStep[] {
   });
 }
 
+// ---- Changing a note's text ---------------------------------------------
+
+/** Whether `at` falls inside a [[link]] on its line. */
+function inLink(text: string, at: number): boolean {
+  const lineStart = text.lastIndexOf("\n", at - 1) + 1;
+  const before = text.slice(lineStart, at);
+  return before.lastIndexOf("[[") > before.lastIndexOf("]]");
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Replaces every place `find` appears in `text` with `replace`, leaving
+ *  places inside an existing [[link]] alone (unless `find` is itself part of
+ *  a link). An empty `find` replaces the whole text. When `find` isn't there
+ *  exactly, it's tried again with any run of spaces and line breaks matching
+ *  any other, since a model copying a passage often changes those. */
+export function editText(text: string, find: string, replace: string): { text: string; count: number } {
+  if (!find.trim()) return { text: replace.endsWith("\n") ? replace : `${replace}\n`, count: 1 };
+  const linky = find.includes("[[") || find.includes("]]");
+  const run = (re: RegExp) => {
+    let count = 0;
+    const out = text.replace(re, (hit: string, ...rest: unknown[]) => {
+      const at = rest[rest.length - 2] as number;
+      if (!linky && inLink(text, at)) return hit;
+      count++;
+      return replace;
+    });
+    return { text: out, count };
+  };
+  const exact = run(new RegExp(escapeRe(find), "g"));
+  if (exact.count) return exact;
+  const words = find.trim().split(/\s+/).map(escapeRe);
+  return run(new RegExp(words.join("\\s+"), "g"));
+}
+
+/** Tries each edit_note step against the notes' current text, in order with
+ *  the other steps that write notes, saying how many places change or why it
+ *  can't be done. Expects the steps the student has ticked, already planned. */
+export async function checkEdits(steps: PlannedStep[]): Promise<PlannedStep[]> {
+  if (!steps.some((s) => s.step.op === "edit_note" && !s.problem)) return steps;
+  const notes = new Map<string, string | null>();
+  const current = async (p: string) => {
+    if (!notes.has(p)) notes.set(p, await api.readText(p).catch(() => null));
+    return notes.get(p)!;
+  };
+  const out: PlannedStep[] = [];
+  for (const planned of steps) {
+    const s = planned.step;
+    if (planned.problem) {
+      out.push(planned);
+      continue;
+    }
+    if (s.op === "create_note") {
+      const name = s.name.replace(/\.md$/i, "");
+      notes.set(joinPath(s.parent, `${name}.md`), s.text.trim() ? `# ${name}\n\n${s.text.trim()}\n` : "");
+    } else if (s.op === "append_note") {
+      const old = await current(s.path);
+      if (old !== null) notes.set(s.path, `${old.trimEnd()}\n\n${s.text.trim()}\n`);
+    } else if (s.op === "edit_note") {
+      const old = await current(s.path);
+      if (old === null) {
+        // Can't read it now (say, it's renamed by an earlier step); carrying it out will tell.
+        out.push(planned);
+        continue;
+      }
+      const r = editText(old, s.text, s.answer);
+      if (!r.count) {
+        const linked = s.text.trim() && new RegExp(escapeRe(s.text.trim())).test(old);
+        out.push({ ...planned, problem: linked ? "that text is only inside links already" : "the note doesn't have that text" });
+        continue;
+      }
+      notes.set(s.path, r.text);
+      out.push(r.count > 1 ? { ...planned, label: `${planned.label} (${r.count} places)` } : planned);
+      continue;
+    }
+    out.push(planned);
+  }
+  return out;
+}
+
 // ---- Carrying steps out --------------------------------------------------
 
 /** How to reverse one change. */
@@ -383,6 +467,14 @@ export async function applyChanges(steps: AssistantStep[]): Promise<ApplyResult>
         case "append_note": {
           const old = await api.readText(s.path);
           await api.writeNote(s.path, `${old.trimEnd()}\n\n${s.text.trim()}\n`);
+          r.undo.push({ kind: "write", path: s.path, content: old });
+          break;
+        }
+        case "edit_note": {
+          const old = await api.readText(s.path);
+          const e = editText(old, s.text, s.answer);
+          if (!e.count) throw new Error(`${nameOf(s.path)} no longer has the text to change`);
+          await api.writeNote(s.path, e.text);
           r.undo.push({ kind: "write", path: s.path, content: old });
           break;
         }

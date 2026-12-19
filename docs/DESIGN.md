@@ -209,7 +209,10 @@ library's outline (every topic, note and file by path, with each topic's own not
 text), and the recent conversation, cut to fit the size limit, to the smart model (`ai/assistant.rs`). The model
 answers with a short reply and a list of steps from a fixed set:
 
-- library changes: `create_topic`, `create_note`, `append_note`, `rename`, `move`, `reorder`, `trash`;
+- library changes: `create_topic`, `create_note`, `append_note`, `edit_note`, `rename`, `move`, `reorder`, `trash`.
+  `edit_note` replaces a passage copied from the note (`text`) with `answer` everywhere it appears, skipping places
+  already inside a `[[link]]`; an empty `text` rewrites the whole note. The plan shows how many places change, or
+  that the text isn't there, before anything is written, and Undo puts the old text back;
 - things to open: `open`, `study`, `quiz`, `exam`, `make_cards`, `make_questions` (the last two open the usual
   card or question writer, so its own confirm and review still apply);
 - new study items: `add_card` (front in `text`, back in `answer`) and `add_question` (multiple choice when `names`

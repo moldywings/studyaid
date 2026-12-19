@@ -2885,6 +2885,13 @@ button.file-chip:hover {
   background: var(--code-bg);
   border-radius: 4px;
 }
+.assistant-text.is-old {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+.assistant-text.is-new {
+  border-left: 3px solid var(--accent);
+}
 .assistant-input {
   display: flex;
   gap: 8px;

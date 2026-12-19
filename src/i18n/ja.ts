@@ -958,6 +958,7 @@ const ja: Record<string, string> = {
   "Talk instead of typing (Ctrl+D)": "入力の代わりに話す (Ctrl+D)",
   "Tavily": "Tavily",
   "Teach from": "教材:",
+  "{count} of {total}": "{total}件中{count}件",
   "Teaching": "指導中",
   "Tell apart": "見分ける",
   "Tell the idea apart from a look-alike": "似たものとアイデアを見分ける",

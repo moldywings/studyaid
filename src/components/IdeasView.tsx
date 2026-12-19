@@ -143,7 +143,7 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
         </div>
       </div>
       <p className="muted small">
-        {tr("Short statements taken from your lessons and notes, merged when two say the same thing. Tick some to start a lesson on them. They also show as small ringed dots in the graph when “Ideas taught in lessons” is on.")}</p>
+        {tr("Short statements taken from your lessons and notes, merged when two say the same thing. Tick some to start a lesson on them. They also show in the graph's “Learned” view.")}</p>
       {!k ? (
         <p className="muted">{tr("Loading…")}</p>
       ) : !k.propositions.length ? (

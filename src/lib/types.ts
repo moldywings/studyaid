@@ -10,6 +10,8 @@ export interface TreeNode {
   children: TreeNode[];
   /** For PDFs: what kind of material it is, for showing it in its folder. */
   group?: FileKind;
+  /** For topics: marked to show as a circle around what's inside it in the graph. */
+  circle?: boolean;
 }
 
 /** What kind of material a PDF is. */
@@ -467,6 +469,8 @@ export interface GraphNode {
   parent: string | null;
   /** How much material it holds. */
   size: number;
+  /** A topic marked to show as a circle around what's inside it. */
+  circle?: boolean;
 }
 
 export type EdgeKind = "parent" | "link" | "related" | "prerequisite" | "suggested" | "idea" | "chain";

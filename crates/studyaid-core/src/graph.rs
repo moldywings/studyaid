@@ -51,6 +51,9 @@ pub struct GraphNode {
     pub parent: Option<String>,
     /// How much material it holds: notes, files, cards and questions.
     pub size: usize,
+    /// A topic marked to show as a circle around what's inside it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub circle: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -109,6 +112,7 @@ impl Vault {
         let tree = self.tree()?;
         let topics = Topics::from_tree(&tree);
         let prereqs = self.prereqs(&topics);
+        let circles = self.circle_topics();
         let subject = |p: &str| p.split('/').next().unwrap_or(p).to_string();
 
         let mut nodes: Vec<GraphNode> = topics
@@ -121,6 +125,7 @@ impl Vault {
                 subject: subject(t),
                 parent: Some(paths::parent(t).to_string()).filter(|p| !p.is_empty()),
                 size: 0,
+                circle: circles.contains(t),
             })
             .collect();
         let mut index: HashMap<String, usize> = nodes
@@ -243,6 +248,7 @@ impl Vault {
                     subject: subject(f),
                     parent: topic.clone(),
                     size: 1,
+                    circle: false,
                 });
             }
             let text_budget = |texts: &BTreeMap<String, String>, t: &str| {

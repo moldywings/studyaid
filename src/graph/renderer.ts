@@ -11,6 +11,11 @@
 // glow), group names, then dot names. Dot names show once zoomed in far
 // enough; group names show below that zoom, fading across the same span,
 // so the two never pile up.
+//
+// A topic marked as a circle isn't drawn as a dot: it's a see-through
+// circle, named at its top, around every dot inside it (and the circles of
+// marked topics inside it). It still takes part in the physics, at the
+// middle of its circle, and its lines end at the circle's edge.
 
 import type { Simulation } from "d3-force";
 import type { EdgeKind, GraphNodeKind } from "../lib/types";
@@ -26,6 +31,10 @@ export interface DrawNode {
   /** World radius before the dot-size setting. */
   r: number;
   level: number;
+  /** A topic drawn as a circle around what's inside it. */
+  circle?: boolean;
+  /** The circle this dot is drawn inside, if any. */
+  within?: string | null;
 }
 
 export interface DrawEdge {
@@ -146,6 +155,11 @@ export class GraphRenderer {
   private lit: { source: string; target: string; kind: EdgeKind } | null = null;
   private hover: string | null = null;
   private hoverAt = 0;
+  private propNamesByZoom = false;
+  /** Where each circle is, in graph units, innermost first. */
+  private rings = new Map<string, { x: number; y: number; R: number; depth: number }>();
+  /** While a circle is dragged: the dots inside it, and the last pointer spot. */
+  private carry: { nodes: SimNode[]; last: Pt } | null = null;
 
   private regions: { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number } | null = null;
   private regionsStale = true;
@@ -192,10 +206,20 @@ export class GraphRenderer {
   /**
    * New dots and lines. Dots already on screen keep their place; others
    * start at `saved`, or next to a dot they're linked to. `heat` (0 to 1)
-   * sets the physics going; dots that are new always do.
+   * sets the physics going; dots that are new always do. `fresh` ignores
+   * where the dots on screen are (another view of the graph is coming in).
+   * `propNames` says whether taught ideas are named on hover only, or also
+   * once zoomed in like other dots (when they're what the graph is about).
    */
-  setData(nodes: DrawNode[], edges: DrawEdge[], groups: DrawGroup[], saved: Map<string, Pt>, opts: { fit?: boolean; heat?: number } = {}) {
-    const before = new Map(this.nodes.map((n) => [n.id, n]));
+  setData(
+    nodes: DrawNode[],
+    edges: DrawEdge[],
+    groups: DrawGroup[],
+    saved: Map<string, Pt>,
+    opts: { fit?: boolean; heat?: number; fresh?: boolean; propNames?: "hover" | "zoom" } = {},
+  ) {
+    this.propNamesByZoom = opts.propNames === "zoom";
+    const before = new Map((opts.fresh ? [] : this.nodes).map((n) => [n.id, n]));
     const placed = new Map<string, Pt>();
     for (const n of nodes) {
       const old = before.get(n.id);
@@ -228,11 +252,15 @@ export class GraphRenderer {
     this.groups = new Map(groups.map((g) => [g.id, g]));
     this.sim?.stop();
     this.sim = makeSimulation(this.nodes, this.links as LayoutLink[], this.settings);
+    this.sim.force("rings", (alpha: number) => this.ringForce(alpha));
     if (fresh && fresh === nodes.length) {
       // Nothing to start from: settle most of the way before showing it.
       this.sim.alpha(1);
       const until = performance.now() + 150;
-      for (let i = 0; i < 300 && performance.now() < until && this.sim.alpha() > 0.05; i++) this.sim.tick();
+      for (let i = 0; i < 300 && performance.now() < until && this.sim.alpha() > 0.05; i++) {
+        this.sim.tick();
+        this.updateRings();
+      }
       this.wantFit = true;
     }
     const heat = Math.max(opts.heat ?? 0, fresh ? 0.3 : 0);
@@ -241,8 +269,126 @@ export class GraphRenderer {
     if (opts.fit) this.wantFit = true;
     if (this.selected && !this.byId.has(this.selected)) this.selected = null;
     if (this.hover && !this.byId.has(this.hover)) this.hover = null;
+    this.updateRings();
     this.regionsStale = true;
     this.kick();
+  }
+
+  /**
+   * Fits each circle around what's inside it, innermost first so an outer
+   * circle goes around the inner ones, and puts its topic in its middle.
+   */
+  private updateRings() {
+    this.rings.clear();
+    const circles = this.nodes.filter((n) => n.circle);
+    if (!circles.length) return;
+    const dot = this.settings.display.dotSize;
+    const depthOf = (n: SimNode) => {
+      let d = 0;
+      for (let w = n.within; w && d < 50; w = this.byId.get(w)?.within) d++;
+      return d;
+    };
+    const order = circles.map((n) => ({ n, depth: depthOf(n) })).sort((a, b) => b.depth - a.depth);
+    const inside = new Map<string, { x: number; y: number; r: number }[]>();
+    for (const n of this.nodes)
+      if (n.within && !n.circle) {
+        const list = inside.get(n.within) ?? [];
+        list.push({ x: n.x!, y: n.y!, r: n.r * dot });
+        inside.set(n.within, list);
+      }
+    for (const { n, depth } of order) {
+      const parts = inside.get(n.id) ?? [];
+      let ring = { x: n.x!, y: n.y!, R: 18, depth };
+      if (parts.length) {
+        let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+        for (const p of parts) {
+          x0 = Math.min(x0, p.x - p.r);
+          y0 = Math.min(y0, p.y - p.r);
+          x1 = Math.max(x1, p.x + p.r);
+          y1 = Math.max(y1, p.y + p.r);
+        }
+        const x = (x0 + x1) / 2;
+        const y = (y0 + y1) / 2;
+        const R = Math.max(18, ...parts.map((p) => Math.hypot(p.x - x, p.y - y) + p.r)) + 14;
+        ring = { x, y, R, depth };
+        if (!this.carry) {
+          n.x = x;
+          n.y = y;
+          n.vx = 0;
+          n.vy = 0;
+        }
+      }
+      this.rings.set(n.id, ring);
+      // This circle counts as one part of the circle it's in.
+      if (n.within) {
+        const list = inside.get(n.within) ?? [];
+        list.push({ x: ring.x, y: ring.y, r: ring.R });
+        inside.set(n.within, list);
+      }
+    }
+  }
+
+  /**
+   * Keeps circles clear: a dot that isn't inside a circle is pushed out of
+   * it, and two circles that aren't one inside the other push apart.
+   */
+  private ringForce(alpha: number) {
+    if (!this.rings.size) return;
+    const dot = this.settings.display.dotSize;
+    const chain = (n: SimNode) => {
+      const out: string[] = [];
+      for (let w = n.within; w && out.length < 50; w = this.byId.get(w)?.within) out.push(w);
+      return out;
+    };
+    const chains = new Map(this.nodes.map((n) => [n.id, chain(n)]));
+    // What's in a circle keeps together, around its middle.
+    const pull = Math.max(alpha, 0.1) * 0.12;
+    for (const n of this.nodes) {
+      const g = !n.circle && n.within ? this.rings.get(n.within) : undefined;
+      if (!g) continue;
+      n.vx! += (g.x - n.x!) * pull;
+      n.vy! += (g.y - n.y!) * pull;
+    }
+    // Like the collide force, these push by how much things overlap,
+    // however settled the graph is, so nothing stays in the wrong circle.
+    // A dot in a circle it isn't part of and the circle push each other away.
+    const members = new Map<string, SimNode[]>();
+    for (const n of this.nodes) if (!n.circle) for (const c of chains.get(n.id)!) members.set(c, [...(members.get(c) ?? []), n]);
+    const rings = [...this.rings];
+    for (const [id, g] of rings)
+      for (const n of this.nodes) {
+        if (n.circle || chains.get(n.id)!.includes(id)) continue;
+        const dx = n.x! - g.x;
+        const dy = n.y! - g.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const overlap = g.R + n.r * dot + 6 - d;
+        if (overlap <= 0) continue;
+        n.vx! += (dx / d) * overlap * 0.3;
+        n.vy! += (dy / d) * overlap * 0.3;
+        for (const m of members.get(id) ?? []) {
+          m.vx! -= (dx / d) * overlap * 0.15;
+          m.vy! -= (dy / d) * overlap * 0.15;
+        }
+      }
+    for (let i = 0; i < rings.length; i++)
+      for (let j = i + 1; j < rings.length; j++) {
+        const [a, ga] = rings[i];
+        const [b, gb] = rings[j];
+        if (chains.get(a)!.includes(b) || chains.get(b)!.includes(a)) continue;
+        const dx = gb.x - ga.x;
+        const dy = gb.y - ga.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const overlap = ga.R + gb.R + 10 - d;
+        if (overlap <= 0) continue;
+        const push = (list: SimNode[] | undefined, sign: number) => {
+          for (const n of list ?? []) {
+            n.vx! += sign * (dx / d) * overlap * 0.15;
+            n.vy! += sign * (dy / d) * overlap * 0.15;
+          }
+        };
+        push(members.get(a), -1);
+        push(members.get(b), 1);
+      }
   }
 
   setSettings(s: GraphSettings) {
@@ -268,10 +414,10 @@ export class GraphRenderer {
   /** Forgets every position and lays the graph out again. */
   relayout() {
     const groups = [...this.groups.values()];
-    const nodes: DrawNode[] = this.nodes.map(({ id, name, kind, group, color, r, level }) => ({ id, name, kind, group, color, r, level }));
+    const nodes: DrawNode[] = this.nodes.map(({ id, name, kind, group, color, r, level, circle, within }) => ({ id, name, kind, group, color, r, level, circle, within }));
     const edges: DrawEdge[] = this.links.map((l) => ({ source: (l.source as SimNode).id, target: (l.target as SimNode).id, kind: l.kind, weight: l.weight, label: l.label }));
     this.nodes = [];
-    this.setData(nodes, edges, groups, new Map(), { fit: true });
+    this.setData(nodes, edges, groups, new Map(), { fit: true, propNames: this.propNamesByZoom ? "zoom" : "hover" });
   }
 
   setHighlight(selected: string | null, lit: { source: string; target: string; kind: EdgeKind } | null) {
@@ -301,6 +447,12 @@ export class GraphRenderer {
       y0 = Math.min(y0, n.y! - r);
       x1 = Math.max(x1, n.x! + r);
       y1 = Math.max(y1, n.y! + r);
+    }
+    for (const g of this.rings.values()) {
+      x0 = Math.min(x0, g.x - g.R);
+      y0 = Math.min(y0, g.y - g.R - 20);
+      x1 = Math.max(x1, g.x + g.R);
+      y1 = Math.max(y1, g.y + g.R);
     }
     const pad = 60;
     const k = clamp(Math.min((w - pad * 2) / Math.max(1, x1 - x0), (h - pad * 2) / Math.max(1, y1 - y0)), MIN_K, 2.5);
@@ -349,6 +501,8 @@ export class GraphRenderer {
     if (!n) return null;
     const rect = this.canvas.getBoundingClientRect();
     const { x, y, k } = this.cam;
+    const ring = this.rings.get(id);
+    if (ring) return { x: rect.left + x + ring.x * k, y: rect.top + y + ring.y * k, r: ring.R * k };
     return { x: rect.left + x + n.x! * k, y: rect.top + y + n.y! * k, r: n.r * this.settings.display.dotSize * k };
   }
 
@@ -360,7 +514,10 @@ export class GraphRenderer {
   /** Runs the physics until the dots stop (for tests). */
   settle() {
     if (!this.sim) return;
-    for (let i = 0; i < 600 && this.sim.alpha() > SETTLED_ALPHA; i++) this.sim.tick();
+    for (let i = 0; i < 600 && this.sim.alpha() > SETTLED_ALPHA; i++) {
+      this.sim.tick();
+      this.updateRings();
+    }
     this.regionsStale = true;
     this.kick();
   }
@@ -405,6 +562,7 @@ export class GraphRenderer {
     let best: SimNode | null = null;
     let bestD = Infinity;
     for (const n of this.nodes) {
+      if (n.circle) continue;
       const d = Math.hypot(n.x! * k + x - p.x, n.y! * k + y - p.y);
       const reach = n.r * this.settings.display.dotSize * k + 6;
       if (d < reach && d < bestD) {
@@ -412,7 +570,18 @@ export class GraphRenderer {
         bestD = d;
       }
     }
-    return best;
+    if (best) return best;
+    // A circle is picked by its edge or its name, so the space inside it
+    // still pans the view. Inner circles first.
+    for (const [id, g] of [...this.rings].sort((a, b) => b[1].depth - a[1].depth)) {
+      const sx = g.x * k + x;
+      const sy = g.y * k + y;
+      const R = g.R * k;
+      const onEdge = Math.abs(Math.hypot(sx - p.x, sy - p.y) - R) < 6;
+      const onName = Math.abs(p.x - sx) < 90 && p.y < sy - R + 4 && p.y > sy - R - 22;
+      if (onEdge || onName) return this.byId.get(id) ?? null;
+    }
+    return null;
   }
 
   private onDown = (e: PointerEvent) => {
@@ -439,10 +608,21 @@ export class GraphRenderer {
           this.sim?.alphaTarget(0.3);
           this.moving = true;
           this.canvas.style.cursor = "grabbing";
+          if (this.byId.get(pr.id)?.circle) this.carry = { nodes: this.inside(pr.id), last: this.toWorld(p) };
         }
       }
       if (!pr.moved) return;
-      if (pr.id) {
+      if (pr.id && this.carry) {
+        // Dragging a circle moves everything in it.
+        const w = this.toWorld(p);
+        const dx = w.x - this.carry.last.x;
+        const dy = w.y - this.carry.last.y;
+        this.carry.last = w;
+        for (const n of this.carry.nodes) {
+          n.fx = (n.fx ?? n.x!) + dx;
+          n.fy = (n.fy ?? n.y!) + dy;
+        }
+      } else if (pr.id) {
         const n = this.byId.get(pr.id);
         if (n) {
           const w = this.toWorld(p);
@@ -476,12 +656,25 @@ export class GraphRenderer {
         n.fx = null;
         n.fy = null;
       }
+      for (const m of this.carry?.nodes ?? []) {
+        m.fx = null;
+        m.fy = null;
+      }
+      this.carry = null;
       this.sim?.alphaTarget(0);
       this.kick();
       return;
     }
     if (!pr.moved) this.cb.select(pr.id, { x: e.clientX, y: e.clientY });
   };
+
+  /** Every dot inside a circle, however deep. */
+  private inside(id: string): SimNode[] {
+    return this.nodes.filter((n) => {
+      for (let w = n.within; w; w = this.byId.get(w)?.within) if (w === id) return true;
+      return false;
+    });
+  }
 
   private onLeave = () => {
     if (!this.press) this.setHover(null);
@@ -552,6 +745,7 @@ export class GraphRenderer {
     }
     if (this.sim && this.moving) {
       this.sim.tick();
+      this.updateRings();
       // The group colors follow the dots on every frame they move.
       this.regionsStale = true;
       if (this.sim.alpha() < SETTLED_ALPHA && this.sim.alphaTarget() === 0) {
@@ -737,11 +931,42 @@ export class GraphRenderer {
     const gate = S.display.labelZoom * NAME_ZOOM;
     const nameAlpha = clamp((k - gate * 0.6) / (gate * 0.4), 0, 1);
 
+    // Circles, outermost first so the inner ones sit on top.
+    for (const [id, g] of [...this.rings].sort((a, b) => a[1].depth - b[1].depth)) {
+      const n = this.byId.get(id)!;
+      const [R, G, B] = rgb(paint(n.color));
+      const faded = near.size > 0 && !near.has(id);
+      const lit = id === focus;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = `rgba(${R},${G},${B},${faded ? 0.03 : 0.07})`;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, g.R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = faded ? 0.2 : lit ? 1 : 0.6;
+      ctx.strokeStyle = lit || id === this.selected ? accent : `rgb(${R},${G},${B})`;
+      ctx.lineWidth = (lit ? 2.2 : 1.4) / k;
+      ctx.stroke();
+    }
+
+    /** Where a line meets a dot: a circle's edge, or the dot's middle. */
+    const end = (n: SimNode, from: SimNode) => {
+      const g = this.rings.get(n.id);
+      if (!g) return { x: n.x!, y: n.y!, r: n.r * dot };
+      const dx = from.x! - g.x;
+      const dy = from.y! - g.y;
+      const len = Math.hypot(dx, dy) || 1;
+      return { x: g.x + (dx / len) * g.R, y: g.y + (dy / len) * g.R, r: 0 };
+    };
+
     // Lines.
     for (const l of this.links) {
-      const a = l.source as SimNode;
-      const b = l.target as SimNode;
+      const a0 = l.source as SimNode;
+      const b0 = l.target as SimNode;
       const kind = l.kind;
+      // The circle itself shows what's inside a topic.
+      if (kind === "parent" && a0.circle) continue;
+      const a = { ...end(a0, b0), id: a0.id };
+      const b = { ...end(b0, a0), id: b0.id };
       const lit =
         (focus && (a.id === focus || b.id === focus)) || (this.lit && this.lit.source === a.id && this.lit.target === b.id && this.lit.kind === kind);
       ctx.globalAlpha = near.size && !lit ? 0.1 : kind === "parent" ? 0.45 : 0.8;
@@ -750,17 +975,17 @@ export class GraphRenderer {
       ctx.lineWidth = Math.max(0.35, base * S.display.lineWidth * zoomFeel) / k;
       ctx.setLineDash(kind === "suggested" ? [4 / k, 4 / k] : kind === "related" ? [1.5 / k, 2.5 / k] : []);
       ctx.beginPath();
-      ctx.moveTo(a.x!, a.y!);
-      ctx.lineTo(b.x!, b.y!);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
       ctx.stroke();
       if (kind === "prerequisite" || kind === "idea" || kind === "chain") {
-        const dx = b.x! - a.x!;
-        const dy = b.y! - a.y!;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
         const len = Math.hypot(dx, dy) || 1;
         const ux = dx / len;
         const uy = dy / len;
-        const tipX = b.x! - ux * (b.r * dot + 2 / k);
-        const tipY = b.y! - uy * (b.r * dot + 2 / k);
+        const tipX = b.x - ux * (b.r + 2 / k);
+        const tipY = b.y - uy * (b.r + 2 / k);
         const size = ((kind === "idea" || kind === "chain" ? 5 : 7) * S.display.arrowSize * zoomFeel) / k;
         ctx.setLineDash([]);
         ctx.fillStyle = ctx.strokeStyle;
@@ -779,7 +1004,7 @@ export class GraphRenderer {
         ctx.font = `${(10.5 * S.display.labelSize * zoomFeel) / k}px ${font}`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(l.label, (a.x! + b.x!) / 2, (a.y! + b.y!) / 2 - 6 / k);
+        ctx.fillText(l.label, (a.x + b.x) / 2, (a.y + b.y) / 2 - 6 / k);
       }
     }
     ctx.setLineDash([]);
@@ -787,6 +1012,7 @@ export class GraphRenderer {
     // Dots, with a soft glow around the one under the mouse.
     const glow = this.hover ? clamp((t - this.hoverAt) / HOVER_FADE_MS, 0, 1) : 0;
     for (const n of this.nodes) {
+      if (n.circle) continue;
       const r = n.r * dot;
       const faded = near.size > 0 && !near.has(n.id);
       if (n.id === this.hover && glow > 0) {
@@ -847,6 +1073,7 @@ export class GraphRenderer {
     const text = css("--text");
     let focused: SimNode | null = null;
     for (const n of this.nodes) {
+      if (n.circle) continue;
       if (n.id === focus) {
         focused = n;
         continue;
@@ -858,8 +1085,9 @@ export class GraphRenderer {
       // names the ones next to it in its chains.
       const always = n.kind === "prop" ? near.has(n.id) && !!focus?.startsWith("prop:") : near.has(n.id) || n.kind === "idea";
       const faded = near.size > 0 && !near.has(n.id);
-      // Taught ideas have long names: shown on hover, not by zoom.
-      const zoomed = n.kind === "prop" ? 0 : nameAlpha;
+      // Taught ideas have long names: among your material they're shown on
+      // hover, not by zoom; in the learned graph they're named like the rest.
+      const zoomed = n.kind === "prop" && !this.propNamesByZoom ? 0 : nameAlpha;
       const a = faded ? Math.min(0.15, zoomed) : always ? 1 : zoomed;
       if (a < 0.02) continue;
       ctx.globalAlpha = a;
@@ -867,6 +1095,20 @@ export class GraphRenderer {
       ctx.font = `${(12 * S.display.labelSize * zoomFeel) / k}px ${font}`;
       ctx.fillText(n.name, n.x!, n.y! + n.r * dot + 3 / k);
     }
+    // Circle names, along the top of each circle, always shown.
+    ctx.textBaseline = "bottom";
+    for (const [id, g] of this.rings) {
+      const n = this.byId.get(id)!;
+      ctx.globalAlpha = near.size > 0 && !near.has(id) ? 0.3 : 1;
+      ctx.font = `600 ${(13 * S.display.labelSize) / k}px ${font}`;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 3 / k;
+      ctx.strokeStyle = css("--bg");
+      ctx.strokeText(n.name, g.x, g.y - g.R - 3 / k);
+      ctx.fillStyle = id === focus ? text : paint(n.color);
+      ctx.fillText(n.name, g.x, g.y - g.R - 3 / k);
+    }
+    ctx.textBaseline = "top";
     if (focused) {
       const n = focused;
       const y = n.y! + n.r * dot + 3 / k;

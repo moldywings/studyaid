@@ -1,8 +1,10 @@
-// The graph: every topic as a dot, with lines for links, topics inside
-// topics, related topics and prerequisites (arrows), and dotted lines for
-// suggested links. Notes and PDFs, and a topic's key ideas, are layers you
-// can turn on; the tutor's knowledge will be another layer of this same
-// graph, never a second one.
+// The graph, in two views switched at its top: "Material" shows every
+// topic as a dot, with lines for links, topics inside topics, related
+// topics and prerequisites (arrows), and dotted lines for suggested links;
+// notes and PDFs, and a topic's key ideas, are layers you can turn on.
+// "Learned" shows the ideas taught in lessons, in their topics, with lines
+// along the chains they make. Both are drawn by the same engine with the
+// same settings; each view keeps its own dot positions.
 //
 // The drawing and physics live in ../graph (one engine for every layer).
 // This component decides what's shown (filters, search, the "connected to
@@ -37,6 +39,8 @@ import { tr, N_ } from "../i18n";
 /** Colors for subjects and groups, readable on dark and light backgrounds. */
 const PALETTE = ["#7f9cf5", "#4fc1a6", "#e6a756", "#e07aa0", "#a58bf0", "#58b4d8", "#c4c25a", "#ec8a68", "#8fc16b", "#d58ad8"];
 
+type GraphKind = "material" | "learned";
+
 /** What's remembered on this computer (the settings travel with the library). */
 const PREFS_KEY = "studyaid.graph";
 
@@ -45,8 +49,8 @@ interface Prefs {
   inside: boolean;
   suggested: boolean;
   orphans: boolean;
-  /** Ideas taught in lessons, as small ringed dots in their topic. */
-  taught: boolean;
+  /** Which graph: your material, or the ideas taught in lessons. */
+  view: GraphKind;
   color: "subject" | "known";
   depth: number;
   panel: boolean;
@@ -61,7 +65,7 @@ const DEFAULT_PREFS: Prefs = {
   inside: true,
   suggested: true,
   orphans: true,
-  taught: true,
+  view: "material",
   color: "subject",
   depth: 1,
   panel: true,
@@ -72,7 +76,8 @@ const DEFAULT_PREFS: Prefs = {
 function loadPrefs(): Prefs {
   try {
     const p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") };
-    return { ...p, folders: Array.isArray(p.folders) ? p.folders : [], open: Array.isArray(p.open) ? p.open : DEFAULT_PREFS.open };
+    delete p.taught;
+    return { ...p, view: p.view === "learned" ? "learned" : "material", folders: Array.isArray(p.folders) ? p.folders : [], open: Array.isArray(p.open) ? p.open : DEFAULT_PREFS.open };
   } catch {
     return DEFAULT_PREFS;
   }
@@ -120,17 +125,21 @@ function radius(n: GraphNode): number {
 const PROP = "prop:";
 const short = (t: string, n = 48) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
 
-/** The graph with the taught ideas added: a dot for each in its topic, and
- *  lines along their chains. */
-function withKnowledge(g: Graph, k: Knowledge | null): Graph {
-  if (!k?.propositions.length) return g;
+/** The learned graph: a dot for each idea taught in lessons, in its topic,
+ *  with lines along their chains. Only the topics that hold taught ideas
+ *  (and the topics they're inside) are kept, with the lines between them;
+ *  notes, PDFs and suggested links belong to the material graph. */
+function learnedGraph(g: Graph, k: Knowledge | null): Graph {
+  if (!k?.propositions.length) return { ...g, nodes: [], edges: [] };
   const topics = new Map(g.nodes.filter((n) => n.kind === "topic").map((n) => [n.id, n]));
-  const nodes = [...g.nodes];
-  const edges = [...g.edges];
+  const keep = new Set<string>();
+  const nodes: GraphNode[] = [];
+  const edges: GraphEdge[] = [];
   const have = new Set<string>();
   for (const p of k.propositions) {
     const home = topics.get(p.topic);
     if (!home) continue;
+    for (let t: GraphNode | undefined = home; t && !keep.has(t.id); t = t.parent ? topics.get(t.parent) : undefined) keep.add(t.id);
     const id = PROP + p.id;
     have.add(p.id);
     nodes.push({ id, name: short(p.text), kind: "prop", subject: home.subject, parent: home.id, size: 0 });
@@ -139,7 +148,9 @@ function withKnowledge(g: Graph, k: Knowledge | null): Graph {
   for (const c of k.chains)
     for (let i = 1; i < c.steps.length; i++)
       if (have.has(c.steps[i - 1]) && have.has(c.steps[i])) edges.push({ source: PROP + c.steps[i - 1], target: PROP + c.steps[i], kind: "chain", weight: 1, label: i === 1 ? c.label : undefined });
-  return { ...g, nodes, edges };
+  const kept = g.nodes.filter((n) => keep.has(n.id));
+  const between = g.edges.filter((e) => e.kind !== "suggested" && keep.has(e.source) && keep.has(e.target));
+  return { ...g, nodes: [...kept, ...nodes], edges: [...between, ...edges] };
 }
 
 // ---- Panel pieces -------------------------------------------------------------
@@ -258,15 +269,19 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   const [settings, setSettingsState] = useState<GraphSettings>(DEFAULT_SETTINGS);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const saved = useRef(new Map<string, Pt>());
+  // Each view keeps its own dot positions, so a topic can sit in one place
+  // among your material and in another among what you've learned.
+  const savedBy = useRef<Record<GraphKind, Map<string, Pt>>>({ material: new Map(), learned: new Map() });
+  /** The view whose dots the engine holds now. */
+  const engineView = useRef<GraphKind>(prefs.view);
   const [layoutLoaded, setLayoutLoaded] = useState(false);
   useEffect(() => {
     api
       .graphLayout()
       .then((raw) => {
-        const r = (raw ?? {}) as { settings?: unknown; positions?: unknown };
+        const r = (raw ?? {}) as { settings?: unknown; positions?: unknown; learnedPositions?: unknown };
         setSettingsState(cleanSettings(r.settings));
-        saved.current = readPositions(r.positions);
+        savedBy.current = { material: readPositions(r.positions), learned: readPositions(r.learnedPositions) };
       })
       .catch(() => undefined)
       .finally(() => setLayoutLoaded(true));
@@ -274,16 +289,25 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
 
   const rendererRef = useRef<GraphRenderer | null>(null);
   const saveTimer = useRef(0);
+  /** Remembers where the engine's dots are, for the view they belong to. */
+  const keepPositions = useCallback(() => {
+    const r = rendererRef.current;
+    if (r) for (const [id, p] of r.positions()) savedBy.current[engineView.current].set(id, p);
+  }, []);
   const saveSoon = useCallback(() => {
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      const r = rendererRef.current;
-      if (r) for (const [id, p] of r.positions()) saved.current.set(id, p);
-      const positions: Record<string, [number, number]> = {};
-      for (const [id, p] of saved.current) positions[id] = [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10];
-      api.saveGraphLayout({ version: 1, settings: settingsRef.current, positions }).catch(() => undefined);
+      keepPositions();
+      const out = (m: Map<string, Pt>) => {
+        const o: Record<string, [number, number]> = {};
+        for (const [id, p] of m) o[id] = [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10];
+        return o;
+      };
+      api
+        .saveGraphLayout({ version: 1, settings: settingsRef.current, positions: out(savedBy.current.material), learnedPositions: out(savedBy.current.learned) })
+        .catch(() => undefined);
     }, 600);
-  }, []);
+  }, [keepPositions]);
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
   const change = (fn: (s: GraphSettings) => GraphSettings) => {
@@ -374,7 +398,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   useEffect(load, [load, actions.version]);
   useEffect(() => onEvent("knowledge-updated", () => setTaughtVersion((v) => v + 1)), []);
   useEffect(() => {
-    if (!prefs.taught) return setTaught(null);
+    if (prefs.view !== "learned") return setTaught(null);
     let live = true;
     knowledge.get().then(
       (k) => live && setTaught(k),
@@ -383,8 +407,9 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     return () => {
       live = false;
     };
-  }, [prefs.taught, actions.version, taughtVersion]);
-  const full = useMemo(() => (graph ? withKnowledge(graph, prefs.taught ? taught : null) : null), [graph, taught, prefs.taught]);
+  }, [prefs.view, actions.version, taughtVersion]);
+  const learned = prefs.view === "learned";
+  const full = useMemo(() => (graph ? (learned ? learnedGraph(graph, taught) : graph) : null), [graph, taught, learned]);
   const propOf = (id: string) => (id.startsWith(PROP) ? taught?.propositions.find((p) => PROP + p.id === id) : undefined);
   useEffect(() => {
     api.weakAreas(90, null).then(setWeak).catch(() => setWeak(null));
@@ -454,7 +479,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     ids = new Set(nodes.map((n) => n.id));
     const edges = lines.filter((e) => ids.has(e.source) && ids.has(e.target) && (e.kind !== "suggested" || prefs.suggested));
     // Zoomed into a topic: its key ideas as small dots around it.
-    if (local && showIdeas && ideas && ids.has(local)) {
+    if (!learned && local && showIdeas && ideas && ids.has(local)) {
       const home = graph.nodes.find((n) => n.id === local)!;
       const idOf = (name: string) => `${local}#idea:${name}`;
       const linked = new Set(ideas.links.flatMap((l) => [l.from, l.to]));
@@ -465,12 +490,12 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       for (const l of ideas.links) edges.push({ source: idOf(l.from), target: idOf(l.to), kind: "idea", weight: 1, label: l.label });
     }
     return { nodes, edges };
-  }, [full, prefs.inside, prefs.depth, prefs.orphans, prefs.suggested, ticked, query, local, showIdeas, ideas]);
+  }, [full, learned, prefs.inside, prefs.depth, prefs.orphans, prefs.suggested, ticked, query, local, showIdeas, ideas]);
 
   // Search results, and matches the filters are hiding.
   const q = fold(query.trim());
   const results = useMemo(() => (q && shown ? shown.nodes.filter((n) => n.kind !== "idea").slice(0, 8) : []), [q, shown]);
-  const hiddenMatches = useMemo(() => (q && graph && shown ? graph.nodes.filter((n) => fold(n.name).includes(q)).length - shown.nodes.filter((n) => n.kind !== "idea").length : 0), [q, graph, shown]);
+  const hiddenMatches = useMemo(() => (q && graph && shown ? full!.nodes.filter((n) => fold(n.name).includes(q)).length - shown.nodes.filter((n) => n.kind !== "idea").length : 0), [q, graph, full, shown]);
   useEffect(() => setWalk(-1), [query]);
 
   const suggestions = useMemo(() => {
@@ -494,13 +519,23 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       shown.nodes.map((n) => n.id),
       shown.edges.filter((e) => isLevelLine(e.kind, lvFrom)),
     );
+    // Topics marked as circles: each dot sits in the nearest marked topic
+    // it's inside (a taught idea in the circle of its topic, too).
+    const parentOf = new Map((full?.nodes ?? []).map((n) => [n.id, n.parent]));
+    const circles = new Set(shown.nodes.filter((n) => n.kind === "topic" && n.circle).map((n) => n.id));
+    const withinOf = (n: GraphNode): string | null => {
+      for (let p = n.parent; p; p = parentOf.get(p) ?? null) if (circles.has(p)) return p;
+      return null;
+    };
     const nodes: DrawNode[] = shown.nodes.map((n) => ({
       id: n.id,
       name: n.name,
       kind: n.kind,
       group: groupOf(n),
       level: lv.get(n.id) ?? 0,
-      r: radius(n),
+      circle: circles.has(n.id),
+      within: circles.size ? withinOf(n) : null,
+      r: circles.has(n.id) ? 2 : radius(n),
       color:
         prefs.color === "known" && n.kind === "topic"
           ? knownColor(knownness(weak, n.id), (v) => v)
@@ -518,7 +553,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     }));
     const edges: DrawEdge[] = shown.edges.map((e) => ({ source: e.source, target: e.target, kind: e.kind, weight: e.weight, label: e.label }));
     return { nodes, edges, groups };
-  }, [shown, settings.groups.by, settings.orientation.levels, prefs.color, weak, subjectColor]);
+  }, [shown, full, settings.groups.by, settings.orientation.levels, prefs.color, weak, subjectColor]);
 
   // ---- The engine ----
 
@@ -552,7 +587,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   useEffect(() => rendererRef.current?.setHighlight(selected, hoverEdge), [selected, hoverEdge]);
 
   // Hand the engine new data, fitting the view when what's shown changes a lot.
-  const fitKey = `${local}|${prefs.depth}|${showIdeas && !!ideas}|${ticked.join(",")}|${prefs.notes}`;
+  const fitKey = `${prefs.view}|${local}|${prefs.depth}|${showIdeas && !!ideas}|${ticked.join(",")}|${prefs.notes}`;
   const lastFit = useRef<string | null>(null);
   const lastShape = useRef("");
   useEffect(() => {
@@ -564,7 +599,11 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     const shape = `${settings.groups.by}|${settings.orientation.levels}`;
     const heat = lastShape.current && lastShape.current !== shape ? 0.5 : 0;
     lastShape.current = shape;
-    r.setData(drawn.nodes, drawn.edges, drawn.groups, saved.current, { fit, heat });
+    // Switching views starts from the other view's own positions.
+    const switched = engineView.current !== prefs.view;
+    if (switched) keepPositions();
+    engineView.current = prefs.view;
+    r.setData(drawn.nodes, drawn.edges, drawn.groups, savedBy.current[prefs.view], { fit: fit || switched, heat, fresh: switched, propNames: learned ? "zoom" : "hover" });
   }, [drawn, layoutLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ctrl+F searches the graph while it's showing.
@@ -674,6 +713,9 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
           },
         },
         { label: tr("Prerequisite view"), onClick: () => actions.prereqView(n.id) },
+        n.circle
+          ? { label: tr("Unmark as topic"), hint: tr("Show it as a dot in the graph again"), onClick: () => markCircle(n.id, false) }
+          : { label: tr("Mark as topic"), hint: tr("Show it in the graph as a circle around everything inside it"), onClick: () => markCircle(n.id, true) },
         "separator",
         { label: tr("Review prerequisites…"), onClick: () => actions.reviewPrereqs(n.id) },
       );
@@ -709,8 +751,14 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     },
   };
 
+  const markCircle = (topic: string, on: boolean) =>
+    void api
+      .setTopicCircle(topic, on)
+      .then(() => actions.refresh())
+      .catch((e) => d.toast(String(e?.message ?? e), true));
+
   const relayout = () => {
-    saved.current = new Map();
+    savedBy.current[engineView.current] = new Map();
     rendererRef.current?.relayout();
     saveSoon();
   };
@@ -756,7 +804,35 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       <div className="graph-canvas" ref={wrapRef}>
         <canvas ref={canvasRef} aria-label={tr("Topic graph")} />
         {error && <p className="graph-message ai-error">{error}</p>}
-        {graph && !graph.nodes.length && <p className="graph-message muted">{tr("Add a subject and some topics, and they show up here.")}</p>}
+        {graph && !graph.nodes.length && !learned && <p className="graph-message muted">{tr("Add a subject and some topics, and they show up here.")}</p>}
+        {learned && full && !full.nodes.length && (
+          <p className="graph-message muted">{tr("Nothing learned yet. The ideas you're taught in lessons show up here, with lines along the chains they make.")}</p>
+        )}
+        <div className="graph-seg graph-switch" role="tablist" aria-label={tr("Which graph")}>
+          {(
+            [
+              ["material", N_("Material"), N_("Your subjects, topics, notes and PDFs, and how they link")],
+              ["learned", N_("Learned"), N_("The ideas taught in your lessons, in their topics, and the chains they make")],
+            ] as const
+          ).map(([view, label, title]) => (
+            <button
+              key={view}
+              role="tab"
+              aria-selected={prefs.view === view}
+              className={prefs.view === view ? "is-active" : ""}
+              title={tr(title)}
+              onClick={() => {
+                if (prefs.view === view) return;
+                setSelected(null);
+                setCard(null);
+                setQuery("");
+                setPrefs({ view });
+              }}
+            >
+              {tr(label)}
+            </button>
+          ))}
+        </div>
         <div className="graph-zoom">
           <button className="icon-button" title={tr("Zoom in")} onClick={() => rendererRef.current?.zoomBy(1.3)}>
             +
@@ -774,13 +850,17 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
           )}
         </div>
         <div className="graph-legend muted small">
+          {learned && (
+            <span>
+              <i className="lg-line lg-chain" /> {" "}{tr("leads to")}</span>
+          )}
           <span>
-            <i className="lg-line" /> {" "}{tr("link")}</span>
+            <i className="lg-line" /> {" "}{learned ? tr("in topic") : tr("link")}</span>
           <span>
             <i className="lg-line lg-related" /> {" "}{tr("related")}</span>
           <span>
             <i className="lg-line lg-prereq" /> {" "}{tr("needed first")}</span>
-          {prefs.suggested && (
+          {prefs.suggested && !learned && (
             <span>
               <i className="lg-line lg-suggested" /> {" "}{tr("suggested")}</span>
           )}
@@ -846,14 +926,19 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                     <button className="small" onClick={() => setLocal(cardNode.id)}>
                       {tr("What's connected")}</button>
                   )}
-                  <button
-                    className="small"
-                    onClick={() => {
-                      setLocal(cardNode.id);
-                      setShowIdeas(true);
-                    }}
-                  >
-                    {tr("Key ideas")}</button>
+                  {learned ? (
+                    <button className="small" onClick={() => actions.ideasView(cardNode.id)}>
+                      {tr("All ideas here")}</button>
+                  ) : (
+                    <button
+                      className="small"
+                      onClick={() => {
+                        setLocal(cardNode.id);
+                        setShowIdeas(true);
+                      }}
+                    >
+                      {tr("Key ideas")}</button>
+                  )}
                   <button className="small" onClick={() => actions.prereqView(cardNode.id)}>
                     {tr("Prerequisites")}</button>
                 </>
@@ -978,7 +1063,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               </div>
             )
           )}
-          {local && isTopicId(local) && (
+          {!learned && local && isTopicId(local) && (
             <section className="graph-ideas">
               <h4>{tr("Key ideas in {v0}", { v0: baseName(local) })}</h4>
               {ideas ? (
@@ -1015,24 +1100,30 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
           <Section id="show" title={tr("Show")} prefs={prefs} toggle={toggleSection}>
             <label className="checkbox">
               <input type="checkbox" checked={prefs.inside} onChange={(e) => setPrefs({ inside: e.target.checked })} /> {" "}{tr("Lines to the topics inside")}</label>
-            <label className="checkbox">
-              <input type="checkbox" checked={prefs.notes} onChange={(e) => setPrefs({ notes: e.target.checked })} /> {" "}{tr("Notes and PDFs")}</label>
-            <label className="checkbox">
-              <input type="checkbox" checked={prefs.suggested} onChange={(e) => setPrefs({ suggested: e.target.checked })} /> {" "}{tr("Suggested links")}</label>
-            <label className="checkbox">
-              <input type="checkbox" checked={prefs.orphans} onChange={(e) => setPrefs({ orphans: e.target.checked })} /> {" "}{tr("Topics with no links")}</label>
-            <label className="checkbox" title={tr("Short statements taken from your lessons and notes, as small ringed dots in their topic, with lines along the chains they make")}>
-              <input type="checkbox" checked={prefs.taught} onChange={(e) => setPrefs({ taught: e.target.checked })} /> {" "}{tr("Ideas taught in lessons")}</label>
+            {!learned && (
+              <>
+                <label className="checkbox">
+                  <input type="checkbox" checked={prefs.notes} onChange={(e) => setPrefs({ notes: e.target.checked })} /> {" "}{tr("Notes and PDFs")}</label>
+                <label className="checkbox">
+                  <input type="checkbox" checked={prefs.suggested} onChange={(e) => setPrefs({ suggested: e.target.checked })} /> {" "}{tr("Suggested links")}</label>
+                <label className="checkbox">
+                  <input type="checkbox" checked={prefs.orphans} onChange={(e) => setPrefs({ orphans: e.target.checked })} /> {" "}{tr("Topics with no links")}</label>
+              </>
+            )}
           </Section>
           <Section id="names" title={tr("Names")} prefs={prefs} toggle={toggleSection} onReset={() => resetSection("names")}>
             <p className="muted small">{tr("Untick a kind to hide its names. Its dots stay, and a dot's name shows when you point at it.")}</p>
             {(
-              [
-                ["topic", N_("Topics")],
-                ["file", N_("Notes and PDFs")],
-                ["idea", N_("Key ideas")],
-                ["prop", N_("Ideas taught in lessons")],
-              ] as const
+              (learned
+                ? [
+                    ["topic", N_("Topics")],
+                    ["prop", N_("Ideas taught in lessons")],
+                  ]
+                : [
+                    ["topic", N_("Topics")],
+                    ["file", N_("Notes and PDFs")],
+                    ["idea", N_("Key ideas")],
+                  ]) as ReadonlyArray<readonly [keyof GraphSettings["names"], string]>
             ).map(([key, label]) => (
               <label className="checkbox" key={key}>
                 <input type="checkbox" checked={S.names[key]} onChange={(e) => set("names", { [key]: e.target.checked })} /> {" "}{tr(label)}</label>
@@ -1205,7 +1296,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
               onChange={(v) => set("orientation", { innerRadius: v })}
             />
           </Section>
-          {prefs.suggested && (
+          {prefs.suggested && !learned && (
             <section className="graph-suggestions">
               <h4>
                 {tr("Suggested links")}{selected && !selected.includes("#idea:") ? ` for ${baseName(selected)}` : local ? ` for ${baseName(local)}` : ""}

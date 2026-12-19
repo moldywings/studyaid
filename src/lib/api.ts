@@ -171,6 +171,7 @@ export const api = {
   importFiles: (topic: string, files: string[]) => call<string[]>("import_files", { topic, files }),
   /** Files a PDF as a kind of material; null goes back to the app's guess. */
   setFileKind: (path: string, kind: FileKind | null) => call<void>("set_file_kind", { path, kind }),
+  setTopicCircle: (topic: string, on: boolean) => call<void>("set_topic_circle", { topic, on }),
   /** The bytes of a file picked in the file dialog, before it's copied into the library (desktop only). */
   readPickedFile: async (path: string): Promise<Uint8Array> => {
     const data = await call<ArrayBuffer | number[] | Uint8Array>("read_picked_file", { path });

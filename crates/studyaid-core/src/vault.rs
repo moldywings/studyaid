@@ -69,6 +69,10 @@ pub struct TreeNode {
     /// sidebar can show them in folders.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<crate::kinds::FileKind>,
+    /// For topics: marked to show as a circle around what's inside it in
+    /// the graph (see [`crate::circles`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub circle: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -123,13 +127,15 @@ impl Vault {
     /// The library tree: subjects, topics and the files in each.
     pub fn tree(&self) -> Result<Vec<TreeNode>> {
         let filed = self.filed_kinds();
-        self.children_of(&self.root, &filed)
+        let circles = self.circle_topics();
+        self.children_of(&self.root, &filed, &circles)
     }
 
     fn children_of(
         &self,
         dir: &Path,
         filed: &std::collections::BTreeMap<String, crate::kinds::FileKind>,
+        circles: &std::collections::BTreeSet<String>,
     ) -> Result<Vec<TreeNode>> {
         let mut topics = Vec::new();
         let mut files = Vec::new();
@@ -156,12 +162,13 @@ impl Vault {
                     .is_file()
                     .then(|| paths::join(&rel, &note_name));
                 topics.push(TreeNode {
+                    circle: circles.contains(&rel),
                     name,
                     path: rel,
                     kind: NodeKind::Topic,
                     note,
                     card_count: count_cards(&path.join(CARDS_DIR)),
-                    children: self.children_of(&path, filed)?,
+                    children: self.children_of(&path, filed, circles)?,
                     group: None,
                 });
             } else if ft.is_file() {
@@ -171,6 +178,7 @@ impl Vault {
                 }
                 let kind = NodeKind::of_file(&name);
                 files.push(TreeNode {
+                    circle: false,
                     group: (kind == NodeKind::Pdf).then(|| self.file_kind(&rel, filed)),
                     kind,
                     name,
@@ -187,6 +195,7 @@ impl Vault {
             if let Some(rel) = self.rel(dir) {
                 for pdf in self.exam_pdfs(&rel) {
                     files.push(TreeNode {
+                        circle: false,
                         group: Some(self.file_kind(&pdf, filed)),
                         kind: NodeKind::Pdf,
                         name: paths::file_name(&pdf).to_string(),

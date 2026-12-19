@@ -9,6 +9,7 @@ pub mod ai;
 pub mod backup;
 pub mod cards;
 pub mod chats;
+pub mod circles;
 pub mod error;
 pub mod exams;
 pub mod expr;

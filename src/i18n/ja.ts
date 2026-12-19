@@ -858,8 +858,7 @@ const ja: Record<string, string> = {
   "Share": "共有",
   "Share as a file…": "ファイルとして共有…",
   "Short answer": "記述式",
-  "Short statements taken from your lessons and notes, as small ringed dots in their topic, with lines along the chains they make": "レッスンやノートから取り出した短い文。トピック内の小さな輪付きの点として表示され、つながりに沿って線が引かれます",
-  "Short statements taken from your lessons and notes, merged when two say the same thing. Tick some to start a lesson on them. They also show as small ringed dots in the graph when “Ideas taught in lessons” is on.": "レッスンやノートから取り出した短い文で、同じことを言うものはまとめられます。チェックするとそれについてのレッスンを始められます。「レッスンで教えたアイデア」がオンのときは、グラフにも小さな輪付きの点として表示されます。",
+  "Short statements taken from your lessons and notes, merged when two say the same thing. Tick some to start a lesson on them. They also show in the graph's “Learned” view.": "レッスンやノートから取り出した短い文で、同じことを言うものはまとめられます。チェックするとそれについてのレッスンを始められます。グラフの「学んだこと」表示にも出てきます。",
   "Show": "表示",
   "Show all {length}": "{length} 件すべて表示",
   "Show answer": "答えを表示",
@@ -1858,6 +1857,16 @@ const ja: Record<string, string> = {
   "Close {v0}": "{v0} を閉じる",
   "{name}, pages {pages}": "{name}（{pages} ページ）",
   "The assistant kept asking to read more instead of answering, so it was stopped. Try asking for a smaller part, like fewer pages.": "アシスタントが回答せずに読み込みを繰り返したため、停止しました。ページ数を減らすなど、範囲を小さくして頼んでみてください。",
+  "Nothing learned yet. The ideas you're taught in lessons show up here, with lines along the chains they make.": "まだ学んだことはありません。レッスンで教わったアイデアがここに表示され、つながりに沿って線が引かれます。",
+  "Which graph": "どのグラフ",
+  "Your subjects, topics, notes and PDFs, and how they link": "科目、トピック、ノート、PDFとそのつながり",
+  "Learned": "学んだこと",
+  "The ideas taught in your lessons, in their topics, and the chains they make": "レッスンで教わったアイデアを、トピックごとに、そのつながりとともに表示",
+  "in topic": "トピック内",
+  "Mark as topic": "トピックとしてマーク",
+  "Unmark as topic": "トピックのマークを外す",
+  "Show it as a dot in the graph again": "グラフで再び点として表示します",
+  "Show it in the graph as a circle around everything inside it": "グラフで、中にあるものすべてを囲む円として表示します",
 };
 
 export default ja;

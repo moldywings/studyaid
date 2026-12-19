@@ -5,6 +5,7 @@ import type { WorkspaceActions } from "./Workspace";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { SpendingBar } from "./Ai";
 import { api } from "../lib/api";
+import { useDialogs } from "./Dialogs";
 import { FILE_KINDS, isExamFile, KIND_ICON, kindName } from "../lib/kinds";
 
 import { tr, plural } from "../i18n";
@@ -322,6 +323,13 @@ export default function Sidebar({
     });
   };
 
+  const dialogs = useDialogs();
+  const markCircle = (topic: string, on: boolean) =>
+    void api
+      .setTopicCircle(topic, on)
+      .then(() => actions.refresh())
+      .catch((err) => dialogs.toast(String(err?.message ?? err), true));
+
   const openMenu = (e: MouseEvent, node: TreeNode) => {
     e.preventDefault();
     e.stopPropagation();
@@ -346,6 +354,9 @@ export default function Sidebar({
             { label: tr("Exam on this topic"), onClick: () => actions.exam([node.path]) },
             { label: tr("Upload an exam…"), onClick: () => actions.uploadExam(node.path) },
             { label: tr("Open in new tab"), onClick: () => actions.open(node.path, { newTab: true, kind: "topic" }) },
+            node.circle
+              ? { label: tr("Unmark as topic"), hint: tr("Show it as a dot in the graph again"), onClick: () => markCircle(node.path, false) }
+              : { label: tr("Mark as topic"), hint: tr("Show it in the graph as a circle around everything inside it"), onClick: () => markCircle(node.path, true) },
             { label: tr("Share as a file…"), onClick: () => void actions.sharePack(node.path) },
             { label: tr("Add a shared topic here…"), onClick: () => void actions.addSharedTopic(null, node.path) },
             "separator",

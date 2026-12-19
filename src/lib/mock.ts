@@ -289,7 +289,7 @@ function children(dir: string): TreeNode[] {
     if (name === "Exams" && [...dirs].some((x) => (Q.examOwner(x) !== null || /\/Exams\/Worksheets\/[^/]+$/.test(x)) && x.startsWith(`${d}/`))) continue;
     const note = files.has(join(d, `${name}.md`)) ? join(d, `${name}.md`) : undefined;
     const cardCount = [...files.keys()].filter((f) => parent(f) === join(d, "Cards")).length;
-    topics.push({ name, path: d, kind: "topic", note, cardCount, children: children(d) });
+    topics.push({ name, path: d, kind: "topic", note, cardCount, children: children(d), ...(circles.has(d) ? { circle: true } : {}) });
   }
   for (const f of files.keys()) {
     if (parent(f) !== dir) continue;
@@ -529,6 +529,8 @@ function readWorksheet(path: string): Worksheet {
 
 /** PDFs filed as a kind, like `.studyaid/file-kinds.json`. */
 const fileKinds = new Map<string, FileKind>();
+/** Topics marked to show as circles in the graph. */
+const circles = new Set<string>();
 
 function kindByName(name: string): FileKind | null {
   const stem = name.replace(/\.[^.]+$/, "").toLowerCase();
@@ -821,6 +823,11 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   import_files: () => fail("Importing files needs the desktop app."),
   // Browser-preview only: lets tests drop a real file into the sample vault.
+  set_topic_circle: ({ topic, on }: { topic: string; on: boolean }) => {
+    if (!dirs.has(topic)) fail(`${topic} was not found`);
+    if (on) circles.add(topic);
+    else circles.delete(topic);
+  },
   set_file_kind: ({ path, kind }: { path: string; kind: FileKind | null }) => {
     if (kind) fileKinds.set(path, kind);
     else fileKinds.delete(path);
@@ -921,7 +928,10 @@ const commands: Record<string, (a: any) => unknown> = {
     const all = topics.flatMap((t) => Q.questionsUnder(qfs, t, true)).filter((q) => !seen.has(q.path) && seen.add(q.path));
     return shuffled(all).slice(0, count);
   },
-  graph: ({ withNotes }: { withNotes: boolean }) => G.graph(gfs, withNotes, pdfText),
+  graph: ({ withNotes }: { withNotes: boolean }) => {
+    const g = G.graph(gfs, withNotes, pdfText);
+    return { ...g, nodes: g.nodes.map((n) => (n.kind === "topic" && circles.has(n.id) ? { ...n, circle: true } : n)) };
+  },
   topic_links: ({ topic }: { topic: string }) => G.topicLinks(gfs, topic),
   set_prerequisites: ({ topic, prerequisites }: { topic: string; prerequisites: string[] }) => G.setPrerequisites(gfs, topic, prerequisites),
   prerequisite_chain: ({ topic, whole }: { topic: string; whole: boolean }) => G.chain(gfs, topic, whole),

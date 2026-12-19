@@ -36,6 +36,7 @@ import LessonView, { StartLessonModal } from "./LessonView";
 import { StartPracticeModal } from "./Practice";
 import { useRenderPages } from "./LessonVisuals";
 import IdeasView from "./IdeasView";
+import { forgetClosedTabs, hasSavedScroll, useTabScroll } from "../lib/tabScroll";
 
 import { tr, plural } from "../i18n";
 export type TabKind =
@@ -274,6 +275,7 @@ export default function Workspace({
   const [sortTopic, setSortTopic] = useState<string | null | undefined>(undefined);
   const [packReq, setPackReq] = useState<{ file: string; parent?: string } | null>(null);
   const nextId = useRef(1);
+  const viewRef = useRef<HTMLDivElement>(null);
   const offerChecked = useRef(false);
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -823,6 +825,10 @@ export default function Workspace({
   const activePath = activeTab?.path ?? null;
 
   const body = activeTab;
+  // Each tab comes back scrolled where you left it.
+  const scrollKey = body ? `${body.id}:${body.kind}:${body.path}:${body.page ?? ""}` : "";
+  useTabScroll(viewRef, scrollKey);
+  useEffect(() => forgetClosedTabs(tabs.map((t) => t.id)), [tabs]);
 
   return (
     <div
@@ -890,11 +896,21 @@ export default function Workspace({
           >
             {tr("✦ Assistant")}</button>
         </div>
-        <div className="view">
+        <div className="view" ref={viewRef}>
           {!body && <EmptyState onSearch={() => setSearchOpen(true)} onNewSubject={() => actions.newTopic("")} hasContent={tree.length > 0} />}
           {body?.kind === "note" && <NoteView key={`${body.id}:${body.path}`} path={body.path} actions={actions} />}
           {body?.kind === "topic" && <TopicView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
-          {body?.kind === "pdf" && <PdfView key={`${body.id}:${body.path}:${body.page ?? ""}`} path={body.path} actions={actions} initialPage={body.page} fresh={body.fresh} />}
+          {body?.kind === "pdf" && (
+            <PdfView
+              key={`${body.id}:${body.path}:${body.page ?? ""}`}
+              path={body.path}
+              actions={actions}
+              // Coming back to the tab goes to where you were, not the linked page.
+              initialPage={hasSavedScroll(scrollKey) ? undefined : body.page}
+              fresh={body.fresh}
+              tabKey={scrollKey}
+            />
+          )}
           {body?.kind === "image" && <ImageView key={`${body.id}:${body.path}`} path={body.path} />}
           {body?.kind === "file" && <OtherFile path={body.path} actions={actions} />}
           {(body?.kind === "study" || body?.kind === "practice") && (

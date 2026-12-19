@@ -87,15 +87,22 @@ interface Active {
   y: number;
 }
 
+/** Each open tab's zoom, kept while it isn't showing. */
+const zoomByTab = new Map<string, number | "fit">();
+
 export default function PdfView({
   path,
   actions,
   initialPage,
   fresh,
+  tabKey,
 }: {
   path: string;
   actions: WorkspaceActions;
   initialPage?: number;
+  /** Keeps the zoom while you're in other tabs, so the reader comes back
+   *  the same size (and scrolled to the same place). */
+  tabKey?: string;
   /** Just imported: offer to annotate it. */
   fresh?: boolean;
 }) {
@@ -103,7 +110,11 @@ export default function PdfView({
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [baseWidth, setBaseWidth] = useState(612);
-  const [zoom, setZoom] = useState<number | "fit">("fit");
+  const [zoom, setZoomState] = useState<number | "fit">(() => (tabKey && zoomByTab.get(tabKey)) || "fit");
+  const setZoom = (z: number | "fit") => {
+    if (tabKey) zoomByTab.set(tabKey, z);
+    setZoomState(z);
+  };
   const [fitScale, setFitScale] = useState(1);
   const [page, setPage] = useState(initialPage ?? 1);
   const [selection, setSelection] = useState<Selection | null>(null);

@@ -25,7 +25,7 @@ import ImportChatModal from "./ImportChat";
 import SortNotesModal from "./SortNotes";
 import { InstallPackModal, sharePack } from "./SharePack";
 import GraphView from "./GraphView";
-import PrereqView from "./PrereqView";
+import PrereqView, { type PrereqMode } from "./PrereqView";
 import { openExternal } from "../lib/external";
 import { setSeek, watchUrl } from "../lib/youtube";
 import { indexPdfs } from "../lib/searchable";
@@ -73,6 +73,8 @@ export interface Tab {
   set?: string;
   /** Questions to take again. */
   questions?: string[];
+  /** For a prerequisite view: what it starts on. */
+  prereqMode?: PrereqMode;
   /** A PDF that was just imported (the reader offers to annotate it). */
   fresh?: boolean;
 }
@@ -124,7 +126,8 @@ export interface WorkspaceActions {
   /** A practice session with the tutor (asks what to practice). */
   practiceWithTutor(topic: string, opts?: { about?: string; focus?: string[] }): void;
   /** A topic's prerequisites laid out from foundations to advanced. */
-  prereqView(topic: string): void;
+  /** "inside" maps the topics in it and how they connect. */
+  prereqView(topic: string, mode?: PrereqMode): void;
   /** An exam on a topic's prerequisites. */
   reviewPrereqs(topic: string): void;
   generateQuestions(req: GenerateRequest): void;
@@ -211,7 +214,7 @@ function tabTitle(tab: Tab): string {
     case "graph":
       return tab.path ? tr("Graph: {name}", { name: baseName(tab.path) }) : tr("Graph");
     case "prereqs":
-      return tr("Before {name}", { name: baseName(tab.path) });
+      return tab.prereqMode === "inside" ? tr("Inside {name}", { name: baseName(tab.path) }) : tr("Before {name}", { name: baseName(tab.path) });
     case "ideas":
       return `💡 ${baseName(tab.path)}`;
     case "settings":
@@ -506,8 +509,16 @@ export default function Workspace({
         setActive(existing.id);
       } else open(topic ?? "", { kind: "graph", newTab: true });
     },
-    prereqView(topic) {
-      open(topic, { kind: "prereqs", newTab: true });
+    prereqView(topic, mode) {
+      const existing = tabsRef.current.find((t) => t.kind === "prereqs" && t.path === topic);
+      if (existing) {
+        if (mode) setTabs(tabsRef.current.map((t) => (t.id === existing.id ? { ...t, prereqMode: mode } : t)));
+        setActive(existing.id);
+        return;
+      }
+      const id = nextId.current++;
+      setTabs([...tabsRef.current, { id, kind: "prereqs", path: topic, prereqMode: mode }]);
+      setActive(id);
     },
     reviewPrereqs(topic) {
       refreshAi();
@@ -951,7 +962,7 @@ export default function Workspace({
               exitAsk={exitAsk?.id === body.id ? exitAsk.n : 0}
             />
           )}
-          {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
+          {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}:${body.prereqMode ?? ""}`} topic={body.path} tree={tree} actions={actions} mode={body.prereqMode} />}
           {body?.kind === "ideas" && <IdeasView key={`${body.id}:${body.path}`} topic={body.path} actions={actions} />}
           {body?.kind === "settings" && (
             <SettingsView

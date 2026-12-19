@@ -354,6 +354,9 @@ export default function Sidebar({
             { label: tr("Exam on this topic"), onClick: () => actions.exam([node.path]) },
             { label: tr("Upload an exam…"), onClick: () => actions.uploadExam(node.path) },
             { label: tr("Open in new tab"), onClick: () => actions.open(node.path, { newTab: true, kind: "topic" }) },
+            ...(node.children.some((c) => c.kind === "topic")
+              ? [{ label: tr("Map prerequisites inside"), hint: tr("The topics inside it and how they connect"), onClick: () => actions.prereqView(node.path, "inside") }]
+              : []),
             node.circle
               ? { label: tr("Unmark as topic"), hint: tr("Show it as a dot in the graph again"), onClick: () => markCircle(node.path, false) }
               : { label: tr("Mark as topic"), hint: tr("Show it in the graph as a circle around everything inside it"), onClick: () => markCircle(node.path, true) },

@@ -3,10 +3,10 @@
 // lays a topic's chain out from foundations to advanced, showing only the
 // topics marked as prerequisites (not every subtopic).
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api } from "../lib/api";
 import { baseName } from "../lib/paths";
-import type { ChainStep, TopicLinks, TreeNode, WeakAreas } from "../lib/types";
+import type { ChainStep, GraphEdge, TopicLinks, TreeNode, WeakAreas } from "../lib/types";
 import { knownness } from "./GraphView";
 import type { WorkspaceActions } from "./Workspace";
 
@@ -113,6 +113,10 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
             <button className="link small" onClick={() => actions.reviewPrereqs(topic)}>
               {tr("Review prerequisites")}</button>
           </>
+        )}
+        {findNode(tree, topic)?.children.some((c) => c.kind === "topic") && (
+          <button className="link small" onClick={() => actions.prereqView(topic, "inside")} title={tr("See how the topics inside {v0} connect", { v0: baseName(topic) })}>
+            {tr("Map what's inside")}</button>
         )}
         <span className="spacer" />
         <button className="link small" onClick={() => actions.graph(topic)} title={tr("This topic and what it's connected to, in the graph")}>
@@ -251,16 +255,241 @@ export function PrereqEditor({
   );
 }
 
-type Box = { topic: string; col: number; row: number };
+type Box = { topic: string; col: number; row: number; outside?: boolean };
+type Arrow = { from: string; to: string; why?: string[] };
+type Layout = { boxes: Box[]; arrows: Arrow[]; cols: number; rows: number };
+export type PrereqMode = "whole" | "direct" | "inside";
 
-/** A topic's prerequisites in columns, foundations on the left. */
-export default function PrereqView({ topic, tree, actions }: { topic: string; tree: TreeNode[]; actions: WorkspaceActions }) {
-  const [whole, setWhole] = useState(true);
+/** Put each topic in a column by how many steps of prerequisites lie below
+ *  it, so foundations end up on the left. `needs` maps a topic to what it
+ *  needs; `order` is the top-to-bottom order inside a column. */
+function columns(order: string[], needs: Map<string, string[]>, outside = new Set<string>()): Omit<Layout, "arrows"> {
+  const level = new Map<string, number>();
+  const visiting = new Set<string>();
+  const lvl = (t: string): number => {
+    if (level.has(t)) return level.get(t)!;
+    if (visiting.has(t)) return 0;
+    visiting.add(t);
+    const v = Math.max(-1, ...(needs.get(t) ?? []).map(lvl)) + 1;
+    visiting.delete(t);
+    level.set(t, v);
+    return v;
+  };
+  for (const t of order) lvl(t);
+  const cols = new Map<number, string[]>();
+  for (const t of order) {
+    const c = level.get(t) ?? 0;
+    cols.set(c, [...(cols.get(c) ?? []), t]);
+  }
+  const boxes: Box[] = [];
+  for (const [col, ts] of cols) ts.forEach((t, row) => boxes.push({ topic: t, col, row, outside: outside.has(t) || undefined }));
+  const rows = Math.max(1, ...[...cols.values()].map((v) => v.length));
+  return { boxes, cols: Math.max(0, ...cols.keys()) + 1, rows };
+}
+
+/** The topics directly inside `topic`, and the prerequisites between them.
+ *  A prerequisite set on a topic deeper down counts for the subtopic it's
+ *  in, so Calculus 2 › Chapter 4 needing Calculus 1 › Exam 2 draws an arrow
+ *  from Calculus 1 to Calculus 2. Prerequisites from outside `topic` show
+ *  as dashed boxes on the left. */
+export function insideLayout(topic: string, tree: TreeNode[], edges: GraphEdge[]) {
+  const node = findNode(tree, topic);
+  const kids = (node?.children ?? []).filter((c) => c.kind === "topic").map((c) => c.path);
+  const kidOf = (t: string) => kids.find((k) => within(t, k)) ?? null;
+  const arrows = new Map<string, Arrow>();
+  const outside: string[] = [];
+  let deeper = 0;
+  for (const e of edges) {
+    if (e.kind !== "prerequisite") continue;
+    const to = kidOf(e.target);
+    if (!to) continue;
+    let from = kidOf(e.source);
+    if (from === to) {
+      deeper++;
+      continue;
+    }
+    if (!from) {
+      if (within(e.source, topic) || within(topic, e.source)) continue;
+      from = e.source;
+      if (!outside.includes(from)) outside.push(from);
+    }
+    const key = `${from}>${to}`;
+    const a = arrows.get(key) ?? { from, to, why: [] };
+    if (e.source !== from || e.target !== to) a.why!.push(tr("{v0} needs {v1}", { v0: baseName(e.target), v1: baseName(e.source) }));
+    arrows.set(key, a);
+  }
+  const needs = new Map<string, string[]>();
+  for (const a of arrows.values()) needs.set(a.to, [...(needs.get(a.to) ?? []), a.from]);
+  const linked = new Set([...arrows.values()].flatMap((a) => [a.from, a.to]));
+  const connected = kids.filter((k) => linked.has(k));
+  const loose = kids.filter((k) => !linked.has(k));
+  const main = columns([...outside, ...connected], needs, new Set(outside));
+  return { layout: { ...main, arrows: [...arrows.values()] } as Layout, loose, deeper, kids };
+}
+
+const W = 190;
+const H = 74;
+const GAP_X = 70;
+const GAP_Y = 22;
+
+/** Boxes in columns with arrows between them. */
+function BoxMap({
+  layout,
+  target,
+  tree,
+  weak,
+  chain,
+  actions,
+  onInside,
+}: {
+  layout: Layout;
+  target?: string;
+  tree: TreeNode[];
+  weak: WeakAreas | null;
+  chain?: ChainStep[] | null;
+  actions: WorkspaceActions;
+  onInside?: (topic: string) => void;
+}) {
+  const [hover, setHover] = useState<string | null>(null);
+  const inCol = (c: number) => layout.boxes.filter((x) => x.col === c).length;
+  const pos = (b: Box) => ({
+    x: b.col * (W + GAP_X),
+    y: b.row * (H + GAP_Y) + ((layout.rows - inCol(b.col)) * (H + GAP_Y)) / 2,
+  });
+  return (
+    <div className="prereq-canvas" style={{ width: layout.cols * (W + GAP_X) - GAP_X, height: layout.rows * (H + GAP_Y) - GAP_Y }}>
+      <svg className="prereq-arrows" width={layout.cols * (W + GAP_X)} height={layout.rows * (H + GAP_Y)}>
+        <defs>
+          <marker id="prereq-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
+          </marker>
+        </defs>
+        {layout.arrows.map(({ from, to, why }) => {
+          const a = layout.boxes.find((b) => b.topic === from);
+          const b = layout.boxes.find((x) => x.topic === to);
+          if (!a || !b) return null;
+          const pa = pos(a);
+          const pb = pos(b);
+          const x1 = pa.x + W;
+          const y1 = pa.y + H / 2;
+          const x2 = pb.x - 2;
+          const y2 = pb.y + H / 2;
+          const mid = (x1 + x2) / 2;
+          const lit = hover === from || hover === to;
+          return (
+            <path
+              key={`${from}>${to}`}
+              className={`prereq-arrow${lit ? " is-lit" : ""}${a.outside ? " is-outside" : ""}`}
+              d={`M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`}
+              markerEnd="url(#prereq-head)"
+            >
+              <title>{[tr("{v0} comes before {v1}", { v0: baseName(from), v1: baseName(to) }), ...(why ?? [])].join("\n")}</title>
+            </path>
+          );
+        })}
+      </svg>
+      {layout.boxes.map((b) => {
+        const p = pos(b);
+        return (
+          <TopicBox
+            key={b.topic}
+            topic={b.topic}
+            style={{ left: p.x, top: p.y, width: W, height: H }}
+            className={`${b.topic === target ? " is-target" : ""}${b.outside ? " is-outside" : ""}`}
+            tree={tree}
+            weak={weak}
+            step={chain?.find((s) => s.topic === b.topic)}
+            showPath={!!chain || b.outside}
+            actions={actions}
+            onHover={setHover}
+            onInside={b.outside ? undefined : onInside}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function TopicBox({
+  topic,
+  style,
+  className = "",
+  tree,
+  weak,
+  step,
+  showPath,
+  actions,
+  onHover,
+  onInside,
+}: {
+  topic: string;
+  style?: CSSProperties;
+  className?: string;
+  tree: TreeNode[];
+  weak: WeakAreas | null;
+  step?: ChainStep;
+  showPath?: boolean;
+  actions: WorkspaceActions;
+  onHover?: (t: string | null) => void;
+  onInside?: (topic: string) => void;
+}) {
+  const k = knownness(weak, topic);
+  const n = findNode(tree, topic);
+  const subs = n?.children.filter((c) => c.kind === "topic").length ?? 0;
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      className={`prereq-box${className}${isWeak(k) ? " is-weak" : ""}${onInside && subs > 0 ? " has-inside" : ""}`}
+      style={style}
+      onMouseEnter={() => onHover?.(topic)}
+      onMouseLeave={() => onHover?.(null)}
+      onClick={() => actions.open(topic, { kind: "topic", newTab: true })}
+      onKeyDown={(e) => e.key === "Enter" && actions.open(topic, { kind: "topic", newTab: true })}
+      title={topic.split("/").join(" › ")}
+    >
+      <span className="prereq-name">{baseName(topic)}</span>
+      <span className="muted small">
+        {showPath && topic.includes("/") ? `${topic.split("/").slice(0, -1).join(" › ")} · ` : ""}
+        {tr("{v0} card", { v0: cardsIn(n) })}{cardsIn(n) === 1 ? "" : "s"}
+        {step && step.depth > 1 ? tr(" · {depth} steps back", { depth: step.depth }) : ""}
+      </span>
+      <span className="small prereq-known">
+        {k && k.answers >= 3 ? (
+          <>
+            <i className={isWeak(k) ? "dot-weak" : k.accuracy >= 0.85 ? "dot-good" : "dot-ok"} /> {tr("{v0} right", { v0: pct(k.accuracy) })}</>
+        ) : (
+          <span className="muted">{tr("not practiced yet")}</span>
+        )}
+      </span>
+      {onInside && subs > 0 && (
+        <button
+          className="prereq-inside small"
+          title={tr("See how the topics inside {v0} connect", { v0: baseName(topic) })}
+          onClick={(e) => {
+            e.stopPropagation();
+            onInside(topic);
+          }}
+        >
+          {tr("Inside ›")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A topic's prerequisites in columns, foundations on the left, or (inside)
+ *  the topics in it and how they connect. */
+export default function PrereqView({ topic, tree, actions, mode: startMode }: { topic: string; tree: TreeNode[]; actions: WorkspaceActions; mode?: PrereqMode }) {
+  const node = findNode(tree, topic);
+  const hasSubs = !!node?.children.some((c) => c.kind === "topic");
+  const [mode, setMode] = useState<PrereqMode>(startMode === "inside" && !hasSubs ? "whole" : startMode ?? "whole");
+  const whole = mode !== "direct";
   const [chain, setChain] = useState<ChainStep[] | null>(null);
   const [links, setLinks] = useState<TopicLinks | null>(null);
   const [weak, setWeak] = useState<WeakAreas | null>(null);
+  const [edges, setEdges] = useState<GraphEdge[] | null>(null);
   const [editing, setEditing] = useState(false);
-  const [hover, setHover] = useState<string | null>(null);
 
   useEffect(() => {
     api.prerequisiteChain(topic, whole).then(setChain).catch(() => setChain([]));
@@ -268,8 +497,16 @@ export default function PrereqView({ topic, tree, actions }: { topic: string; tr
     api.weakAreas(90, null).then(setWeak).catch(() => setWeak(null));
   }, [topic, whole, actions.version]);
 
+  useEffect(() => {
+    if (mode !== "inside") return;
+    api
+      .graph(false)
+      .then((g) => setEdges(g.edges))
+      .catch(() => setEdges([]));
+  }, [mode, topic, actions.version]);
+
   // Columns by how many steps of prerequisites lie below each topic.
-  const layout = useMemo(() => {
+  const layout = useMemo<Layout | null>(() => {
     if (!chain) return null;
     const inSet = new Set([topic, ...chain.map((s) => s.topic)]);
     const needs = new Map<string, string[]>();
@@ -278,57 +515,34 @@ export default function PrereqView({ topic, tree, actions }: { topic: string; tr
         const who = inSet.has(by) ? by : topic;
         needs.set(who, [...(needs.get(who) ?? []), s.topic]);
       }
-    const level = new Map<string, number>();
-    const visiting = new Set<string>();
-    const lvl = (t: string): number => {
-      if (level.has(t)) return level.get(t)!;
-      if (visiting.has(t)) return 0;
-      visiting.add(t);
-      const v = Math.max(-1, ...(needs.get(t) ?? []).map(lvl)) + 1;
-      visiting.delete(t);
-      level.set(t, v);
-      return v;
-    };
-    lvl(topic);
-    for (const s of chain) lvl(s.topic);
-    const cols = new Map<number, string[]>();
-    for (const t of [...chain.map((s) => s.topic).reverse(), topic]) {
-      const c = level.get(t) ?? 0;
-      cols.set(c, [...(cols.get(c) ?? []), t]);
-    }
-    const boxes: Box[] = [];
-    for (const [col, ts] of cols) ts.forEach((t, row) => boxes.push({ topic: t, col, row }));
-    const arrows: [string, string][] = [];
-    for (const [who, ps] of needs) for (const p of ps) arrows.push([p, who]);
-    const rows = Math.max(1, ...[...cols.values()].map((v) => v.length));
-    return { boxes, arrows, cols: Math.max(0, ...cols.keys()) + 1, rows };
+    const cols = columns([...chain.map((s) => s.topic).reverse(), topic], needs);
+    const arrows: Arrow[] = [];
+    for (const [who, ps] of needs) for (const p of ps) arrows.push({ from: p, to: who });
+    return { ...cols, arrows };
   }, [chain, topic]);
 
-  const W = 190;
-  const H = 74;
-  const GAP_X = 70;
-  const GAP_Y = 22;
-  const pos = (b: Box, rowsInCol: number, rows: number) => ({
-    x: b.col * (W + GAP_X),
-    y: b.row * (H + GAP_Y) + ((rows - rowsInCol) * (H + GAP_Y)) / 2,
-  });
+  const inside = useMemo(() => (mode === "inside" && edges ? insideLayout(topic, tree, edges) : null), [mode, edges, topic, tree]);
 
   const shaky = chain ? weakFoundations(weak, topic, chain, true) : [];
-  const node = findNode(tree, topic);
+  const name = node?.name ?? baseName(topic);
 
   return (
     <div className="prereq-view">
       <div className="view-header">
         <div>
           <div className="breadcrumb muted small">{topic.split("/").slice(0, -1).join(" › ")}</div>
-          <h1>{tr("What comes before")}{" "}{node?.name ?? baseName(topic)}</h1>
+          <h1>{mode === "inside" ? tr("How the topics in {v0} connect", { v0: name }) : <>{tr("What comes before")}{" "}{name}</>}</h1>
         </div>
         <div className="view-actions">
           <div className="graph-seg">
-            <button className={whole ? "is-active" : ""} onClick={() => setWhole(true)}>
+            <button className={mode === "whole" ? "is-active" : ""} onClick={() => setMode("whole")}>
               {tr("Whole chain")}</button>
-            <button className={!whole ? "is-active" : ""} onClick={() => setWhole(false)}>
+            <button className={mode === "direct" ? "is-active" : ""} onClick={() => setMode("direct")}>
               {tr("Direct only")}</button>
+            {hasSubs && (
+              <button className={mode === "inside" ? "is-active" : ""} onClick={() => setMode("inside")} title={tr("The topics inside {v0} and the prerequisites between them", { v0: name })}>
+                {tr("Inside {v0}", { v0: name })}</button>
+            )}
           </div>
           <button onClick={() => setEditing(true)} disabled={!links}>
             {tr("Edit prerequisites")}</button>
@@ -336,84 +550,60 @@ export default function PrereqView({ topic, tree, actions }: { topic: string; tr
             {tr("Review prerequisites")}</button>
         </div>
       </div>
-      <p className="muted small">
-        {tr("Foundations on the left,")}{" "}{node?.name ?? baseName(topic)} {" "}{tr("on the right. Only topics marked as prerequisites are shown, not every subtopic in them. A topic also needs what the topic it's in needs.")}</p>
-      {shaky.length > 0 && (
-        <div className="weak-foundation">
-          <b>{tr("Shaky foundations:")}</b> {" "}{tr("you're getting")}{" "}{shaky.map((s) => `${baseName(s.topic)} (${pct(knownness(weak, s.topic)!.accuracy)} right)`).join(", ")} {" "}{tr("wrong often. Reviewing")}{" "}{shaky.length === 1 ? "it" : "them"} {" "}{tr("before")}{" "}{node?.name ?? baseName(topic)} {" "}{tr("may help.")}</div>
-      )}
-      {chain && !chain.length ? (
-        <div className="empty-state">
-          <p className="muted">{node?.name ?? baseName(topic)} {" "}{tr("has no prerequisites yet.")}</p>
-          <button className="primary" onClick={() => setEditing(true)} disabled={!links}>
-            {tr("Add a prerequisite")}</button>
-        </div>
+      {mode === "inside" ? (
+        <>
+          <p className="muted small">
+            {tr("Every topic inside {v0}, foundations on the left. An arrow means the topic it points to needs the one it comes from. Prerequisites set on topics deeper inside count for the topic they're in (hover an arrow to see them). Dashed boxes are from outside {v0}.", { v0: name })}</p>
+          {inside && inside.layout.boxes.length > 0 && (
+            <BoxMap layout={inside.layout} tree={tree} weak={weak} actions={actions} onInside={(t) => actions.prereqView(t, "inside")} />
+          )}
+          {inside && inside.layout.arrows.length === 0 && (
+            <div className="empty-state">
+              <p className="muted">{tr("None of the topics inside {v0} have prerequisites yet. Open a topic and use Add a prerequisite, like Calculus 1 before Calculus 2.", { v0: name })}</p>
+            </div>
+          )}
+          {inside && inside.loose.length > 0 && inside.layout.arrows.length > 0 && (
+            <>
+              <h3 className="prereq-loose-title">{tr("Not connected yet")}</h3>
+              <p className="muted small">{tr("These have no prerequisites with the other topics here.")}</p>
+            </>
+          )}
+          {inside && inside.loose.length > 0 && (
+            <div className="prereq-loose">
+              {inside.loose.map((t) => (
+                <TopicBox key={t} topic={t} tree={tree} weak={weak} actions={actions} onInside={(x) => actions.prereqView(x, "inside")} style={{ width: W, height: H }} />
+              ))}
+            </div>
+          )}
+          {inside && inside.deeper > 0 && (
+            <p className="muted small prereq-leads">
+              {inside.deeper === 1
+                ? tr("1 more prerequisite connects topics inside the same subtopic. Use Inside on a box to see it.")
+                : tr("{v0} more prerequisites connect topics inside the same subtopic. Use Inside on a box to see them.", { v0: inside.deeper })}
+            </p>
+          )}
+        </>
       ) : (
-        layout && (
-          <div className="prereq-canvas" style={{ width: layout.cols * (W + GAP_X) - GAP_X, height: layout.rows * (H + GAP_Y) - GAP_Y }}>
-            <svg className="prereq-arrows" width={layout.cols * (W + GAP_X)} height={layout.rows * (H + GAP_Y)}>
-              <defs>
-                <marker id="prereq-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
-                </marker>
-              </defs>
-              {layout.arrows.map(([from, to]) => {
-                const a = layout.boxes.find((b) => b.topic === from);
-                const b = layout.boxes.find((x) => x.topic === to);
-                if (!a || !b) return null;
-                const inCol = (c: number) => layout.boxes.filter((x) => x.col === c).length;
-                const pa = pos(a, inCol(a.col), layout.rows);
-                const pb = pos(b, inCol(b.col), layout.rows);
-                const x1 = pa.x + W;
-                const y1 = pa.y + H / 2;
-                const x2 = pb.x - 2;
-                const y2 = pb.y + H / 2;
-                const mid = (x1 + x2) / 2;
-                const lit = hover === from || hover === to;
-                return (
-                  <path
-                    key={`${from}>${to}`}
-                    className={`prereq-arrow${lit ? " is-lit" : ""}`}
-                    d={`M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`}
-                    markerEnd="url(#prereq-head)"
-                  />
-                );
-              })}
-            </svg>
-            {layout.boxes.map((b) => {
-              const p = pos(b, layout.boxes.filter((x) => x.col === b.col).length, layout.rows);
-              const k = knownness(weak, b.topic);
-              const n = findNode(tree, b.topic);
-              const step = chain?.find((s) => s.topic === b.topic);
-              return (
-                <button
-                  key={b.topic}
-                  className={`prereq-box${b.topic === topic ? " is-target" : ""}${isWeak(k) ? " is-weak" : ""}`}
-                  style={{ left: p.x, top: p.y, width: W, height: H }}
-                  onMouseEnter={() => setHover(b.topic)}
-                  onMouseLeave={() => setHover(null)}
-                  onClick={() => actions.open(b.topic, { kind: "topic", newTab: true })}
-                  title={b.topic.split("/").join(" › ")}
-                >
-                  <span className="prereq-name">{baseName(b.topic)}</span>
-                  <span className="muted small">
-                    {b.topic.includes("/") ? `${b.topic.split("/").slice(0, -1).join(" › ")} · ` : ""}
-                    {tr("{v0} card", { v0: cardsIn(n) })}{cardsIn(n) === 1 ? "" : "s"}
-                    {step && step.depth > 1 ? tr(" · {depth} steps back", { depth: step.depth }) : ""}
-                  </span>
-                  <span className="small prereq-known">
-                    {k && k.answers >= 3 ? (
-                      <>
-                        <i className={isWeak(k) ? "dot-weak" : k.accuracy >= 0.85 ? "dot-good" : "dot-ok"} /> {tr("{v0} right", { v0: pct(k.accuracy) })}</>
-                    ) : (
-                      <span className="muted">{tr("not practiced yet")}</span>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )
+        <>
+          <p className="muted small">
+            {tr("Foundations on the left,")}{" "}{name} {" "}{tr("on the right. Only topics marked as prerequisites are shown, not every subtopic in them. A topic also needs what the topic it's in needs.")}</p>
+          {shaky.length > 0 && (
+            <div className="weak-foundation">
+              <b>{tr("Shaky foundations:")}</b> {" "}{tr("you're getting")}{" "}{shaky.map((s) => `${baseName(s.topic)} (${pct(knownness(weak, s.topic)!.accuracy)} right)`).join(", ")} {" "}{tr("wrong often. Reviewing")}{" "}{shaky.length === 1 ? "it" : "them"} {" "}{tr("before")}{" "}{name} {" "}{tr("may help.")}</div>
+          )}
+          {chain && !chain.length ? (
+            <div className="empty-state">
+              <p className="muted">{name} {" "}{tr("has no prerequisites yet.")}</p>
+              <button className="primary" onClick={() => setEditing(true)} disabled={!links}>
+                {tr("Add a prerequisite")}</button>
+              {hasSubs && (
+                <button onClick={() => setMode("inside")}>{tr("See how the topics inside {v0} connect", { v0: name })}</button>
+              )}
+            </div>
+          ) : (
+            layout && <BoxMap layout={layout} target={topic} tree={tree} weak={weak} chain={chain} actions={actions} />
+          )}
+        </>
       )}
       {links && links.neededBy.length > 0 && (
         <p className="muted small prereq-leads">

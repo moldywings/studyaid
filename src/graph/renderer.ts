@@ -146,6 +146,7 @@ export class GraphRenderer {
   private lit: { source: string; target: string; kind: EdgeKind } | null = null;
   private hover: string | null = null;
   private hoverAt = 0;
+  private propNamesByZoom = false;
 
   private regions: { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number } | null = null;
   private regionsStale = true;
@@ -192,10 +193,20 @@ export class GraphRenderer {
   /**
    * New dots and lines. Dots already on screen keep their place; others
    * start at `saved`, or next to a dot they're linked to. `heat` (0 to 1)
-   * sets the physics going; dots that are new always do.
+   * sets the physics going; dots that are new always do. `fresh` ignores
+   * where the dots on screen are (another view of the graph is coming in).
+   * `propNames` says whether taught ideas are named on hover only, or also
+   * once zoomed in like other dots (when they're what the graph is about).
    */
-  setData(nodes: DrawNode[], edges: DrawEdge[], groups: DrawGroup[], saved: Map<string, Pt>, opts: { fit?: boolean; heat?: number } = {}) {
-    const before = new Map(this.nodes.map((n) => [n.id, n]));
+  setData(
+    nodes: DrawNode[],
+    edges: DrawEdge[],
+    groups: DrawGroup[],
+    saved: Map<string, Pt>,
+    opts: { fit?: boolean; heat?: number; fresh?: boolean; propNames?: "hover" | "zoom" } = {},
+  ) {
+    this.propNamesByZoom = opts.propNames === "zoom";
+    const before = new Map((opts.fresh ? [] : this.nodes).map((n) => [n.id, n]));
     const placed = new Map<string, Pt>();
     for (const n of nodes) {
       const old = before.get(n.id);
@@ -271,7 +282,7 @@ export class GraphRenderer {
     const nodes: DrawNode[] = this.nodes.map(({ id, name, kind, group, color, r, level }) => ({ id, name, kind, group, color, r, level }));
     const edges: DrawEdge[] = this.links.map((l) => ({ source: (l.source as SimNode).id, target: (l.target as SimNode).id, kind: l.kind, weight: l.weight, label: l.label }));
     this.nodes = [];
-    this.setData(nodes, edges, groups, new Map(), { fit: true });
+    this.setData(nodes, edges, groups, new Map(), { fit: true, propNames: this.propNamesByZoom ? "zoom" : "hover" });
   }
 
   setHighlight(selected: string | null, lit: { source: string; target: string; kind: EdgeKind } | null) {
@@ -858,8 +869,9 @@ export class GraphRenderer {
       // names the ones next to it in its chains.
       const always = n.kind === "prop" ? near.has(n.id) && !!focus?.startsWith("prop:") : near.has(n.id) || n.kind === "idea";
       const faded = near.size > 0 && !near.has(n.id);
-      // Taught ideas have long names: shown on hover, not by zoom.
-      const zoomed = n.kind === "prop" ? 0 : nameAlpha;
+      // Taught ideas have long names: among your material they're shown on
+      // hover, not by zoom; in the learned graph they're named like the rest.
+      const zoomed = n.kind === "prop" && !this.propNamesByZoom ? 0 : nameAlpha;
       const a = faded ? Math.min(0.15, zoomed) : always ? 1 : zoomed;
       if (a < 0.02) continue;
       ctx.globalAlpha = a;

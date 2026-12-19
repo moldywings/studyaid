@@ -135,6 +135,8 @@ export interface AiSettings {
   smartModel: string;
   monthlyCap: number;
   dailyLimit: number | null;
+  /** Pause AI when the same request keeps repeating (off by default). */
+  pauseOnRepeat: boolean;
   prices: Record<string, Price>;
   tutor: TutorSettings;
 }

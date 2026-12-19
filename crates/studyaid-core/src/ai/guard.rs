@@ -2,9 +2,9 @@
 //!
 //! It refuses a request when the most it could cost would take you past the
 //! monthly cap or the daily limit (counting requests still in flight), when
-//! too many requests were made in the last minute, or when the same request
-//! keeps repeating, which usually means something is stuck in a loop. In that
-//! last case AI is paused until you resume it.
+//! too many requests were made in the last minute, or (when the setting is on)
+//! when the same request keeps repeating, which can mean something is stuck in
+//! a loop. In that last case AI is paused until you resume it.
 
 use std::collections::VecDeque;
 
@@ -25,6 +25,10 @@ pub struct Limits {
     pub monthly_cap: Micros,
     /// `None` means no daily limit.
     pub daily_limit: Option<Micros>,
+    /// Pause AI when the same request keeps repeating. Off by default: long
+    /// assistant tasks repeat requests on purpose, and the Stop button ends a
+    /// real loop.
+    pub pause_on_repeat: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -80,7 +84,13 @@ pub struct Guard {
     recent: VecDeque<(u64, u64)>,
     reserved: Micros,
     paused: Option<String>,
+    /// Whether the pause came from the repeat check (not, say, a ledger
+    /// error), so turning that check off can lift it.
+    paused_by_repeat: bool,
 }
+
+const REPEAT_REASON: &str =
+    "the same request was sent several times in a row, which looks like a loop.";
 
 impl Guard {
     pub fn new() -> Guard {
@@ -93,11 +103,21 @@ impl Guard {
 
     pub fn pause(&mut self, reason: impl Into<String>) {
         self.paused = Some(reason.into());
+        self.paused_by_repeat = false;
     }
 
     pub fn resume(&mut self) {
         self.paused = None;
+        self.paused_by_repeat = false;
         self.recent.clear();
+    }
+
+    /// Lifts a pause made by the repeat check, for when that check is
+    /// turned off. Other pauses stay.
+    pub fn lift_repeat_pause(&mut self) {
+        if self.paused_by_repeat {
+            self.resume();
+        }
     }
 
     /// Spending still in flight, already counted against the limits.
@@ -116,6 +136,9 @@ impl Guard {
         limits: Limits,
         now_ms: u64,
     ) -> Result<Ticket, Blocked> {
+        if !limits.pause_on_repeat {
+            self.lift_repeat_pause();
+        }
         if let Some(reason) = &self.paused {
             return Err(Blocked::Paused {
                 reason: reason.clone(),
@@ -163,11 +186,10 @@ impl Guard {
             .iter()
             .filter(|(_, f)| *f == fingerprint)
             .count();
-        if repeats + 1 >= LOOP_REPEATS {
-            let reason =
-                "the same request was sent several times in a row, which looks like a loop."
-                    .to_string();
+        if limits.pause_on_repeat && repeats + 1 >= LOOP_REPEATS {
+            let reason = REPEAT_REASON.to_string();
             self.paused = Some(reason.clone());
+            self.paused_by_repeat = true;
             return Err(Blocked::Paused { reason });
         }
 
@@ -191,6 +213,7 @@ mod tests {
     const LIMITS: Limits = Limits {
         monthly_cap: 5_000_000,
         daily_limit: None,
+        pause_on_repeat: true,
     };
 
     fn spent(month: Micros, today: Micros) -> Spent {
@@ -230,6 +253,7 @@ mod tests {
         let limits = Limits {
             monthly_cap: 5_000_000,
             daily_limit: Some(500_000),
+            pause_on_repeat: true,
         };
         assert!(g
             .admit(100_000, 1, spent(1_000_000, 400_000), limits, 0)
@@ -246,6 +270,7 @@ mod tests {
         let none = Limits {
             monthly_cap: 0,
             daily_limit: None,
+            pause_on_repeat: true,
         };
         assert_eq!(
             g.admit(1, 1, spent(0, 0), none, 0).unwrap_err(),
@@ -295,5 +320,42 @@ mod tests {
             let t = g.admit(1, 42, spent(0, 0), LIMITS, i * 60_000).unwrap();
             g.finish(t);
         }
+    }
+
+    #[test]
+    fn repeats_are_allowed_when_the_check_is_off() {
+        let mut g = Guard::new();
+        let off = Limits {
+            pause_on_repeat: false,
+            ..LIMITS
+        };
+        for i in 0..10u64 {
+            let t = g.admit(1, 42, spent(0, 0), off, i * 5000).unwrap();
+            g.finish(t);
+        }
+        assert_eq!(g.paused(), None);
+    }
+
+    #[test]
+    fn turning_the_check_off_lifts_its_pause_only() {
+        let mut g = Guard::new();
+        for i in 0..LOOP_REPEATS as u64 {
+            if let Ok(t) = g.admit(1, 42, spent(0, 0), LIMITS, i * 1000) {
+                g.finish(t);
+            }
+        }
+        assert!(g.paused().is_some());
+        let off = Limits {
+            pause_on_repeat: false,
+            ..LIMITS
+        };
+        assert!(g.admit(1, 42, spent(0, 0), off, 9000).is_ok());
+
+        g.pause("the spending record couldn't be saved.");
+        g.lift_repeat_pause();
+        assert!(matches!(
+            g.admit(1, 1, spent(0, 0), off, 10_000),
+            Err(Blocked::Paused { .. })
+        ));
     }
 }

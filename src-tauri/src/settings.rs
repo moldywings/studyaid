@@ -57,6 +57,8 @@ pub struct AiSettings {
     pub monthly_cap: f64,
     /// Optional dollars per day.
     pub daily_limit: Option<f64>,
+    /// Pause AI when the same request keeps repeating (off by default).
+    pub pause_on_repeat: bool,
     /// Prices per model in dollars per million tokens, for models the app
     /// doesn't know (entered by the user or read from OpenRouter).
     pub prices: HashMap<String, Price>,
@@ -129,6 +131,7 @@ impl Default for AiSettings {
             smart_model: String::new(),
             monthly_cap: 5.0,
             daily_limit: None,
+            pause_on_repeat: false,
             prices: HashMap::new(),
             tutor: TutorSettings::default(),
         }

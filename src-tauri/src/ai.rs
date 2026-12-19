@@ -132,6 +132,7 @@ pub(crate) fn limits(ai: &AiSettings) -> Limits {
     Limits {
         monthly_cap: dollars_to_micros(ai.monthly_cap),
         daily_limit: ai.daily_limit.filter(|d| *d > 0.0).map(dollars_to_micros),
+        pause_on_repeat: ai.pause_on_repeat,
     }
 }
 
@@ -500,7 +501,18 @@ pub async fn ai_status(app: AppHandle, state: State<'_, AiState>) -> CmdResult<A
 }
 
 #[tauri::command]
-pub fn ai_save_settings(app: AppHandle, ai: AiSettings) -> CmdResult<()> {
+pub fn ai_save_settings(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    ai: AiSettings,
+) -> CmdResult<()> {
+    if !ai.pause_on_repeat {
+        state
+            .guard
+            .lock()
+            .map_err(|e| e.to_string())?
+            .lift_repeat_pause();
+    }
     let mut settings = Settings::load(&app);
     settings.ai = AiSettings {
         monthly_cap: if ai.monthly_cap.is_finite() {

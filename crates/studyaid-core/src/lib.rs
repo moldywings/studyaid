@@ -7,6 +7,7 @@
 
 pub mod ai;
 pub mod backup;
+pub mod cad;
 pub mod cards;
 pub mod chats;
 pub mod circles;
@@ -26,6 +27,7 @@ pub mod look;
 pub mod order;
 pub mod pack;
 pub mod paths;
+pub mod projects;
 pub mod pdftext;
 pub mod questions;
 pub mod sample;

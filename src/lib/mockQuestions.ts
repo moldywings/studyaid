@@ -428,14 +428,14 @@ export function seedQuestions(fs: MockFs) {
 
 // ---- Attempts and weak areas -------------------------------------------------
 
-interface MockAttempt {
+export interface MockAttempt {
   exam?: string;
   score?: number;
   date: string;
   path: string;
   topic: string;
   correct: boolean;
-  kind: "card" | "question" | "chat" | "lesson";
+  kind: "card" | "question" | "chat" | "lesson" | "project";
   label: string;
   why?: string;
 }
@@ -475,7 +475,7 @@ export function weakAreas(fs: MockFs, topic: string | null): WeakAreas {
       last: as[as.length - 1].date,
     };
     })
-    .filter((i) => i.misses > 0 && fs.files.has(i.path.replace(/#\d+$/, "")))
+    .filter((i) => i.misses > 0 && (fs.files.has(i.path.replace(/#\d+$/, "")) || [...fs.files.keys()].some((f) => f.startsWith(`${i.path.replace(/#\d+$/, "")}/`))))
     .sort((a, b) => b.misses - a.misses)
     .slice(0, 300);
   const since = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);

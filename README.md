@@ -41,6 +41,13 @@ the same folder in Obsidian, and everything stays readable even without the app.
   key and the problems are matched to it instead of added twice. With AI, a new exam can include fresh problems written like the
   ones on your past exams, with the numbers and details changed. A weak-areas view shows which topics and questions
   you miss most, grouped by subject and topic, with the reasons you lost marks.
+- **Projects:** from a topic's Quiz page or the Exams page, ask your AI for a project, like a course assignment: say what
+  you want in your own words and pick the kind (programming, CAD or other), language or program, difficulty and size.
+  It comes with requirements, a rubric and, where they help, starter code, test cases, a spec list or a 2D drawing with
+  dimensions. Do it in your own tools, hand in your files (source files or a .zip; for CAD your part file plus an
+  exported STEP or STL and screenshots), and it's graded against the rubric. The app measures STEP and STL files
+  itself (overall size, hole diameters); native Fusion, NX and SolidWorks files are kept but can't be read. Hand in
+  again for a better grade; every grade is kept, and rubric lines you lose marks on show up in Weak areas.
 - **Graph and prerequisites:** a graph of your topics like Obsidian's (<kbd>Ctrl</kbd>+<kbd>G</kbd>): dots float and
   settle, and you can drag, pan, zoom and hover to see what's connected. Search it, filter it by folder, and tune its
   look, physics and orientation (free, bottom up from the foundations, or middle out); the layout is saved. Lines show links, prerequisites (arrows) and

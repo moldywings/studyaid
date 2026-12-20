@@ -8,6 +8,7 @@ import type { Choice, Grade, Instance, Question, QuestionFields, QuestionKind, R
 import { CODE_LANGUAGES, QUESTION_KINDS } from "../lib/types";
 import CodeBox, { languageLabel } from "./CodeBox";
 import { QuizStart, WorksheetGrader } from "./Worksheet";
+import { ProjectBuilder } from "./Projects";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import type { WorkspaceActions } from "./Workspace";
@@ -701,9 +702,11 @@ interface QuizResult {
 
 /** First a choice: the quiz on screen, or a worksheet to print. */
 export function QuizView({ topic, actions, only }: { topic: string; actions: WorkspaceActions; only?: string[] }) {
-  const [mode, setMode] = useState<"choose" | "quiz" | { grade: string }>(only ? "quiz" : "choose");
+  const [mode, setMode] = useState<"choose" | "quiz" | "project" | { grade: string }>(only ? "quiz" : "choose");
   if (mode === "quiz") return <OnScreenQuiz topic={topic} actions={actions} only={only} />;
-  if (mode === "choose") return <QuizStart topic={topic} actions={actions} onQuiz={() => setMode("quiz")} onGrade={(w) => setMode({ grade: w })} />;
+  if (mode === "project") return <ProjectBuilder topic={topic} actions={actions} onBack={() => setMode("choose")} />;
+  if (mode === "choose")
+    return <QuizStart topic={topic} actions={actions} onQuiz={() => setMode("quiz")} onGrade={(w) => setMode({ grade: w })} onProject={() => setMode("project")} />;
   return <WorksheetGrader path={mode.grade} actions={actions} onBack={() => setMode("choose")} />;
 }
 

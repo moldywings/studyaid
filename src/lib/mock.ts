@@ -9,6 +9,7 @@ import type { ExamGroup, ExamPart, ExamRun, ExamSet, KeyQuestion, QuestionFields
 import * as Q from "./mockQuestions";
 import * as G from "./mockGraph";
 import { tutorCommands } from "./mockTutor";
+import { projectCommands } from "./mockProjects";
 import { DEFAULT_TUTOR } from "./types";
 
 const files = new Map<string, string | Uint8Array>();
@@ -286,7 +287,7 @@ function children(dir: string): TreeNode[] {
     if (!d || parent(d) !== dir) continue;
     const name = base(d);
     if (name === "Cards" || name === "Questions" || name === "Attachments" || name === "Lessons") continue;
-    if (name === "Exams" && [...dirs].some((x) => (Q.examOwner(x) !== null || /\/Exams\/Worksheets\/[^/]+$/.test(x)) && x.startsWith(`${d}/`))) continue;
+    if (name === "Exams" && [...dirs].some((x) => (Q.examOwner(x) !== null || /\/Exams\/(Worksheets|Projects)\/[^/]+$/.test(x)) && x.startsWith(`${d}/`))) continue;
     const note = files.has(join(d, `${name}.md`)) ? join(d, `${name}.md`) : undefined;
     const cardCount = [...files.keys()].filter((f) => parent(f) === join(d, "Cards")).length;
     topics.push({ name, path: d, kind: "topic", note, cardCount, children: children(d), ...(circles.has(d) ? { circle: true } : {}) });
@@ -1735,8 +1736,21 @@ const tutor = tutorCommands(fail, (topic) => dirs.has(topic), (topic) => {
   return out;
 }, (path, bytes) => put(path, bytes));
 
+const projects = projectCommands({
+  files,
+  dirs,
+  put,
+  mkdirs,
+  fail,
+  today,
+  attempts: Q.attempts,
+  aiReady,
+  aiCharge,
+  remaining: () => (aiSettings.provider === "ollama" ? null : aiSettings.monthlyCap - aiSpent),
+});
+
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  const fn = commands[cmd] ?? aiCommands[cmd] ?? tutor[cmd];
+  const fn = commands[cmd] ?? aiCommands[cmd] ?? tutor[cmd] ?? projects[cmd];
   if (!fn) throw `unknown command ${cmd}`;
   return structuredClone(await fn(args)) as T;
 }

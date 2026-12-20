@@ -11,6 +11,7 @@ import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import { GradeBox, KIND_LABEL, emptyResponse } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
+import { ProjectList } from "./Projects";
 
 import { tr, plural } from "../i18n";
 
@@ -71,11 +72,13 @@ export function QuizStart({
   actions,
   onQuiz,
   onGrade,
+  onProject,
 }: {
   topic: string;
   actions: WorkspaceActions;
   onQuiz: () => void;
   onGrade: (worksheet: string) => void;
+  onProject: () => void;
 }) {
   const d = useDialogs();
   const [questions, setQuestions] = useState<Question[] | null>(null);
@@ -133,12 +136,27 @@ export function QuizStart({
   };
 
   if (!questions) return <div className="study-view loading" />;
+  const projectCard = (
+    <section className="quiz-mode">
+      <h2>{tr("Project")}</h2>
+      <p className="muted">
+        {tr("An assignment to do in your own tools, like a program to write or a part to model. Hand in your files and your AI grades them against a rubric.")}</p>
+      <span className="spacer" />
+      <button className="primary" onClick={onProject}>
+        {tr("✦ New project")}</button>
+    </section>
+  );
+
   if (!questions.length)
     return (
-      <div className="empty-state">
-        <h2>{tr("No questions in {v0} yet", { v0: baseName(topic) })}</h2>
-        <p className="muted">{tr("Add some on the topic's Questions tab, or have your AI write some from a note or PDF.")}</p>
-        <button onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Go to {v0}", { v0: baseName(topic) })}</button>
+      <div className="quiz-start">
+        <div className="empty-state">
+          <h2>{tr("No questions in {v0} yet", { v0: baseName(topic) })}</h2>
+          <p className="muted">{tr("Add some on the topic's Questions tab, or have your AI write some from a note or PDF.")}</p>
+          <button onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Go to {v0}", { v0: baseName(topic) })}</button>
+        </div>
+        <div className="quiz-modes">{projectCard}</div>
+        <ProjectList topic={topic} actions={actions} />
       </div>
     );
 
@@ -177,6 +195,7 @@ export function QuizStart({
           <button className="primary" disabled={!!busy} onClick={make}>
             {busy === "make" ? tr("Making the PDF…") : tr("Make worksheet")}</button>
         </section>
+        {projectCard}
       </div>
 
       {sheets.length > 0 && (
@@ -227,6 +246,7 @@ export function QuizStart({
           </ul>
         </section>
       )}
+      <ProjectList topic={topic} actions={actions} />
     </div>
   );
 }

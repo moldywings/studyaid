@@ -1960,6 +1960,22 @@ const ja: Record<string, string> = {
   "Graded {n} time": "{n} 回採点",
   "Graded {n} times": "{n} 回採点",
   "An assignment to do in your own tools, like a program to write or a part to model. Hand in your files and your AI grades them against a rubric.": "プログラムを書いたり部品をモデリングしたりする、自分のツールで取り組む課題です。ファイルを提出すると、AI が評価基準に沿って採点します。",
+  "See how the topics inside {v0} connect": "{v0} の中のトピックのつながりを見る",
+  "Map what's inside": "中のつながりを見る",
+  "{v0} needs {v1}": "{v0} には {v1} が必要",
+  "{v0} comes before {v1}": "{v0} は {v1} の前",
+  "Inside ›": "中を見る ›",
+  "How the topics in {v0} connect": "{v0} の中のトピックのつながり",
+  "The topics inside {v0} and the prerequisites between them": "{v0} の中のトピックと、その間の前提",
+  "Every topic inside {v0}, foundations on the left. An arrow means the topic it points to needs the one it comes from. Prerequisites set on topics deeper inside count for the topic they're in (hover an arrow to see them). Dashed boxes are from outside {v0}.": "{v0} の中のすべてのトピックです。基礎が左にあります。矢印の先のトピックには、矢印の元のトピックが必要です。さらに奥のトピックに設定された前提は、それを含むトピックの前提として数えます（矢印にカーソルを合わせると表示）。点線の枠は {v0} の外のトピックです。",
+  "None of the topics inside {v0} have prerequisites yet. Open a topic and use Add a prerequisite, like Calculus 1 before Calculus 2.": "{v0} の中のトピックにはまだ前提がありません。トピックを開いて「前提を追加」を使ってください（例：微積分2の前に微積分1）。",
+  "Not connected yet": "まだつながっていない",
+  "These have no prerequisites with the other topics here.": "ここにあるほかのトピックとの前提がありません。",
+  "1 more prerequisite connects topics inside the same subtopic. Use Inside on a box to see it.": "同じサブトピックの中をつなぐ前提がもう1つあります。枠の「中を見る」で表示できます。",
+  "{v0} more prerequisites connect topics inside the same subtopic. Use Inside on a box to see them.": "同じサブトピックの中をつなぐ前提がほかに {v0} 個あります。枠の「中を見る」で表示できます。",
+  "Map prerequisites inside": "中の前提のつながりを見る",
+  "The topics inside it and how they connect": "中のトピックとそのつながり",
+  "Inside {name}": "{name} の中",
 };
 
 export default ja;

@@ -622,7 +622,7 @@ pub fn extension(name: &str) -> String {
     }
 }
 
-fn sanitize_file_name(name: &str) -> String {
+pub(crate) fn sanitize_file_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| match c {

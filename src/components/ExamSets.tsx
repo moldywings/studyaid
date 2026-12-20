@@ -17,6 +17,7 @@ import FolderPicker from "./FolderPicker";
 import { examPicks, pathPicks, topicPicks } from "../lib/pickers";
 import { KIND_LABEL, QuestionFieldsEditor, readablePrompt } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
+import { ProjectList } from "./Projects";
 
 import { tr, N_, plural, locale } from "../i18n";
 /** Ask before a read that could cost more than this. */
@@ -114,8 +115,12 @@ export function ExamsHome({ tree, actions }: { tree: TreeNode[]; actions: Worksp
             {tr("New exam from your questions")}</button>
           <button disabled={!hasTopics} onClick={() => actions.uploadExam()}>
             {tr("⇪ Upload an exam")}</button>
+          <button disabled={!hasTopics} onClick={() => actions.open("", { kind: "newproject", newTab: true })}>
+            {tr("✦ New project")}</button>
         </div>
       </header>
+
+      <ProjectList topic="" actions={actions} title={tr("Projects")} />
 
       <section>
         <h2>{tr("My exams")}</h2>

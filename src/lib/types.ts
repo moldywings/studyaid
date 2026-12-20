@@ -395,7 +395,7 @@ export interface WeakItem {
   path: string;
   /** "chat" is a point from an imported chat (its path is the note's, with #n);
    *  "lesson" a question or problem in a tutor lesson (the lesson's note, with #id). */
-  kind: "card" | "question" | "chat" | "lesson";
+  kind: "card" | "question" | "chat" | "lesson" | "project";
   topic: string;
   label: string;
   answers: number;
@@ -967,4 +967,130 @@ export interface Placement {
   topic: string;
   kind: FileKind;
   why: string;
+}
+
+// ---- Projects -------------------------------------------------------------------
+
+export type ProjectKind = "programming" | "cad" | "other";
+
+export interface RubricItem {
+  criterion: string;
+  points: number;
+  description: string;
+}
+
+export interface DrawingShape {
+  kind: "rect" | "circle" | "line" | "arc" | "polyline";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+  x2: number;
+  y2: number;
+  points: number[];
+  start: number;
+  end: number;
+  style: "visible" | "hidden" | "center";
+}
+
+export interface DrawingDim {
+  kind: "horizontal" | "vertical" | "aligned" | "diameter" | "radius";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  offset: number;
+  label: string;
+}
+
+export interface DrawingView {
+  name: string;
+  shapes: DrawingShape[];
+  dims: DrawingDim[];
+}
+
+/** A project's assignment, as the AI wrote it. */
+export interface ProjectBrief {
+  title: string;
+  kind: ProjectKind;
+  tool: string;
+  difficulty: string;
+  hours: number;
+  summary: string;
+  requirements: string[];
+  deliverables: string[];
+  rubric: RubricItem[];
+  starterFiles: { name: string; content: string }[];
+  tests: { name: string; input: string; expected: string }[];
+  units: string;
+  specs: { feature: string; value: string; tolerance: string }[];
+  envelope: { length: number; width: number; height: number } | null;
+  holes: { diameter: number; count: number }[];
+  drawing: { views: DrawingView[] } | null;
+  hints: string[];
+}
+
+/** What the student asks the AI for. */
+export interface ProjectAsk {
+  topic: string;
+  request: string;
+  kind: "auto" | ProjectKind;
+  tool: string;
+  difficulty: string;
+  size: "small" | "medium" | "large";
+  extras: string[];
+  units: "mm" | "in";
+  material: string;
+  earlier: string[];
+}
+
+export interface Project {
+  /** The project's folder: `<topic>/Exams/Projects/<name>`. */
+  path: string;
+  name: string;
+  topic: string;
+  note: string;
+  created: string | null;
+  brief: ProjectBrief;
+  /** The drawing (SVG), once made. */
+  drawing: string | null;
+  starter: string[];
+  submitted: string[];
+  /** Every grading, oldest first: "2026-12-20 62 / 100". */
+  grades: string[];
+  graded: string | null;
+  score: string | null;
+  best: string | null;
+}
+
+export interface SpecCheck {
+  feature: string;
+  expected: string;
+  found: string;
+  ok: boolean;
+  source: string;
+  note: string;
+}
+
+export interface ProjectGrade {
+  criteria: { criterion: string; earned: number; possible: number; feedback: string }[];
+  specChecks: SpecCheck[];
+  summary: string;
+  strengths: string[];
+  improvements: string[];
+  files: string[];
+}
+
+/** What the app measured in an exported STL or STEP file. */
+export interface CadMeasure {
+  format: "stl" | "step";
+  units: string;
+  size: [number, number, number];
+  volume: number | null;
+  area: number | null;
+  triangles: number | null;
+  faces: number | null;
+  diameters: { diameter: number; faces: number }[];
+  solids: number | null;
 }

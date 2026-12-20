@@ -13,6 +13,8 @@ use studyaid_core::ai::annotate::{self, Annotations, PageText};
 use studyaid_core::ai::assistant::{self, Step, Turn};
 use studyaid_core::ai::chat_review::{self, ChatReview};
 use studyaid_core::ai::concepts::{self, ConceptMap};
+use studyaid_core::ai::projects::{self as project_tasks, ProjectAsk};
+use studyaid_core::projects::{ProjectBrief, ProjectGrade, SpecCheck};
 use studyaid_core::ai::sort_notes::{self, Placement, SortFile};
 use studyaid_core::ai::guard::{Guard, Limits};
 use studyaid_core::ai::ledger::{Ledger, Spent, UsageRecord};
@@ -1426,4 +1428,69 @@ pub async fn ai_textbook_problems(
         problems,
         cost_usd: micros_to_dollars(cost),
     })
+}
+
+// ---- Projects ---------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectWriteResult {
+    brief: ProjectBrief,
+    cost_usd: f64,
+}
+
+#[tauri::command]
+pub fn ai_estimate_project(app: AppHandle, ask: ProjectAsk) -> CmdResult<Estimate> {
+    estimate(&app, &project_tasks::project_request(&ask), Tier::Smart)
+}
+
+/// Writes a project for a topic: brief, rubric, and starter files, tests or
+/// a drawing as asked.
+#[tauri::command]
+pub async fn ai_write_project(app: AppHandle, state: State<'_, AiState>, ask: ProjectAsk) -> CmdResult<ProjectWriteResult> {
+    let req = project_tasks::project_request(&ask);
+    let (brief, cost) = run(&app, &state, "project-write", Tier::Smart, req, None, |r| project_tasks::parse_project(&r.text)).await?;
+    Ok(ProjectWriteResult { brief, cost_usd: micros_to_dollars(cost) })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGradeResult {
+    grade: ProjectGrade,
+    cost_usd: f64,
+}
+
+#[tauri::command]
+pub fn ai_estimate_project_grade(
+    app: AppHandle,
+    brief: ProjectBrief,
+    work: ExamPart,
+    measured: Vec<SpecCheck>,
+    measured_text: String,
+    unread: Vec<String>,
+) -> CmdResult<Estimate> {
+    estimate(&app, &project_tasks::project_grade_request(&brief, work, &measured, &measured_text, &unread), Tier::Smart)
+}
+
+/// Grades a handed-in project against its rubric, with the stronger model.
+#[tauri::command]
+pub async fn ai_grade_project(
+    app: AppHandle,
+    state: State<'_, AiState>,
+    brief: ProjectBrief,
+    work: ExamPart,
+    measured: Vec<SpecCheck>,
+    measured_text: String,
+    unread: Vec<String>,
+) -> CmdResult<ProjectGradeResult> {
+    if work.images.is_empty() && work.text.trim().is_empty() && measured.is_empty() && measured_text.trim().is_empty() {
+        return Err("None of these files can be read. Add your source files, an exported STEP or STL, or screenshots.".into());
+    }
+    check_pages(&[&work])?;
+    let req = project_tasks::project_grade_request(&brief, work, &measured, &measured_text, &unread);
+    let (grade, cost) = run(&app, &state, "project-grade", Tier::Smart, req, None, |r| {
+        project_tasks::parse_project_grade(&r.text, &brief, &measured)
+    })
+    .await?;
+    Ok(ProjectGradeResult { grade, cost_usd: micros_to_dollars(cost) })
 }

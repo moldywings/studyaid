@@ -1122,12 +1122,14 @@ function PaperList({ papers, actions }: { papers: PaperStat[]; actions: Workspac
 function MissedItem({ it, actions }: { it: WeakItem; actions: WorkspaceActions }) {
   return (
     <li>
-      <span className="pill">{it.kind === "card" ? tr("Card") : it.kind === "chat" ? tr("Chat") : it.kind === "lesson" ? tr("Lesson") : tr("Question")}</span>
+      <span className="pill">{it.kind === "card" ? tr("Card") : it.kind === "chat" ? tr("Chat") : it.kind === "lesson" ? tr("Lesson") : it.kind === "project" ? tr("Project") : tr("Question")}</span>
       <button
         className="link weak-label"
         onClick={async () => {
           if (it.kind === "chat") {
             actions.open(it.path.replace(/#\d+$/, ""), { newTab: true, kind: "note" });
+          } else if (it.kind === "project") {
+            actions.open(it.path.replace(/#[^#]*$/, ""), { newTab: true, kind: "project" });
           } else if (it.kind === "lesson") {
             actions.open(it.path.replace(/#[^#]*$/, ""), { newTab: true, kind: "lesson" });
           } else if (it.kind === "card") {

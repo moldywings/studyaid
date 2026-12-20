@@ -5,6 +5,7 @@ import { baseName, extOf, isInside, movePath, parentOf, stripExt } from "../lib/
 import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
 import { QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
+import { ProjectBuilder, ProjectView } from "./Projects";
 import { ExamView, WeakAreasView } from "./Exam";
 import StatsView from "./StatsView";
 import Tour, { TourOffer, tourSteps } from "./Tour";
@@ -51,6 +52,8 @@ export type TabKind =
   | "exam"
   | "exams"
   | "examset"
+  | "project"
+  | "newproject"
   | "weak"
   | "stats"
   | "graph"
@@ -207,6 +210,10 @@ function tabTitle(tab: Tab): string {
       return tr("Exams");
     case "examset":
       return `📝 ${baseName(tab.path)}`;
+    case "project":
+      return `🛠 ${baseName(tab.path)}`;
+    case "newproject":
+      return tr("New project");
     case "weak":
       return tr("Weak areas");
     case "stats":
@@ -333,7 +340,7 @@ export default function Workspace({
       if (document.visibilityState !== "visible" || !document.hasFocus() || Date.now() - lastActive > 120_000) return;
       const tab = tabsRef.current.find((t) => t.id === activeRef.current);
       if (!tab || tab.kind === "settings" || tab.kind === "stats") return;
-      const practice = ["study", "practice", "quiz", "exam"].includes(tab.kind);
+      const practice = ["study", "practice", "quiz", "exam", "project"].includes(tab.kind);
       void api.addStudyMinutes(practice ? "practice" : "notes", 1).catch(() => {});
     }, 60_000);
     return () => {
@@ -348,7 +355,10 @@ export default function Workspace({
     if (!opts.kind && extOf(path) === "md" && stripExt(baseName(path)) === baseName(parentOf(path))) {
       path = parentOf(path);
     }
-    const kind = opts.kind ?? kindForPath(path, treeRef.current);
+    // A project's note opens as the project.
+    const projectNote = !opts.kind && /(^|\/)Exams\/Projects\/([^/]+)\/\2\.md$/.test(path);
+    if (projectNote) path = parentOf(path);
+    const kind = opts.kind ?? (projectNote ? "project" : kindForPath(path, treeRef.current));
     const page = opts.page;
     const ts = tabsRef.current;
     // A new exam always gets its own tab, so one in progress isn't lost.
@@ -948,6 +958,8 @@ export default function Workspace({
           )}
           {body?.kind === "exams" && <ExamsHome key={body.id} tree={tree} actions={actions} />}
           {body?.kind === "examset" && <ExamSetView key={`${body.id}:${body.path}`} path={body.path} tree={tree} actions={actions} />}
+          {body?.kind === "project" && <ProjectView key={`${body.id}:${body.path}`} path={body.path} actions={actions} />}
+          {body?.kind === "newproject" && <ProjectBuilder key={`${body.id}:${body.path}`} topic={body.path} actions={actions} />}
           {body?.kind === "weak" && <WeakAreasView key={body.id} actions={actions} />}
           {body?.kind === "stats" && <StatsView key={body.id} actions={actions} />}
           {body?.kind === "graph" && <GraphView key={body.id} focus={body.path} actions={actions} />}

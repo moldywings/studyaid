@@ -15,6 +15,7 @@ pub mod graphs;
 pub mod guard;
 pub mod ledger;
 pub mod pricing;
+pub mod projects;
 pub mod provider;
 pub mod tasks;
 

@@ -62,6 +62,12 @@ import type {
   TutorPrompt,
   TextbookProblem,
   Worksheet,
+  Project,
+  ProjectAsk,
+  ProjectBrief,
+  ProjectGrade,
+  SpecCheck,
+  CadMeasure,
   WorksheetAnswer,
   WorksheetItem,
   WorksheetQuestion,
@@ -226,6 +232,14 @@ export const api = {
   /** Records a grading in the worksheet's note (results as Markdown). */
   saveWorksheetResults: (path: string, score: number, total: number, results: string) =>
     call<Worksheet>("save_worksheet_results", { path, score, total, results }),
+  createProject: (topic: string, name: string, brief: ProjectBrief) => call<Project>("create_project", { topic, name, brief }),
+  /** Projects in a topic and its subtopics, or everywhere with "". */
+  listProjects: (topic: string) => call<Project[]>("list_projects", { topic }),
+  readProject: (path: string) => call<Project>("read_project", { path }),
+  /** Records a grading in the project's note and the weak-areas log. */
+  saveProjectGrade: (path: string, grade: ProjectGrade) => call<Project>("save_project_grade", { path, grade }),
+  /** Measures an exported STL or STEP file and checks it against the project's sizes. */
+  measureCad: (project: string, path: string) => call<{ measure: CadMeasure; checks: SpecCheck[] }>("measure_cad", { project, path }),
   /** Copies a vault file to a place on the computer outside the vault. */
   exportFile: (path: string, dest: string) => call<void>("export_file", { path, dest }),
 
@@ -297,6 +311,12 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_worksheet", { questions, work }),
   gradeWorksheet: (questions: WorksheetQuestion[], work: ExamPart) =>
     call<{ answers: WorksheetAnswer[]; costUsd: number }>("ai_grade_worksheet", { questions, work }),
+  estimateProject: (ask: ProjectAsk) => call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_project", { ask }),
+  writeProject: (ask: ProjectAsk) => call<{ brief: ProjectBrief; costUsd: number }>("ai_write_project", { ask }),
+  estimateProjectGrade: (brief: ProjectBrief, work: ExamPart, measured: SpecCheck[], measuredText: string, unread: string[]) =>
+    call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_project_grade", { brief, work, measured, measuredText, unread }),
+  gradeProject: (brief: ProjectBrief, work: ExamPart, measured: SpecCheck[], measuredText: string, unread: string[]) =>
+    call<{ grade: ProjectGrade; costUsd: number }>("ai_grade_project", { brief, work, measured, measuredText, unread }),
   estimateTextbook: (book: string, topics: string[], pages: ExamPart, count: number) =>
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_textbook", { book, topics, pages, count }),
   textbookProblems: (book: string, topics: string[], pages: ExamPart, count: number) =>
@@ -445,13 +465,16 @@ export const dialogs = {
     if (!r) return null;
     return r.toLowerCase().endsWith(`.${extension}`) ? r : `${r}.${extension}`;
   },
-  async pickFiles(title: string, extensions: string[]): Promise<string[]> {
+  /** Picks files to import. With `anyFile`, every kind of file can be picked too. */
+  async pickFiles(title: string, extensions: string[], anyFile = false): Promise<string[]> {
     if (!inTauri) return [];
     const { open } = await import("@tauri-apps/plugin-dialog");
     const r = await open({
       multiple: true,
       title,
-      filters: [{ name: "Study material", extensions }],
+      filters: anyFile
+        ? [{ name: "All files", extensions: ["*"] }, { name: "Study material", extensions }]
+        : [{ name: "Study material", extensions }],
     });
     if (!r) return [];
     return Array.isArray(r) ? r : [r];

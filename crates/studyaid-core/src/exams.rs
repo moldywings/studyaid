@@ -78,12 +78,17 @@ pub fn exam_owner(location: &str) -> Option<&str> {
 
 /// Whether a folder is a topic's exams folder (and so not a topic itself).
 /// A topic that happens to be called "Exams" stays a topic until it holds a
-/// "My exams" or "Past exams" folder.
+/// "My exams", "Past exams", "Worksheets" or "Projects" folder.
 pub fn is_exams_dir(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n == EXAMS_DIR)
-        && [ExamGroup::Mine, ExamGroup::Past]
-            .iter()
-            .any(|g| path.join(g.dir()).is_dir())
+        && [
+            ExamGroup::Mine.dir(),
+            ExamGroup::Past.dir(),
+            crate::worksheets::WORKSHEETS_DIR,
+            crate::projects::PROJECTS_DIR,
+        ]
+        .iter()
+        .any(|g| path.join(g).is_dir())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

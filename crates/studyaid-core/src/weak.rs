@@ -37,7 +37,8 @@ pub struct TopicStat {
 #[serde(rename_all = "camelCase")]
 pub struct ItemStat {
     pub path: String,
-    /// "card", "question" or "chat" (a point from an imported chat).
+    /// "card", "question", "chat" (a point from an imported chat), "lesson"
+    /// or "project" (a rubric line of a graded project).
     pub kind: String,
     pub topic: String,
     pub label: String,
@@ -185,6 +186,12 @@ impl Vault {
             since,
             &mut answers,
         );
+        read_log(
+            &self.app_dir().join(crate::projects::PROJECTS_LOG),
+            "project",
+            since,
+            &mut answers,
+        );
         // History logged before a topic was moved or renamed follows it.
         let moves = self.load_moves();
         if !moves.is_empty() {
@@ -279,6 +286,12 @@ impl Vault {
             .filter_map(|(path, a)| {
                 let label = match a.kind {
                     "card" => self.read_card(&path).ok().map(|c| c.front)?,
+                    "project" => {
+                        // The project must still exist.
+                        let folder = path.rsplit_once('#').map_or(path.as_str(), |(f, _)| f);
+                        self.abs(folder).ok().filter(|p| p.is_dir())?;
+                        a.label.clone().unwrap_or_default()
+                    }
                     "chat" | "lesson" => {
                         // The chat's note must still exist.
                         let note = crate::chats::note_of(&path);

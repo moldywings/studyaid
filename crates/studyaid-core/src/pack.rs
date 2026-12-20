@@ -189,8 +189,11 @@ impl Vault {
                         // Lessons and the learner profile are personal.
                         continue;
                     }
-                    if parent_is_exams && fname == crate::worksheets::WORKSHEETS_DIR {
-                        // So are worksheets and the work done on them.
+                    if parent_is_exams
+                        && (fname == crate::worksheets::WORKSHEETS_DIR
+                            || fname == crate::projects::PROJECTS_DIR)
+                    {
+                        // So are worksheets and projects, and the work done on them.
                         continue;
                     }
                     let special = [CARDS_DIR, QUESTIONS_DIR, ATTACHMENTS_DIR, EXAMS_DIR]

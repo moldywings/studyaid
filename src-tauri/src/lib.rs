@@ -26,6 +26,8 @@ use studyaid_core::srs::Rating;
 use studyaid_core::vault::TreeNode;
 use studyaid_core::weak::WeakAreas;
 use studyaid_core::worksheets::{Worksheet, WorksheetItem};
+use studyaid_core::projects::{Project, ProjectBrief, ProjectGrade, SpecCheck};
+use studyaid_core::cad::CadMeasure;
 use studyaid_core::Vault;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -675,6 +677,49 @@ fn save_worksheet_results(
     with_vault(&state, |v| v.save_worksheet_results(&path, score, total, &results, today()))
 }
 
+// ---- Projects -----------------------------------------------------------------
+
+#[tauri::command]
+fn create_project(state: State<AppState>, topic: String, name: String, brief: ProjectBrief) -> CmdResult<Project> {
+    with_vault(&state, |v| v.create_project(&topic, &name, &brief, today()))
+}
+
+#[tauri::command]
+fn list_projects(state: State<AppState>, topic: String) -> CmdResult<Vec<Project>> {
+    with_vault(&state, |v| v.list_projects(&topic))
+}
+
+#[tauri::command]
+fn read_project(state: State<AppState>, path: String) -> CmdResult<Project> {
+    with_vault(&state, |v| v.read_project(&path))
+}
+
+#[tauri::command]
+fn save_project_grade(state: State<AppState>, path: String, grade: ProjectGrade) -> CmdResult<Project> {
+    with_vault(&state, |v| v.save_project_grade(&path, &grade, today()))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CadCheck {
+    measure: CadMeasure,
+    checks: Vec<SpecCheck>,
+}
+
+/// Measures an exported STL or STEP file in a project and checks it
+/// against the project's sizes and holes.
+#[tauri::command]
+fn measure_cad(state: State<AppState>, project: String, path: String) -> CmdResult<CadCheck> {
+    with_vault(&state, |v| {
+        let p = v.read_project(&project)?;
+        let bytes = v.read_bytes(&path)?;
+        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+        let measure = studyaid_core::cad::measure(&name, &bytes).map_err(|e| studyaid_core::Error::Refused(format!("{name}: {e}")))?;
+        let checks = studyaid_core::cad::check_against(&p.brief, &measure, &name);
+        Ok(CadCheck { measure, checks })
+    })
+}
+
 /// Copies a vault file to a place outside the vault (such as Downloads).
 #[tauri::command]
 fn export_file(state: State<AppState>, path: String, dest: String) -> CmdResult<()> {
@@ -925,6 +970,10 @@ pub fn run() {
             ai::ai_modeled_questions,
             ai::ai_estimate_worksheet,
             ai::ai_grade_worksheet,
+            ai::ai_estimate_project,
+            ai::ai_write_project,
+            ai::ai_estimate_project_grade,
+            ai::ai_grade_project,
             ai::ai_estimate_textbook,
             ai::ai_textbook_problems,
             ai::ai_estimate_questions,
@@ -1018,6 +1067,11 @@ pub fn run() {
             list_worksheets,
             read_worksheet,
             save_worksheet_results,
+            create_project,
+            list_projects,
+            read_project,
+            save_project_grade,
+            measure_cad,
             export_file,
             set_exam_group,
             set_exam_files,

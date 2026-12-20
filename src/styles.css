@@ -3773,6 +3773,40 @@ h1 .graded-pill {
 .dot-weak {
   background: var(--danger);
 }
+.prereq-box {
+  cursor: pointer;
+}
+.prereq-box.is-outside {
+  border-style: dashed;
+  background: transparent;
+}
+.prereq-arrow.is-outside {
+  stroke-dasharray: 5 4;
+}
+.prereq-arrows path {
+  pointer-events: stroke;
+}
+.prereq-inside {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  padding: 1px 7px;
+}
+.prereq-box.has-inside > .prereq-name {
+  max-width: calc(100% - 64px);
+}
+.prereq-loose-title {
+  margin: 26px 0 2px;
+}
+.prereq-loose {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 12px;
+}
+.prereq-loose .prereq-box {
+  position: relative;
+}
 .prereq-leads {
   margin-top: 18px;
 }

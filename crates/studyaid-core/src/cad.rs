@@ -65,9 +65,9 @@ impl Bounds {
             return;
         }
         self.any = true;
-        for i in 0..3 {
-            self.min[i] = self.min[i].min(p[i]);
-            self.max[i] = self.max[i].max(p[i]);
+        for (i, x) in p.iter().enumerate() {
+            self.min[i] = self.min[i].min(*x);
+            self.max[i] = self.max[i].max(*x);
         }
     }
 }
@@ -163,8 +163,7 @@ fn numbers(args: &str) -> Vec<f64> {
 
 fn refs(args: &str) -> Vec<u64> {
     let mut out = Vec::new();
-    let mut it = args.char_indices().peekable();
-    while let Some((i, ch)) = it.next() {
+    for (i, ch) in args.char_indices() {
         if ch == '#' {
             let digits: String = args[i + 1..].chars().take_while(|c| c.is_ascii_digit()).collect();
             if let Ok(n) = digits.parse() {
@@ -378,7 +377,7 @@ mod tests {
                 out.extend([0u8; 12]);
                 for i in t {
                     for c in v[i] {
-                        out.extend((c as f32).to_le_bytes());
+                        out.extend(c.to_le_bytes());
                     }
                 }
                 out.extend([0u8; 2]);

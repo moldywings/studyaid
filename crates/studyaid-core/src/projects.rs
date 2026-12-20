@@ -554,7 +554,7 @@ fn brief_markdown(name: &str, topic: &str, b: &ProjectBrief, drawing: bool) -> S
         }
         out.push('\n');
     }
-    out.push_str(&format!("## Rubric\n\n| Criterion | Points | What earns them |\n|---|---|---|\n"));
+    out.push_str("## Rubric\n\n| Criterion | Points | What earns them |\n|---|---|---|\n");
     for r in &b.rubric {
         out.push_str(&format!("| {} | {} | {} |\n", table_cell(&r.criterion), fmt_num(r.points), table_cell(&r.description)));
     }
@@ -761,7 +761,7 @@ impl Vault {
         let (earned, possible) = (grade.earned(), grade.possible());
         let score = format!("{} / {}", fmt_num(earned), fmt_num(possible));
         let share = |s: &str| -> f64 {
-            let mut it = s.split('/').map(|x| x.trim().split_whitespace().last().unwrap_or("").parse::<f64>().unwrap_or(0.0));
+            let mut it = s.split('/').map(|x| x.split_whitespace().last().unwrap_or("").parse::<f64>().unwrap_or(0.0));
             let (a, b) = (it.next().unwrap_or(0.0), it.next().unwrap_or(0.0));
             if b > 0.0 { a / b } else { 0.0 }
         };

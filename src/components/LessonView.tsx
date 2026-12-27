@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { api, onEvent, tutor } from "../lib/api";
 import type { AiStatus, Hit, Lesson, Material, LessonAnswer, LessonEntry, LessonProblem, LessonQuestion, PlanStep } from "../lib/types";
 import { useDialogs } from "./Dialogs";
+import LeaveDialog from "./LeaveDialog";
 import Markdown from "./Markdown";
 import { NotReady, money } from "./Ai";
 import Dictate from "./Dictate";
@@ -883,40 +884,16 @@ function ExitDialog({ lesson, busy, onExit, onCancel }: { lesson: Lesson; busy: 
   );
   const right = graded.filter((e) => (e.type === "question" ? e.right === true : e.type === "problem" && e.verdict === "solved")).length;
   const what = lesson.practice ? tr("practice session") : tr("lesson");
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onCancel();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onCancel]);
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <div className="modal lesson-exit" role="dialog" aria-label={tr("Exit the {what}", { what })}>
-        <h2>{tr("Leave this {what}?", { what })}</h2>
-        <p className="muted">
-          {graded.length
-            ? tr("So far: {right} of {n} right.", { right, n: graded.length })
-            : tr("Nothing has been answered yet.")}
-        </p>
-        <div className="lesson-exit-options">
-          <button className="lesson-exit-option" disabled={busy} onClick={() => onExit(true)} autoFocus>
-            <strong>{tr("Save and exit")}</strong>
-            <span className="muted small">
-              {tr("Ends it here and keeps it. What you got right and wrong counts toward your weak areas and the tutor's record of you, and the ideas covered go to your graph.")}
-            </span>
-          </button>
-          <button className="lesson-exit-option is-danger" disabled={busy} onClick={() => onExit(false)}>
-            <strong>{tr("Scrap it")}</strong>
-            <span className="muted small">
-              {tr("Throws it away as if it never happened: the lesson goes to the trash, nothing is recorded, and any change it made to your learner profile is undone.")}
-            </span>
-          </button>
-        </div>
-        <div className="dialog-buttons">
-          <button disabled={busy} onClick={onCancel}>
-            {busy ? tr("Working…") : tr("Keep going")}</button>
-        </div>
-      </div>
-    </div>
+    <LeaveDialog
+      what={what}
+      soFar={graded.length ? tr("So far: {right} of {n} right.", { right, n: graded.length }) : tr("Nothing has been answered yet.")}
+      saveHint={tr("Ends it here and keeps it. What you got right and wrong counts toward your weak areas and the tutor's record of you, and the ideas covered go to your graph.")}
+      scrapHint={tr("Throws it away as if it never happened: the lesson goes to the trash, nothing is recorded, and any change it made to your learner profile is undone.")}
+      busy={busy}
+      onExit={onExit}
+      onCancel={onCancel}
+    />
   );
 }
 

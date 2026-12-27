@@ -440,6 +440,7 @@ mod tests {
                 exam: None,
                 why: None,
                 my_answer: None,
+                quiz: None,
             };
             v.log_attempt(&a, today).unwrap();
         }
@@ -542,6 +543,7 @@ mod tests {
                     exam: Some(run.clone()),
                     why: why.map(String::from),
                     my_answer: Some("x^2".into()),
+                    quiz: None,
                 },
                 today,
             )

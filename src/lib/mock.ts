@@ -920,9 +920,12 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   grade_answer: ({ path, seed, response }: { path: string; seed: number; response: Response }) =>
     Q.grade(Q.parseQuestion(qfs, path), seed, response),
-  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean; score?: number; exam?: string; why?: string } }) => {
+  log_attempt: ({ attempt }: { attempt: { path: string; correct: boolean; score?: number; exam?: string; quiz?: string; why?: string } }) => {
     const q = Q.parseQuestion(qfs, attempt.path);
-    Q.attempts.push({ why: attempt.why || undefined, exam: attempt.exam, score: attempt.score ?? (attempt.correct ? 1 : 0), date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
+    Q.attempts.push({ why: attempt.why || undefined, exam: attempt.exam, quiz: attempt.quiz, score: attempt.score ?? (attempt.correct ? 1 : 0), date: today(), path: q.path, topic: q.topic, correct: attempt.correct, kind: "question", label: q.prompt.split("\n")[0].replace(/\{\{(.*?)\}\}/g, (_m, i: string) => (q.kind === "fill-blank" ? "\\_\\_\\_" : i.trim())) });
+  },
+  forget_quiz: ({ quiz }: { quiz: string }) => {
+    Q.attempts.splice(0, Q.attempts.length, ...Q.attempts.filter((a) => a.quiz !== quiz));
   },
   exam_questions: ({ topics, count }: { topics: string[]; count: number }) => {
     const seen = new Set<string>();

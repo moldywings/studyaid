@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { checkForUpdate, onUpdateFound, type AvailableUpdate } from "../lib/updates";
+import { okToLeave } from "../lib/pageSession";
 
 import { tr } from "../i18n";
 /** Shows "a new version is available" and installs it on request. */
@@ -45,7 +46,9 @@ export default function UpdateBanner({ checkOnStart }: { checkOnStart: boolean }
         <button
           className="primary"
           disabled={installing && !error}
-          onClick={() => {
+          onClick={async () => {
+            // Restarting would lose an exam or quiz you're partway through.
+            if (!(await okToLeave())) return;
             setError(null);
             setProgress(null);
             update.install(setProgress).catch((e) => {

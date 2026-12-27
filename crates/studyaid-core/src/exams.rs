@@ -803,6 +803,7 @@ mod tests {
                 exam: Some(run.clone()),
                 why: None,
                 my_answer: None,
+                quiz: None,
             };
             v.log_attempt(&at, today).unwrap();
         }
@@ -815,6 +816,7 @@ mod tests {
             exam: Some("2026-12-01T11:00:00Z".into()),
             why: None,
             my_answer: None,
+            quiz: None,
         };
         v.log_attempt(&at, today).unwrap();
 

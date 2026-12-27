@@ -208,10 +208,14 @@ export const api = {
     score?: number;
     mode: "quiz" | "exam" | "graded" | "worksheet";
     exam?: string;
+    /** The on-screen quiz it's part of, so scrapping the quiz can take it back. */
+    quiz?: string;
     why?: string;
     myAnswer?: string;
   }) =>
     call<void>("log_attempt", { attempt }),
+  /** Takes back every answer logged for a quiz. */
+  forgetQuiz: (quiz: string) => call<void>("forget_quiz", { quiz }),
   examQuestions: (topics: string[], count: number, seed: number) =>
     call<Question[]>("exam_questions", { topics, count, seed }),
   weakAreas: (days: number, topic: string | null) => call<WeakAreas>("weak_areas", { days, topic }),

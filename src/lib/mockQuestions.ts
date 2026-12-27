@@ -429,6 +429,7 @@ export function seedQuestions(fs: MockFs) {
 // ---- Attempts and weak areas -------------------------------------------------
 
 export interface MockAttempt {
+  quiz?: string;
   exam?: string;
   score?: number;
   date: string;

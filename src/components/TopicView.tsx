@@ -126,8 +126,8 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
               <button onClick={() => actions.editCard({ topic })}>{tr("Add card")}</button>
             </div>
           </section>
-          <section className="action-group" aria-label={tr("Questions")}>
-            <h3 className="action-group-title">{tr("Questions")}</h3>
+          <section className="action-group" aria-label={tr("Review")}>
+            <h3 className="action-group-title">{tr("Review")}</h3>
             <div className="topic-actions">
               <button
                 disabled={!questionCount}

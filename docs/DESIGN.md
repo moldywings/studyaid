@@ -386,8 +386,8 @@ their past and uploaded exams included next to their practice questions; modeled
 exam. **Weak-foundation hints** (topic page, prerequisite view, weak areas) point out prerequisites under 70% right
 when the topic itself is under 70% (both with at least 3 answers, subtopics counted).
 
-**The graph** (`graph.rs`, `GraphView.tsx`) is its own tab (sidebar button, <kbd>Ctrl</kbd>+<kbd>G</kbd>, or "In the
-graph" on a topic page). Every topic is a dot, colored by subject and sized by how much it holds (notes, files,
+**The graph** (`graph.rs`, `GraphView.tsx`) is its own tab (sidebar button, <kbd>Ctrl</kbd>+<kbd>G</kbd>, or "View
+Graph" on a topic page). Every topic is a dot, colored by subject and sized by how much it holds (notes, files,
 cards, questions); notes and PDFs can be shown as dots too. Lines: `[[links]]` in notes, cards and questions,
 topics inside topics, related topics (dotted), prerequisites (arrows from the prerequisite to the topic that needs
 it) and suggestions (dashed). Physics is d3-force on a canvas: drag dots, pan, scroll to zoom, hover to highlight

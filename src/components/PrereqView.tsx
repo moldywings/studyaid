@@ -103,7 +103,7 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
           </span>
         ))}
         <button className="link small" onClick={() => setEditing(true)}>
-          {links.prerequisites.length ? tr("Edit") : tr("Add a prerequisite")}
+          {links.prerequisites.length ? tr("Edit") : tr("Add a Prerequisite")}
         </button>
         {hasPrereqs && (
           <>
@@ -119,7 +119,7 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
         )}
         <span className="spacer" />
         <button className="link small" onClick={() => actions.graph(topic)} title={tr("This topic and what it's connected to, in the graph")}>
-          {tr("⬡ In the graph")}</button>
+          {tr("⬡ View Graph")}</button>
       </div>
       {(links.neededBy.length > 0 || links.related.length > 0) && (
         <div className="topic-links-row">
@@ -558,7 +558,7 @@ export default function PrereqView({ topic, tree, actions, mode: startMode }: { 
           )}
           {inside && inside.layout.arrows.length === 0 && (
             <div className="empty-state">
-              <p className="muted">{tr("None of the topics inside {v0} have prerequisites yet. Open a topic and use Add a prerequisite, like Calculus 1 before Calculus 2.", { v0: name })}</p>
+              <p className="muted">{tr("None of the topics inside {v0} have prerequisites yet. Open a topic and use Add a Prerequisite, like Calculus 1 before Calculus 2.", { v0: name })}</p>
             </div>
           )}
           {inside && inside.loose.length > 0 && inside.layout.arrows.length > 0 && (
@@ -594,7 +594,7 @@ export default function PrereqView({ topic, tree, actions, mode: startMode }: { 
             <div className="empty-state">
               <p className="muted">{name} {" "}{tr("has no prerequisites yet.")}</p>
               <button className="primary" onClick={() => setEditing(true)} disabled={!links}>
-                {tr("Add a prerequisite")}</button>
+                {tr("Add a Prerequisite")}</button>
               {hasSubs && (
                 <button onClick={() => setMode("inside")}>{tr("See how the topics inside {v0} connect", { v0: name })}</button>
               )}

@@ -998,12 +998,17 @@ summary.callout-title {
 
 .card-list-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-bottom: 14px;
 }
 .card-list-toolbar .filter {
-  flex: 1;
+  flex: 1 1 180px;
+}
+.card-list-toolbar button,
+.card-list-toolbar .checkbox {
+  white-space: nowrap;
 }
 .checkbox {
   display: inline-flex;
@@ -1020,21 +1025,36 @@ summary.callout-title {
   gap: 8px;
 }
 .card-row {
+  container-type: inline-size;
   display: flex;
-  gap: 10px;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-alt);
-  padding: 10px 12px;
+  padding: 8px 14px 12px;
 }
+/* The text gets the card's full width; a flashcard's front and back sit side by side. */
 .card-row-main {
-  flex: 1;
   min-width: 0;
   cursor: pointer;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px 24px;
+}
+.card-row-main.has-sides {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container (max-width: 520px) {
+  .card-row-main.has-sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.card-row-main .markdown > :first-child {
+  margin-top: 0;
+}
+.card-row-main .markdown > :last-child {
+  margin-bottom: 0;
 }
 .card-row-main .markdown {
   font-size: 14px;
@@ -1043,6 +1063,15 @@ summary.callout-title {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.card-meta .pill {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-meta .icon-button {
+  flex: none;
+  margin-left: auto;
+  margin-right: -7px;
 }
 
 .modal-backdrop {
@@ -1710,8 +1739,7 @@ span.pdf-outline-toggle {
 }
 
 @media (max-width: 760px) {
-  .card-sides,
-  .card-row-main {
+  .card-sides {
     grid-template-columns: 1fr;
   }
   .note-view,
@@ -3618,6 +3646,13 @@ h1 .graded-pill {
   align-items: center;
   gap: 6px 8px;
   margin: 4px 0;
+}
+/* With no prerequisites the row starts with a link: line its text up with the title. */
+.topic-links-row > button.link.small:first-child {
+  margin-left: -9px;
+}
+.topic-links-row > .spacer + button.link.small {
+  margin-right: -9px;
 }
 .topic-links-row .spacer {
   flex: 1;
@@ -6018,16 +6053,17 @@ h1 .graded-pill {
 /* ---- Topic page action groups -------------------------------------------- */
 
 .topic-action-groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 12px;
-  align-items: stretch;
-}
-.action-group {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px 10px;
+  gap: 8px;
+}
+.action-group {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-alt);
@@ -6042,6 +6078,16 @@ h1 .graded-pill {
 }
 .action-group .topic-actions {
   gap: 6px;
+}
+/* A little tighter, so all of Add material fits on one line. */
+.action-group .topic-actions button {
+  padding-inline: 10px;
+}
+/* In a narrow pane the title goes above its buttons. */
+@container (max-width: 520px) {
+  .action-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---- Worksheet PDF (drawn off screen, always light) ---- */

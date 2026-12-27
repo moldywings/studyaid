@@ -79,32 +79,21 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
         <h1>{node.name}</h1>
         <TopicLinksBar topic={topic} tree={tree} actions={actions} />
         <div className="topic-action-groups">
-          <section className="action-group" aria-label={tr("Flashcards")}>
-            <h3 className="action-group-title">{tr("Flashcards")}</h3>
+          <section className="action-group" aria-label={tr("Add material")}>
+            <h3 className="action-group-title">{tr("Add material")}</h3>
             <div className="topic-actions">
-              {toStudy > 0 || !summary?.total ? (
-                <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title={tr("Review the flashcards that are due. Once you're done you can practice all of them.")}>
-                  {toStudy > 0 ? tr("Study ({due} due, {new} new)", { due: summary!.due, new: summary!.new }) : tr("Study")}
-                </button>
-              ) : (
-                <button className="primary" onClick={() => actions.practice(topic)} title={tr("Nothing is due, so go through every card in this topic. Your study schedule isn't changed.")}>
-                  {tr("Practice all ({total})", { total: summary.total })}
-                </button>
-              )}
-              <button onClick={() => actions.editCard({ topic })}>{tr("Add card")}</button>
-            </div>
-          </section>
-          <section className="action-group" aria-label={tr("Questions")}>
-            <h3 className="action-group-title">{tr("Questions")}</h3>
-            <div className="topic-actions">
-              <button
-                disabled={!questionCount}
-                onClick={() => actions.quiz(topic)}
-                title={questionCount ? tr("Answer this topic's practice questions, checked as you go") : tr("Add some questions first")}
-              >
-                {tr("Quiz")}</button>
-              <button onClick={() => actions.exam([topic])} title={tr("An exam from this topic's questions and past papers, graded when you finish")}>
-                {tr("Exam")}</button>
+              <button onClick={() => actions.newNote(topic)}>{tr("New note")}</button>
+              <button onClick={() => actions.newTopic(topic)}>{tr("New subtopic")}</button>
+              <button onClick={() => actions.importInto(topic)} title={tr("Import PDFs, photos, slides or Word files into this topic")}>
+                {tr("Import")}</button>
+              <button onClick={() => actions.sortUploads(topic)} title={tr("Upload many notes at once and have your AI sort them into this topic's subtopics, making new ones where needed")}>
+                {tr("✦ Upload and sort")}</button>
+              <button onClick={() => actions.addLink(topic)} title={tr("Save a web page, PDF link or YouTube video into this topic")}>
+                {tr("Add link")}</button>
+              <button onClick={() => actions.importChat(topic)} title={tr("Import a study chat with ChatGPT or another AI, to find your weak points")}>
+                {tr("Import chat")}</button>
+              <button onClick={() => void actions.sharePack(topic)} title={tr("Save this topic and everything in it as one file you can send to someone. Graded work and imported chats stay with you.")}>
+                {tr("Share")}</button>
             </div>
           </section>
           <section className="action-group" aria-label={tr("Tutor")}>
@@ -122,26 +111,32 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                 {tr("💡 Ideas")}</button>
             </div>
           </section>
-          <section className="action-group" aria-label={tr("Add material")}>
-            <h3 className="action-group-title">{tr("Add material")}</h3>
+          <section className="action-group" aria-label={tr("Flashcards")}>
+            <h3 className="action-group-title">{tr("Flashcards")}</h3>
             <div className="topic-actions">
-              <button onClick={() => actions.newNote(topic)}>{tr("New note")}</button>
-              <button onClick={() => actions.importInto(topic)} title={tr("Import PDFs, photos, slides or Word files into this topic")}>
-                {tr("Import")}</button>
-              <button onClick={() => actions.sortUploads(topic)} title={tr("Upload many notes at once and have your AI sort them into this topic's subtopics, making new ones where needed")}>
-                {tr("✦ Upload and sort")}</button>
-              <button onClick={() => actions.addLink(topic)} title={tr("Save a web page, PDF link or YouTube video into this topic")}>
-                {tr("Add link")}</button>
-              <button onClick={() => actions.importChat(topic)} title={tr("Import a study chat with ChatGPT or another AI, to find your weak points")}>
-                {tr("Import chat")}</button>
+              {toStudy > 0 || !summary?.total ? (
+                <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title={tr("Review the flashcards that are due. Once you're done you can practice all of them.")}>
+                  {toStudy > 0 ? tr("Study ({due} due, {new} new)", { due: summary!.due, new: summary!.new }) : tr("Study")}
+                </button>
+              ) : (
+                <button className="primary" onClick={() => actions.practice(topic)} title={tr("Nothing is due, so go through every card in this topic. Your study schedule isn't changed.")}>
+                  {tr("Practice all ({total})", { total: summary.total })}
+                </button>
+              )}
+              <button onClick={() => actions.editCard({ topic })}>{tr("Add card")}</button>
             </div>
           </section>
-          <section className="action-group" aria-label={tr("Topic")}>
-            <h3 className="action-group-title">{tr("Topic")}</h3>
+          <section className="action-group" aria-label={tr("Review")}>
+            <h3 className="action-group-title">{tr("Review")}</h3>
             <div className="topic-actions">
-              <button onClick={() => actions.newTopic(topic)}>{tr("New subtopic")}</button>
-              <button onClick={() => void actions.sharePack(topic)} title={tr("Save this topic and everything in it as one file you can send to someone. Graded work and imported chats stay with you.")}>
-                {tr("Share")}</button>
+              <button
+                disabled={!questionCount}
+                onClick={() => actions.quiz(topic)}
+                title={questionCount ? tr("Answer this topic's practice questions, checked as you go") : tr("Add some questions first")}
+              >
+                {tr("Quiz")}</button>
+              <button onClick={() => actions.exam([topic])} title={tr("An exam from this topic's questions and past papers, graded when you finish")}>
+                {tr("Exam")}</button>
             </div>
           </section>
         </div>

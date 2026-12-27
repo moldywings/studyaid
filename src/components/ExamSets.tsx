@@ -342,6 +342,13 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
           <ul className="cards">
             {questions.map((q) => (
               <li key={q.path} className="card-row">
+                <div className="card-meta">
+                  {q.topic !== set.topic && <span className="pill">{q.topic.slice(set.topic.length + 1) || baseName(q.topic)}</span>}
+                  <span className="pill">{tr(KIND_LABEL[q.kind])}</span>
+                  <button className="icon-button" title={tr("Move question to trash")} onClick={() => actions.trash(q.path)}>
+                    🗑
+                  </button>
+                </div>
                 <div
                   role="button"
                   tabIndex={0}
@@ -353,13 +360,6 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
                   <div className="card-front">
                     <Markdown text={readablePrompt(q.kind, q.prompt)} sourcePath={q.path} />
                   </div>
-                </div>
-                <div className="card-meta">
-                  {q.topic !== set.topic && <span className="pill">{q.topic.slice(set.topic.length + 1) || baseName(q.topic)}</span>}
-                  <span className="pill">{tr(KIND_LABEL[q.kind])}</span>
-                  <button className="icon-button" title={tr("Move question to trash")} onClick={() => actions.trash(q.path)}>
-                    🗑
-                  </button>
                 </div>
               </li>
             ))}

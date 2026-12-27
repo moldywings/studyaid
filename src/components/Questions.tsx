@@ -677,6 +677,13 @@ export function QuestionList({ topic, actions }: { topic: string; actions: Works
         <ul className="cards">
           {shown.map((q) => (
             <li key={q.path} className="card-row">
+              <div className="card-meta">
+                {q.topic !== topic && <span className="pill">{q.topic.slice(topic.length + 1)}</span>}
+                <span className="pill">{tr(KIND_LABEL[q.kind])}</span>
+                <button className="icon-button" title={tr("Move question to trash")} onClick={() => actions.trash(q.path)}>
+                  🗑
+                </button>
+              </div>
               <div
                 role="button"
                 tabIndex={0}
@@ -687,13 +694,6 @@ export function QuestionList({ topic, actions }: { topic: string; actions: Works
                 <div className="card-front">
                   <Markdown text={readablePrompt(q.kind, q.prompt)} sourcePath={q.path} />
                 </div>
-              </div>
-              <div className="card-meta">
-                {q.topic !== topic && <span className="pill">{q.topic.slice(topic.length + 1)}</span>}
-                <span className="pill">{tr(KIND_LABEL[q.kind])}</span>
-                <button className="icon-button" title={tr("Move question to trash")} onClick={() => actions.trash(q.path)}>
-                  🗑
-                </button>
               </div>
             </li>
           ))}

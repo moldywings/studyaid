@@ -382,7 +382,8 @@ subtopics need from outside it. Loops are refused when they're added, with the r
 inside or around it, or one that already needs it, directly or down the chain. Subtopics' needs don't count for loops
 (Series in Calculus 2 can need Mechanics, which needs Calculus 1).
 
-The topic page shows "Needs first", "Leads to" and related topics, and edits prerequisites in a small dialog. The
+The topic page shows "Needs first" (only when there are prerequisites), "Leads to" and related topics, and edits
+prerequisites in a small dialog. **View Requisites** maps the topics inside it and how they connect. The
 **prerequisite view** lays a topic's chain out in columns, foundations on the left, with only the topics marked as
 prerequisites (not their subtopics), how well each is known, and the whole chain or direct prerequisites only.
 **Review prerequisites** opens exam setup with the prerequisites ticked (whole chain or direct) and the problems from
@@ -390,8 +391,8 @@ their past and uploaded exams included next to their practice questions; modeled
 exam. **Weak-foundation hints** (topic page, prerequisite view, weak areas) point out prerequisites under 70% right
 when the topic itself is under 70% (both with at least 3 answers, subtopics counted).
 
-**The graph** (`graph.rs`, `GraphView.tsx`) is its own tab (sidebar button, <kbd>Ctrl</kbd>+<kbd>G</kbd>, or "In the
-graph" on a topic page). Every topic is a dot, colored by subject and sized by how much it holds (notes, files,
+**The graph** (`graph.rs`, `GraphView.tsx`) is its own tab (sidebar button, <kbd>Ctrl</kbd>+<kbd>G</kbd>, or "View
+Graph" on a topic page). Every topic is a dot, colored by subject and sized by how much it holds (notes, files,
 cards, questions); notes and PDFs can be shown as dots too. Lines: `[[links]]` in notes, cards and questions,
 topics inside topics, related topics (dotted), prerequisites (arrows from the prerequisite to the topic that needs
 it) and suggestions (dashed). Physics is d3-force on a canvas: drag dots, pan, scroll to zoom, hover to highlight

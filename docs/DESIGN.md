@@ -377,7 +377,8 @@ subtopics need from outside it. Loops are refused when they're added, with the r
 inside or around it, or one that already needs it, directly or down the chain. Subtopics' needs don't count for loops
 (Series in Calculus 2 can need Mechanics, which needs Calculus 1).
 
-The topic page shows "Needs first", "Leads to" and related topics, and edits prerequisites in a small dialog. The
+The topic page shows "Needs first" (only when there are prerequisites), "Leads to" and related topics, and edits
+prerequisites in a small dialog. **View Requisites** maps the topics inside it and how they connect. The
 **prerequisite view** lays a topic's chain out in columns, foundations on the left, with only the topics marked as
 prerequisites (not their subtopics), how well each is known, and the whole chain or direct prerequisites only.
 **Review prerequisites** opens exam setup with the prerequisites ticked (whole chain or direct) and the problems from

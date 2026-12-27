@@ -1961,7 +1961,7 @@ const ja: Record<string, string> = {
   "Graded {n} times": "{n} 回採点",
   "An assignment to do in your own tools, like a program to write or a part to model. Hand in your files and your AI grades them against a rubric.": "プログラムを書いたり部品をモデリングしたりする、自分のツールで取り組む課題です。ファイルを提出すると、AI が評価基準に沿って採点します。",
   "See how the topics inside {v0} connect": "{v0} の中のトピックのつながりを見る",
-  "Map what's inside": "中のつながりを見る",
+  "View Requisites": "前提のつながりを見る",
   "{v0} needs {v1}": "{v0} には {v1} が必要",
   "{v0} comes before {v1}": "{v0} は {v1} の前",
   "Inside ›": "中を見る ›",

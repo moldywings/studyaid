@@ -3619,6 +3619,13 @@ h1 .graded-pill {
   gap: 6px 8px;
   margin: 4px 0;
 }
+/* With no prerequisites the row starts with a link: line its text up with the title. */
+.topic-links-row > button.link.small:first-child {
+  margin-left: -9px;
+}
+.topic-links-row > .spacer + button.link.small {
+  margin-right: -9px;
+}
 .topic-links-row .spacer {
   flex: 1;
 }
@@ -6018,16 +6025,17 @@ h1 .graded-pill {
 /* ---- Topic page action groups -------------------------------------------- */
 
 .topic-action-groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 12px;
-  align-items: stretch;
-}
-.action-group {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px 10px;
+  gap: 8px;
+}
+.action-group {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-alt);
@@ -6042,6 +6050,16 @@ h1 .graded-pill {
 }
 .action-group .topic-actions {
   gap: 6px;
+}
+/* A little tighter, so all of Add material fits on one line. */
+.action-group .topic-actions button {
+  padding-inline: 10px;
+}
+/* In a narrow pane the title goes above its buttons. */
+@container (max-width: 520px) {
+  .action-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---- Worksheet PDF (drawn off screen, always light) ---- */

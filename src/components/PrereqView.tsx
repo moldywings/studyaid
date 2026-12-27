@@ -93,7 +93,7 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
   return (
     <div className="topic-links">
       <div className="topic-links-row">
-        <span className="muted">{tr("Needs first:")}</span>
+        {(links.prerequisites.length > 0 || links.inherited.length > 0) && <span className="muted">{tr("Needs first:")}</span>}
         {links.prerequisites.map((p) => (
           <Pill key={p.text} topic={p.topic ?? p.text} missing={!p.topic} actions={actions} />
         ))}
@@ -102,7 +102,6 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
             <Pill topic={p.topic} actions={actions} />
           </span>
         ))}
-        {!links.prerequisites.length && !links.inherited.length && <span className="muted">{tr("nothing yet")}</span>}
         <button className="link small" onClick={() => setEditing(true)}>
           {links.prerequisites.length ? tr("Edit") : tr("Add a prerequisite")}
         </button>
@@ -116,7 +115,7 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
         )}
         {findNode(tree, topic)?.children.some((c) => c.kind === "topic") && (
           <button className="link small" onClick={() => actions.prereqView(topic, "inside")} title={tr("See how the topics inside {v0} connect", { v0: baseName(topic) })}>
-            {tr("Map what's inside")}</button>
+            {tr("View Requisites")}</button>
         )}
         <span className="spacer" />
         <button className="link small" onClick={() => actions.graph(topic)} title={tr("This topic and what it's connected to, in the graph")}>

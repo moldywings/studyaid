@@ -9,11 +9,13 @@ import { useEffect, useMemo, useState } from "react";
 import { ai, api, newSeed } from "../lib/api";
 import { readBookPages, MAX_BOOK_PAGES } from "../lib/examFiles";
 import { examNumbers } from "../lib/examNumbers";
+import { gradeItems, isStarted, patchExam, useExam, type ExamSession, type Item, type Photo, type TextbookChoice } from "../lib/examSession";
 import { baseName, examOwner } from "../lib/paths";
 import { weakFoundations } from "./PrereqView";
-import type { ChainStep, ExampleQuestion, Grade, Instance, Question, Response, TreeNode, WeakAreas, WeakItem, WeakTopic, PaperStat, Graph } from "../lib/types";
+import type { ChainStep, ExampleQuestion, Question, TreeNode, WeakAreas, WeakItem, WeakTopic, PaperStat, Graph } from "../lib/types";
 import { isTiny, money } from "./Ai";
 import { useDialogs } from "./Dialogs";
+import LeaveDialog from "./LeaveDialog";
 import Markdown from "./Markdown";
 import { AnswerArea, GradeBox, KIND_LABEL, describeAnswer, emptyResponse, hasAnswer } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
@@ -24,23 +26,6 @@ import { pdfPicks } from "../lib/pickers";
 import { tr, plural } from "../i18n";
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
-}
-
-interface Photo {
-  mediaType: string;
-  data: string;
-  url: string;
-}
-
-interface Item {
-  question: Question;
-  instance: Instance;
-  response: Response;
-  photos: Photo[];
-  grade?: Grade & { transcription?: string };
-  /** Short answer with no AI available: the student marks it. */
-  selfMark?: boolean;
-  error?: string;
 }
 
 /** Shrinks a photo to at most 1,600 pixels on its longest side, as JPEG. */
@@ -143,15 +128,6 @@ const fromBook = (q: Question, book: string) => {
   const src = q.source ?? "";
   return src.includes(`[[${book}#`) || src.includes(`[[${book}|`) || src.includes(`[[${book}]]`) || src.includes(`[[${baseName(book)}#`) || src.includes(`[[${baseName(book)}]]`) || src.includes(`[[${baseName(book)}|`);
 };
-
-/** Only the textbook's problems: which book, which pages, and how many new ones to copy. */
-export interface TextbookChoice {
-  book: string;
-  from: number;
-  to: number;
-  /** How many more problems to copy from those pages with AI (0 for none). */
-  copy: number;
-}
 
 /** Where a problem came from, shown with the results (not while taking
  *  the exam): a past paper and its number there, or the past exam a new
@@ -543,7 +519,66 @@ function PhotoPicker({ photos, onChange, disabled }: { photos: Photo[]; onChange
   );
 }
 
+/** Asks what to do with an exam that's being left partway: grade and record
+ *  the answers so far, scrap it, or keep going. */
+export function LeaveExamDialog({
+  visit,
+  actions,
+  onDone,
+}: {
+  visit: number;
+  actions: WorkspaceActions;
+  /** "marking": saved, but some answers are left for the student to mark. */
+  onDone: (how: "saved" | "marking" | "scrapped" | "stay") => void;
+}) {
+  const d = useDialogs();
+  const [exam] = useExam(visit, { phase: "setup", topics: [] });
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
+  const answered = exam.items.filter(isStarted);
+
+  const exit = async (keep: boolean) => {
+    if (!keep) {
+      d.toast(tr("Exam scrapped."));
+      return onDone("scrapped");
+    }
+    setBusy(true);
+    try {
+      // Only what was answered: the rest isn't wrong, it was never reached.
+      const items = await gradeItems(answered, exam.examId, { aiReady: actions.ai.ready, onProgress: setProgress, onSpent: actions.aiSpent });
+      patchExam(visit, { items, phase: "results" });
+      actions.refresh();
+      const marked = items.filter((it) => it.grade && it.grade.correct !== null && !it.selfMark);
+      const left = items.length - marked.length;
+      if (left) {
+        d.toast(plural(left, "{n} answer couldn't be graded. Mark it below, then close the exam.", "{n} answers couldn't be graded. Mark them below, then close the exam."));
+        return onDone("marking");
+      }
+      const score = Math.round(marked.reduce((n, it) => n + it.grade!.score, 0) * 10) / 10;
+      d.toast(tr("Saved. {score} of {n} right.", { score, n: marked.length }));
+      onDone("saved");
+    } catch (e) {
+      setBusy(false);
+      d.toast(message(e), true);
+    }
+  };
+
+  return (
+    <LeaveDialog
+      what={tr("exam")}
+      soFar={tr("So far: {n} of {total} answered.", { n: answered.length, total: exam.items.length })}
+      saveHint={tr("Ends it here and grades the answers you've given. They count toward your weak areas and the exam is listed with your past ones. Questions you didn't answer aren't counted.")}
+      scrapHint={tr("Throws your answers away as if it never happened: nothing is graded or recorded.")}
+      busy={busy}
+      progress={progress}
+      onExit={(keep) => void exit(keep)}
+      onCancel={() => onDone("stay")}
+    />
+  );
+}
+
 export function ExamView({
+  visit,
   tree,
   initialTopics,
   review,
@@ -552,6 +587,8 @@ export function ExamView({
   questions,
   actions,
 }: {
+  /** The page's visit, which its answers are kept under. */
+  visit: number;
   tree: TreeNode[];
   initialTopics: string[];
   /** Review the prerequisites of this topic. */
@@ -565,14 +602,12 @@ export function ExamView({
 }) {
   const d = useDialogs();
   const fixed = !!set || !!questions?.length;
-  const [phase, setPhase] = useState<"setup" | "loading" | "taking" | "grading" | "results">(fixed ? "loading" : "setup");
-  const [items, setItems] = useState<Item[]>([]);
-  const [examId, setExamId] = useState("");
-  const [topics, setTopics] = useState<string[]>(initialTopics);
-  const [progress, setProgress] = useState("");
-  const [loadError, setLoadError] = useState<string | null>(null);
-  /** The textbook the last exam came from, so a retake stays with it. */
-  const [lastBook, setLastBook] = useState<TextbookChoice | null>(null);
+  // Kept outside this view, so the answers are still here after switching tabs.
+  const [exam, patch] = useExam(visit, { phase: fixed ? "loading" : "setup", topics: initialTopics });
+  const { phase, items, examId, topics, progress, loadError, lastBook } = exam;
+  const setPhase = (phase: ExamSession["phase"]) => patch({ phase });
+  const setTopics = (topics: string[]) => patch({ topics });
+  const setProgress = (progress: string) => patch({ progress });
 
   const begin = async (qs: Question[], id: string) => {
     const built: Item[] = [];
@@ -584,16 +619,13 @@ export function ExamView({
       }
     }
     if (!built.length) throw new Error(tr("None of those questions could be shown."));
-    setTopics([...new Set(built.map((it) => it.question.topic))]);
-    setItems(built);
-    setExamId(id);
-    setPhase("taking");
+    patch({ topics: [...new Set(built.map((it) => it.question.topic))], items: built, examId: id, phase: "taking" });
     window.scrollTo(0, 0);
   };
 
   const start = async (ts: string[], count: number, modeled: Modeled | null, past: string[] = [], textbook: TextbookChoice | null = null) => {
     if (textbook) return startFromBook(ts, count, textbook);
-    setLastBook(null);
+    patch({ lastBook: null });
     try {
       const made: Question[] = [];
       if (modeled) {
@@ -644,7 +676,7 @@ export function ExamView({
 
   // Only the textbook's problems: ones already taken from it, and new ones copied now.
   const startFromBook = async (ts: string[], count: number, tb: TextbookChoice) => {
-    setLastBook({ ...tb, copy: 0 });
+    patch({ lastBook: { ...tb, copy: 0 } });
     try {
       const made: Question[] = [];
       if (tb.copy > 0) {
@@ -696,7 +728,7 @@ export function ExamView({
 
   // An uploaded exam, or the same questions as a past exam.
   const startFixed = async () => {
-    setLoadError(null);
+    patch({ loadError: null, started: true });
     try {
       if (set) {
         const qs = await api.listQuestions(set, false);
@@ -714,16 +746,16 @@ export function ExamView({
         await begin(qs, new Date().toISOString());
       }
     } catch (e) {
-      setLoadError(message(e));
+      patch({ loadError: message(e) });
     }
   };
   useEffect(() => {
-    if (fixed) void startFixed();
+    if (fixed && (!exam.started || loadError)) void startFixed();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Worked out from the order, not from what the AI wrote: see examNumbers.
   const numbers = useMemo(() => examNumbers(items.map((it) => it.question.number), !!set), [items, set]);
-  const update = (i: number, patch: Partial<Item>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const update = (i: number, change: Partial<Item>) => patch((s) => ({ items: s.items.map((x, j) => (j === i ? { ...x, ...change } : x)) }));
 
   const finish = async () => {
     const blank = items.filter((it) => !hasAnswer(it.question.kind, it.response, it.instance) && !it.photos.length).length;
@@ -736,61 +768,8 @@ export function ExamView({
       if (!ok) return;
     }
     setPhase("grading");
-    const out: Item[] = items.map((x) => ({ ...x }));
-    // 1. Everything the app can mark itself, and the right answers.
-    setProgress(tr("Checking answers…"));
-    for (const it of out) {
-      try {
-        it.grade = await api.gradeAnswer(it.question.path, it.instance.seed, it.response);
-      } catch (e) {
-        it.error = message(e);
-      }
-    }
-    // 2. Photos of handwritten working, one request each.
-    const withPhotos = out.filter((it) => it.photos.length && it.grade);
-    for (const [n, it] of withPhotos.entries()) {
-      setProgress(tr("Grading photo {v0} of {length}…", { v0: n + 1, length: withPhotos.length }));
-      try {
-        const r = await ai.gradePhoto(it.instance.prompt, it.grade!.expected, it.photos);
-        it.grade = { correct: r.correct, score: r.score, expected: it.grade!.expected, feedback: r.feedback, transcription: r.transcription };
-      } catch (e) {
-        it.error = message(e);
-        if (it.grade?.correct === null) it.selfMark = true;
-      }
-      actions.aiSpent();
-    }
-    // 3. Written answers, in batches.
-    const written = out.filter((it) => it.grade?.correct === null && !it.photos.length && it.response.text.trim());
-    if (written.length) {
-      if (actions.ai.ready) {
-        setProgress(tr("Grading {length} written answer{v1}…", { length: written.length, v1: written.length === 1 ? "" : "s" }));
-        try {
-          const r = await ai.gradeWritten(
-            written.map((it) => ({ question: it.instance.prompt, expected: it.question.answer, given: it.response.text, language: it.question.kind === "code" ? it.question.language ?? null : null })),
-          );
-          written.forEach((it, i) => {
-            it.grade = { ...r.grades[i], expected: it.question.answer };
-          });
-        } catch (e) {
-          written.forEach((it) => {
-            it.error = message(e);
-            it.selfMark = true;
-          });
-        }
-        actions.aiSpent();
-      } else {
-        written.forEach((it) => (it.selfMark = true));
-      }
-    }
-    // Blank short answers are simply wrong.
-    for (const it of out) {
-      if (it.grade?.correct === null && !it.selfMark) it.grade = { ...it.grade, correct: false, score: 0 };
-      if (it.grade && it.grade.correct !== null) {
-        api.logAttempt({ path: it.question.path, correct: it.grade.correct, score: it.grade.score, mode: "exam", exam: examId }).catch(() => undefined);
-      }
-    }
-    setItems(out);
-    setPhase("results");
+    const out = await gradeItems(items, examId, { aiReady: actions.ai.ready, onProgress: (progress) => patch({ progress }), onSpent: actions.aiSpent });
+    patch({ items: out, phase: "results" });
     window.scrollTo(0, 0);
   };
 

@@ -6,7 +6,7 @@ import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
 import { QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
 import { ProjectBuilder, ProjectView } from "./Projects";
-import { ExamView, WeakAreasView } from "./Exam";
+import { ExamView, LeaveExamDialog, WeakAreasView } from "./Exam";
 import StatsView from "./StatsView";
 import Tour, { TourOffer, tourSteps } from "./Tour";
 import { ExamSetView, ExamsHome, ReadExamModal, UploadExamModal } from "./ExamSets";
@@ -37,8 +37,9 @@ import LessonView, { StartLessonModal } from "./LessonView";
 import { StartPracticeModal } from "./Practice";
 import { useRenderPages } from "./LessonVisuals";
 import IdeasView from "./IdeasView";
-import { addTab, dropPages, followMoves, goTo, samePage, shows, staysInTab, step, type Page, type Tab } from "../lib/tabs";
+import { addTab, dropPages, followMoves, goTo, goToVisit, pagesIn, samePage, shows, staysInTab, step, type Page, type Tab } from "../lib/tabs";
 import { wantsNewTab, watchNewTabClicks } from "../lib/newTab";
+import { forgetClosedExams, isUnfinished, moveExamPaths, okToLeave, onLeavingApp } from "../lib/examSession";
 import { forgetClosedTabs, hasSavedScroll, useTabScroll } from "../lib/tabScroll";
 
 import { tr, plural } from "../i18n";
@@ -324,6 +325,11 @@ export default function Workspace({
     const rest = tabsRef.current.flatMap((t) => dropPages(t, (p) => gone(p, t)) ?? []);
     showTabs(rest, rest.some((t) => t.id === activeRef.current) ? activeRef.current : (rest[rest.length - 1]?.id ?? null));
   };
+  /** Keeps tabs, and exams being taken, pointing at things that moved. */
+  const moveTabs = (moved: (path: string) => string) => {
+    showTabs(tabsRef.current.map((t) => followMoves(t, moved)));
+    moveExamPaths(moved);
+  };
   const go = useCallback((dir: "back" | "forward") => {
     showTabs(tabsRef.current.map((t) => (t.id === activeRef.current ? step(t, dir) : t)));
   }, [showTabs]);
@@ -380,7 +386,13 @@ export default function Workspace({
     const newTab = opts.newTab || wantsNewTab();
     if (here && !newTab) {
       if (samePage(here, page)) return;
-      if (staysInTab(here, page)) return showTabs(ts.map((t) => (t === here ? goTo(t, page) : t)));
+      if (staysInTab(here, page)) {
+        const next = goTo(here, page);
+        // Moving on drops the pages ahead (and very old ones). Never an exam
+        // you're partway through: then it opens in a tab of its own instead.
+        const kept = new Set(pagesIn(next).map((p) => p.visit));
+        if (!pagesIn(here).some((p) => !kept.has(p.visit) && isUnfinished(p.visit))) return showTabs(ts.map((t) => (t === here ? next : t)));
+      }
       if (existing) return showTabs(ts, existing.id);
     }
     const tab: Tab = { id: nextId.current++, back: [], forward: [], ...page };
@@ -400,24 +412,81 @@ export default function Workspace({
     setExitAsk((x) => ({ id, visit: tabsRef.current.find((t) => t.id === id)?.visit, n: (x?.n ?? 0) + 1 }));
   };
 
+  // Closing an exam partway asks the same. Its answers are kept while its page
+  // is anywhere in a tab, so this is only for when that page would go.
+  const [leaving, setLeaving] = useState<{ visit: number; done: (how: "saved" | "marking" | "scrapped" | "stay") => void } | null>(null);
+  const asking = useRef(false);
+  /** Asks about each unfinished exam in these tabs. False means one stays, so
+   *  whatever would have closed them shouldn't. */
+  const settleExams = async (ts: Tab[]): Promise<boolean> => {
+    if (asking.current) return false;
+    asking.current = true;
+    const scrapped: number[] = [];
+    let ok = true;
+    try {
+      for (const t of ts) {
+        for (const { visit } of pagesIn(t).filter((p) => isUnfinished(p.visit))) {
+          // Show the exam it's about, wherever it is in the tab's history.
+          showTabs(tabsRef.current.map((x) => (x.id === t.id ? goToVisit(x, visit) : x)), t.id);
+          const how = await new Promise<"saved" | "marking" | "scrapped" | "stay">((done) => setLeaving({ visit, done }));
+          setLeaving(null);
+          if (how === "scrapped") scrapped.push(visit);
+          if (how === "stay" || how === "marking") {
+            ok = false;
+            break;
+          }
+        }
+        if (!ok) break;
+      }
+    } finally {
+      asking.current = false;
+      if (scrapped.length) removePages((p) => scrapped.includes(p.visit));
+    }
+    return ok;
+  };
+  const settleRef = useRef(settleExams);
+  settleRef.current = settleExams;
+  useEffect(() => onLeavingApp(() => settleRef.current(tabsRef.current)), []);
+  // Closing the window asks too.
+  useEffect(() => {
+    if (!inTauri) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) =>
+      getCurrentWindow()
+        .onCloseRequested(async (e) => {
+          if (!(await okToLeave())) e.preventDefault();
+        })
+        .then((un) => (gone ? un() : (stop = un))),
+    );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, []);
+
   const closeTab = async (id: number) => {
-    const tab = tabsRef.current.find((t) => t.id === id);
-    if (tab && (await unfinishedLessons([tab])).length) return askToExit(id);
-    const ts = tabsRef.current;
-    const idx = ts.findIndex((t) => t.id === id);
-    const rest = ts.filter((t) => t.id !== id);
-    showTabs(rest, activeRef.current === id ? (rest[Math.min(idx, rest.length - 1)]?.id ?? null) : activeRef.current);
+    const before = tabsRef.current;
+    const was = activeRef.current;
+    const tab = before.find((t) => t.id === id);
+    if (!tab || !(await settleExams([tab]))) return;
+    if ((await unfinishedLessons([tab])).length) return askToExit(id);
+    const others = before.filter((t) => t.id !== id);
+    const next = was === id ? (others[Math.min(before.indexOf(tab), others.length - 1)]?.id ?? null) : was;
+    showTabs(tabsRef.current.filter((t) => t.id !== id), next);
   };
 
   /** Closes several tabs at once; `keep` stays open (and becomes active if
    *  the active tab closes). */
   const closeTabs = async (which: (t: Tab, i: number) => boolean, keep?: number) => {
-    const ts = tabsRef.current;
-    const open = new Set((await unfinishedLessons(ts.filter(which))).map((t) => t.id));
-    const rest = ts.filter((t, i) => open.has(t.id) || !which(t, i));
-    showTabs(rest);
-    if (open.size) return askToExit([...open][0]);
-    if (!rest.some((t) => t.id === activeRef.current)) setActive(keep ?? rest[rest.length - 1]?.id ?? null);
+    const was = activeRef.current;
+    const closing = tabsRef.current.filter(which);
+    if (!(await settleExams(closing))) return;
+    const open = new Set((await unfinishedLessons(closing)).map((t) => t.id));
+    const ids = new Set(closing.filter((t) => !open.has(t.id)).map((t) => t.id));
+    const rest = tabsRef.current.filter((t) => !ids.has(t.id));
+    showTabs(rest, rest.some((t) => t.id === was) ? was : (keep ?? rest[rest.length - 1]?.id ?? null));
+    if (open.size) askToExit([...open][0]);
   };
 
   const openTabMenu = (e: { preventDefault(): void; clientX: number; clientY: number }, id: number) => {
@@ -609,7 +678,7 @@ export default function Workspace({
       if (!name || name === current) return;
       try {
         const to = await api.rename(path, name);
-        showTabs(tabsRef.current.map((t) => followMoves(t, (p) => movePath(p, path, to) ?? p)));
+        moveTabs((p) => movePath(p, path, to) ?? p);
         refresh();
       } catch (e) {
         fail(e);
@@ -618,7 +687,7 @@ export default function Workspace({
     async move(path, newParent, before) {
       try {
         const to = await api.move(path, newParent, before);
-        if (to !== path) showTabs(tabsRef.current.map((t) => followMoves(t, (p) => movePath(p, path, to) ?? p)));
+        if (to !== path) moveTabs((p) => movePath(p, path, to) ?? p);
         refresh();
         return to;
       } catch (e) {
@@ -629,7 +698,7 @@ export default function Workspace({
     pathsChanged(moves, trashed) {
       if (moves.length) {
         const follow = (p: string) => moves.reduce((acc, m) => movePath(acc, m.from, m.to) ?? acc, p);
-        showTabs(tabsRef.current.map((t) => followMoves(t, follow)));
+        moveTabs(follow);
       }
       if (trashed.length) removePages((p) => shows(p, trashed));
     },
@@ -883,7 +952,12 @@ export default function Workspace({
   useEffect(() => {
     setExitAsk((x) => (x && scrollKey !== `${x.id}:${x.visit}` ? null : x));
   }, [scrollKey]);
-  useEffect(() => forgetClosedTabs(tabs.map((t) => t.id)), [tabs]);
+  useEffect(() => {
+    forgetClosedTabs(tabs.map((t) => t.id));
+    forgetClosedExams(new Set(tabs.flatMap(pagesIn).map((p) => p.visit)));
+  }, [tabs]);
+  // Another library starts with no exams open.
+  useEffect(() => () => forgetClosedExams(new Set()), []);
 
   return (
     <div
@@ -904,7 +978,7 @@ export default function Workspace({
           actions={actions}
           onSearch={() => setSearchOpen(true)}
           onSettings={() => open("", { kind: "settings" })}
-          onCloseVault={onCloseVault}
+          onCloseVault={() => void okToLeave().then((ok) => ok && onCloseVault())}
           canSwitchVault
           aiStatus={aiStatus}
         />
@@ -989,6 +1063,7 @@ export default function Workspace({
           {body?.kind === "exam" && (
             <ExamView
               key={scrollKey}
+              visit={body.visit}
               tree={tree}
               initialTopics={body.topics ?? []}
               review={body.review}
@@ -1027,7 +1102,7 @@ export default function Workspace({
               onTour={(addSample) => actions.tour(addSample)}
               onRestored={() => {
                 // Open notes may show text from before the restore.
-                showTabs(tabsRef.current.filter((t) => t.kind === "settings").map((t) => ({ ...t, back: [], forward: [] })));
+                removePages((p) => p.kind !== "settings" && !isUnfinished(p.visit));
                 refresh();
               }}
             />
@@ -1044,6 +1119,7 @@ export default function Workspace({
         onClose={() => setAssistantOpen(false)}
         onSetup={openAiSettings}
       />
+      {leaving && <LeaveExamDialog key={leaving.visit} visit={leaving.visit} actions={actions} onDone={leaving.done} />}
       {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
       {linkTopic !== null && <AddLinkModal topic={linkTopic} actions={actions} onClose={() => setLinkTopic(null)} />}
       {tourOffer && (

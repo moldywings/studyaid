@@ -79,6 +79,19 @@ export function step(tab: Tab, dir: "back" | "forward"): Tab {
   return to ? { id: tab.id, opener: tab.opener, ...to, back: [...tab.back, here], forward: tab.forward.slice(1) } : tab;
 }
 
+/** Every page a tab holds: the one it shows, and its history. */
+export function pagesIn(tab: Tab): Page[] {
+  return [...tab.back, tab, ...tab.forward];
+}
+
+/** The tab after going back or forward to a page in its history. */
+export function goToVisit(tab: Tab, visit: number): Tab {
+  const dir = tab.back.some((p) => p.visit === visit) ? "back" : tab.forward.some((p) => p.visit === visit) ? "forward" : null;
+  let t = tab;
+  if (dir) while (t.visit !== visit) t = step(t, dir);
+  return t;
+}
+
 /** Follows moved or renamed files, in what the tab shows and its history. */
 export function followMoves(tab: Tab, moved: (path: string) => string): Tab {
   const page = <T extends Page>(p: T): T => ({

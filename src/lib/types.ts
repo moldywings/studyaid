@@ -139,6 +139,9 @@ export interface AiSettings {
   dailyLimit: number | null;
   /** Pause AI when the same request keeps repeating (off by default). */
   pauseOnRepeat: boolean;
+  /** How strict grading is: "understanding" (wording and slips don't matter,
+   *  gaps do) or "exact" (precise terms, notation and results). */
+  grading: "understanding" | "exact";
   prices: Record<string, Price>;
   tutor: TutorSettings;
 }

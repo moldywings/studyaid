@@ -905,10 +905,11 @@ pub async fn ai_grade_written(
     state: State<'_, AiState>,
     answers: Vec<WrittenAnswer>,
 ) -> CmdResult<GradesResult> {
+    let grading = Settings::load(&app).ai.grading;
     let mut grades = Vec::with_capacity(answers.len());
     let mut total = 0;
     for chunk in answers.chunks(GRADE_BATCH) {
-        let req = tasks::grade_request(chunk);
+        let req = tasks::grade_request(chunk, grading);
         let n = chunk.len();
         let (g, cost) = run(&app, &state, "grade", Tier::Smart, req, None, |r| {
             tasks::parse_grades(&r.text, n)
@@ -974,7 +975,7 @@ pub async fn ai_grade_photo(
             }
         })
         .collect::<CmdResult<Vec<_>>>()?;
-    let req = tasks::photo_grade_request(&question, &expected, images);
+    let req = tasks::photo_grade_request(&question, &expected, images, Settings::load(&app).ai.grading);
     let (grade, cost) = run(&app, &state, "photo-grade", Tier::Smart, req, None, |r| {
         tasks::parse_photo_grade(&r.text)
     })
@@ -1364,7 +1365,7 @@ pub fn ai_estimate_worksheet(
     questions: Vec<WorksheetQuestion>,
     work: ExamPart,
 ) -> CmdResult<Estimate> {
-    estimate(&app, &tasks::worksheet_grade_request(&questions, work), Tier::Smart)
+    estimate(&app, &tasks::worksheet_grade_request(&questions, work, Settings::load(&app).ai.grading), Tier::Smart)
 }
 
 /// Grades a solved worksheet from pictures of its pages, with the stronger model.
@@ -1379,7 +1380,7 @@ pub async fn ai_grade_worksheet(
         return Err("Upload your solved worksheet first.".into());
     }
     check_pages(&[&work])?;
-    let req = tasks::worksheet_grade_request(&questions, work);
+    let req = tasks::worksheet_grade_request(&questions, work, Settings::load(&app).ai.grading);
     let (answers, cost) = run(&app, &state, "worksheet-grade", Tier::Smart, req, None, |r| {
         tasks::parse_worksheet_grades(&r.text, &questions)
     })

@@ -441,7 +441,7 @@ export function WorksheetGrader({ path, actions, onBack }: { path: string; actio
 
   if (phase === "results" && rows) {
     const score = rows.reduce((s, r) => s + (r.grade?.score ?? 0), 0);
-    const misses = rows.filter((r) => (r.grade?.score ?? 0) < 1);
+    const misses = rows.filter((r) => !r.grade?.correct);
     return (
       <div className="exam-view worksheet-results">
         <header className="exam-summary">

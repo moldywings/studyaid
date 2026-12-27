@@ -125,6 +125,11 @@ Speed = distance ÷ time = {{d}} ÷ {{t}} = {{v}} km/h.
 - **Grading** is local for everything except short answers: numbers within half a unit of the last checked decimal
   place (fractions like `3/4` and thousands separators accepted), blanks ignoring case, articles and punctuation.
   Short answers and photos of handwritten working are graded by the stronger AI model, or self-marked without AI.
+  A blank or number that doesn't match gets a second look from that model (typos, synonyms, units, rounding); if it
+  can't be reached, the local result stands.
+- **How strict:** every AI grader and the tutor share one standard (`ai/grading.rs`), picked in Settings > AI:
+  "Understanding" (the default: wording and slips don't matter, gaps and vague answers do) or "Exact answers" (no
+  second look either). An answer is right from a score of 0.7. Projects are graded by their own rubric.
 - Every answer is appended to `.studyaid/attempts.jsonl` with the question, its topic, the score and, in an exam, the
   exam's id. The **weak-areas view** ranks topics and items by accuracy over the last 90 days, with answers halving
   in weight every 30 days, from both this log and the flashcard review log.

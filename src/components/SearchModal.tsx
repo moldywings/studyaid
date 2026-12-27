@@ -89,6 +89,7 @@ export default function SearchModal({ onClose, actions }: { onClose: () => void;
                 key={h.path}
                 className={`search-hit${i === selected ? " is-selected" : ""}`}
                 onMouseEnter={() => setSelected(i)}
+                data-nav={h.kind !== "card" ? true : undefined}
                 onClick={(e) => choose(h, e.ctrlKey || e.metaKey)}
               >
                 <div className="search-hit-head">

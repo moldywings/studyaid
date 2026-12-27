@@ -465,7 +465,7 @@ export default function StatsView({ actions }: { actions: WorkspaceActions }) {
                 return (
                   <tr key={s.subject}>
                     <td>
-                      <button className="link" onClick={() => actions.open(s.subject, { kind: "topic" })}>
+                      <button className="link" data-nav onClick={() => actions.open(s.subject, { kind: "topic" })}>
                         {s.subject}
                       </button>
                     </td>

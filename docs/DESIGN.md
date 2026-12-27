@@ -233,6 +233,15 @@ their siblings), orders and note text are restored, and trashed items come back 
 follow moved items. Steps that only open something run straight away. A chat whose messages could cost more than
 $0.10 each asks once.
 
+### Tabs
+
+Each tab keeps a history of pages (`src/lib/tabs.ts`). Opening something follows one rule: from a topic's page, things
+in the same main topic (the top-level folder) open in place and anything else opens a new tab, or switches to the tab
+already showing it. Library-wide pages (weak areas, stats, the full graph, settings) belong to no main topic, so they
+get their own tab from a topic, and what you click in them opens in place. Asking for a new tab (middle-click,
+Ctrl+click, the right-click menu) opens it in the background beside the current one; `src/lib/newTab.ts` handles that
+once for every element marked `data-nav`, so anything new that opens something only needs that attribute.
+
 ### Searchable PDFs (OCR)
 
 Photos and scanned pages are read on the computer with Tesseract (tesseract.js, WebAssembly, in the app window). The

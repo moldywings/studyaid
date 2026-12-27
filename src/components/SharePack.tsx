@@ -92,7 +92,7 @@ export function InstallPackModal({
       const path = await api.installPack(file, parent);
       actions.refresh();
       onClose();
-      actions.open(path, { kind: "topic", newTab: true });
+      actions.open(path, { kind: "topic" });
       d.toast(tr("Added {v0}{v1}.", { v0: baseName(path), v1: parent ? ` to ${baseName(parent)}` : " as a subject" }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

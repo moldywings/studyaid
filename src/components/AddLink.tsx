@@ -31,11 +31,11 @@ export default function AddLinkModal({ topic, actions, onClose }: { topic: strin
       const done = await saveLink(topic, url, (s) => alive.current && setStep(s));
       actions.refresh();
       if (done.kind === "pdf") {
-        actions.open(done.path, { newTab: true, kind: "pdf", fresh: true });
+        actions.open(done.path, { kind: "pdf", fresh: true });
         onClose();
         return;
       }
-      actions.open(done.path, { newTab: true });
+      actions.open(done.path);
       if (video && !done.transcript) {
         // Ask for the transcript instead of closing.
         if (alive.current) {

@@ -813,7 +813,7 @@ export function ExamView({
           <>
             <h2>{tr("Couldn't start this exam")}</h2>
             <p className="muted">{loadError}</p>
-            {set && <button onClick={() => actions.open(set, { kind: "examset" })}>{tr("Open the exam")}</button>}
+            {set && <button data-nav onClick={() => actions.open(set, { kind: "examset" })}>{tr("Open the exam")}</button>}
           </>
         ) : (
           <p className="muted">{progress || tr("Getting the exam ready…")}</p>
@@ -866,7 +866,7 @@ export function ExamView({
                 .sort((a, b) => a[1].score / a[1].n - b[1].score / b[1].n)
                 .map(([t, s]) => (
                   <li key={t}>
-                    <button className="link" onClick={() => actions.open(t, { kind: "topic" })}>
+                    <button className="link" data-nav onClick={() => actions.open(t, { kind: "topic" })}>
                       {baseName(t)}
                     </button>
                     <span className="muted">
@@ -883,7 +883,7 @@ export function ExamView({
             )}
             {set ? (
               <>
-                <button onClick={() => actions.open(set, { kind: "examset" })}>{tr("Back to the exam")}</button>
+                <button data-nav onClick={() => actions.open(set, { kind: "examset" })}>{tr("Back to the exam")}</button>
                 <button className="primary" onClick={startFixed}>
                   {tr("Take it again")}</button>
               </>
@@ -964,7 +964,7 @@ export function ExamView({
                 </div>
               )}
               {graded && !it.grade?.correct && (
-                <button className="link small" onClick={() => actions.open(it.question.topic, { kind: "topic" })}>
+                <button className="link small" data-nav onClick={() => actions.open(it.question.topic, { kind: "topic" })}>
                   {tr("Review {v0}", { v0: baseName(it.question.topic) })}
                 </button>
               )}
@@ -1107,7 +1107,7 @@ function PaperList({ papers, actions }: { papers: PaperStat[]; actions: Workspac
       {papers.map((p) => (
         <li key={`${p.exam}@${p.date}`}>
           <span className="pill graded-pill">{tr("graded paper")}</span>
-          <button className="link" onClick={() => actions.open(p.exam, { kind: "examset" })}>
+          <button className="link" data-nav onClick={() => actions.open(p.exam, { kind: "examset" })}>
             {baseName(p.exam)}
           </button>
           <span className="muted small">
@@ -1125,13 +1125,14 @@ function MissedItem({ it, actions }: { it: WeakItem; actions: WorkspaceActions }
       <span className="pill">{it.kind === "card" ? tr("Card") : it.kind === "chat" ? tr("Chat") : it.kind === "lesson" ? tr("Lesson") : it.kind === "project" ? tr("Project") : tr("Question")}</span>
       <button
         className="link weak-label"
+        data-nav={it.kind !== "card" && it.kind !== "question" ? true : undefined}
         onClick={async () => {
           if (it.kind === "chat") {
-            actions.open(it.path.replace(/#\d+$/, ""), { newTab: true, kind: "note" });
+            actions.open(it.path.replace(/#\d+$/, ""), { kind: "note" });
           } else if (it.kind === "project") {
-            actions.open(it.path.replace(/#[^#]*$/, ""), { newTab: true, kind: "project" });
+            actions.open(it.path.replace(/#[^#]*$/, ""), { kind: "project" });
           } else if (it.kind === "lesson") {
-            actions.open(it.path.replace(/#[^#]*$/, ""), { newTab: true, kind: "lesson" });
+            actions.open(it.path.replace(/#[^#]*$/, ""), { kind: "lesson" });
           } else if (it.kind === "card") {
             const cards = await api.listCards(it.topic, false);
             const card = cards.find((c) => c.path === it.path);
@@ -1150,7 +1151,7 @@ function MissedItem({ it, actions }: { it: WeakItem; actions: WorkspaceActions }
         {it.paper && (
           <>
             {tr(" · on ")}
-            <button className="link" onClick={() => actions.open(it.paper!, { kind: "examset" })}>
+            <button className="link" data-nav onClick={() => actions.open(it.paper!, { kind: "examset" })}>
               {baseName(it.paper)}
             </button>
           </>
@@ -1255,7 +1256,7 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
             {more ? (isOpen ? "▾" : "▸") : ""}
           </button>
           <span className="weak-topic-name">
-            <button className="link" onClick={() => actions.open(t.topic, { kind: "topic" })} title={t.topic}>
+            <button className="link" data-nav onClick={() => actions.open(t.topic, { kind: "topic" })} title={t.topic}>
               {baseName(t.topic)}
             </button>
             <span className="muted small"> {inside(t.topic, folder)}</span>
@@ -1270,9 +1271,9 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
             {tr("{misses} missed of {answers}", { misses: t.misses, answers: t.answers })}
           </span>
           <span className="row-actions">
-            <button className="small" onClick={() => actions.quiz(t.topic)}>
+            <button className="small" data-nav onClick={() => actions.quiz(t.topic)}>
               {tr("Quiz")}</button>
-            <button className="small" onClick={() => actions.practice(t.topic)}>
+            <button className="small" data-nav onClick={() => actions.practice(t.topic)}>
               {tr("Cards")}</button>
             <button
               className="small"
@@ -1332,7 +1333,7 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
         <button onClick={() => actions.uploadExam(undefined, true)} title={tr("Upload work you've had graded, so the problems you lost points on count here")}>
           {tr("Upload graded work")}</button>
         {weakest.length > 0 && (
-          <button className="primary" onClick={() => actions.exam(weakest.map((t) => t.topic))}>
+          <button className="primary" data-nav onClick={() => actions.exam(weakest.map((t) => t.topic))}>
             {tr("Exam on my")}{" "}{weakest.length === 1 ? "weakest topic" : tr("{length} weakest topics", { length: weakest.length })}
           </button>
         )}
@@ -1348,13 +1349,13 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
                 {f.weak.map((s, i) => (
                   <span key={s.topic}>
                     {i > 0 && (i === f.weak.length - 1 ? " and " : ", ")}
-                    <button className="link" onClick={() => actions.open(s.topic, { kind: "topic" })}>
+                    <button className="link" data-nav onClick={() => actions.open(s.topic, { kind: "topic" })}>
                       {baseName(s.topic)}
                     </button>
                   </span>
                 ))}
                 {tr(", which come")}{f.weak.length === 1 ? "s" : ""} {" "}{tr("before it.")}{" "}
-                <button className="small" onClick={() => actions.reviewPrereqs(f.topic)}>
+                <button className="small" data-nav onClick={() => actions.reviewPrereqs(f.topic)}>
                   {tr("Review prerequisites")}</button>
               </li>
             ))}
@@ -1369,7 +1370,7 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
           <section key={sub.name} className={`weak-subject${subOpen ? " is-open" : ""}`}>
             <h3 className="weak-subject-head">
               {toggleButton(`s:${sub.name}`, sub.name)}
-              <button className="link" onClick={() => actions.open(sub.name, { kind: "topic" })}>
+              <button className="link" data-nav onClick={() => actions.open(sub.name, { kind: "topic" })}>
                 {sub.name}
               </button>
               {stats(sub)}
@@ -1384,7 +1385,7 @@ export function WeakAreasView({ actions }: { actions: WorkspaceActions }) {
                           <h4 className="weak-section-head">
                             {toggleButton(key, g.name)}
                             {g.path ? (
-                              <button className="link" onClick={() => actions.open(g.path!, { kind: "topic" })} title={g.path}>
+                              <button className="link" data-nav onClick={() => actions.open(g.path!, { kind: "topic" })} title={g.path}>
                                 {g.name}
                               </button>
                             ) : (

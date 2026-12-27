@@ -123,7 +123,7 @@ function PhotosModal({
           : tr("Made {v0}, but no text was found in the photos", { v0: baseName(path) }),
         !made.words,
       );
-      actions.open(path, { newTab: true, kind: "pdf" });
+      actions.open(path, { kind: "pdf" });
       onClose();
     } catch (e) {
       if (!alive.current) return;

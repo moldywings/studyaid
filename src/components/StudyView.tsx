@@ -140,10 +140,10 @@ export default function StudyView({
                 : tr("No cards in {v0} are due. Come back later, add more cards, or practice anyway.", { v0: baseName(topic) })}
           </p>
           <div className="topic-actions">
-            <button onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Back to {v0}", { v0: baseName(topic) })}</button>
+            <button data-nav onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Back to {v0}", { v0: baseName(topic) })}</button>
             {practice && done.reviewed > 0 && <button onClick={load}>{tr("Practice again")}</button>}
             {!practice && (
-              <button className={done.reviewed ? "primary" : ""} onClick={() => actions.practice(topic)} title={tr("Go through every card in this topic. Your study schedule isn't changed.")}>
+              <button className={done.reviewed ? "primary" : ""} data-nav onClick={() => actions.practice(topic)} title={tr("Go through every card in this topic. Your study schedule isn't changed.")}>
                 {done.reviewed ? tr("Practice all cards") : tr("Practice anyway")}
               </button>
             )}

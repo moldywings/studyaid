@@ -294,7 +294,7 @@ export default function LessonView({
         <div className="lesson-title">
           <span className="muted small">
             {lesson.practice ? tr("Practice") : tr("Lesson")} ·{" "}
-            <button className="link small" onClick={() => actions.open(lesson.topic, { kind: "topic" })}>
+            <button className="link small" data-nav onClick={() => actions.open(lesson.topic, { kind: "topic" })}>
               {lesson.topic.split("/").pop()}
             </button>
           </span>
@@ -313,7 +313,7 @@ export default function LessonView({
                       {i > 0 && ", "}
                       <button
                         className="link small"
-                        onClick={() => actions.open(file, page ? { page: Number(page) } : undefined)}
+                        data-nav onClick={() => actions.open(file, page ? { page: Number(page) } : undefined)}
                       >
                         {pageLabel(x) ?? file.split("/").pop()?.replace(/\.md$/, "")}
                       </button>

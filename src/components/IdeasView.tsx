@@ -14,7 +14,7 @@ const KIND = { lesson: "lesson", note: "note", pdf: "PDF" } as const;
 
 function SourceLink({ s, actions }: { s: KnowledgeSource; actions: WorkspaceActions }) {
   return (
-    <button className="link small" title={s.quote ? `“${s.quote}”` : s.path} onClick={() => actions.open(s.path, { newTab: true })}>
+    <button className="link small" title={s.quote ? `“${s.quote}”` : s.path} data-nav onClick={() => actions.open(s.path)}>
       {baseName(s.path).replace(/\.md$/, "")} ({KIND[s.kind] ?? s.kind})
     </button>
   );
@@ -132,7 +132,7 @@ export default function IdeasView({ topic, actions }: { topic: string; actions: 
           <button disabled={busy || !actions.ai.ready} title={actions.ai.problem ?? tr("Read this topic's notes and linked PDF pages for the ideas in them")} onClick={() => void extract()}>
             {busy ? tr("Reading…") : tr("✦ Take ideas from this topic's notes")}
           </button>
-          <button onClick={() => actions.graph(topic)}>{tr("Show in graph")}</button>
+          <button data-nav onClick={() => actions.graph(topic)}>{tr("Show in graph")}</button>
           <button disabled={!k?.propositions.length} onClick={cueCards} title={tr("Flashcards that cue each idea several ways (the ticked ones, or all)")}>
             {tr("🃏 Cue cards")}</button>
           <button disabled={!picked.size} onClick={practice} title={tr("Practice problems on the ideas you ticked")}>

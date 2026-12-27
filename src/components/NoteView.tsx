@@ -160,7 +160,7 @@ export default function NoteView({
               .filter(Boolean)
               .map((p, i, all) => (
                 <span key={i}>
-                  <button className="link" onClick={() => actions.open(all.slice(0, i + 1).join("/"), { kind: "topic" })}>
+                  <button className="link" data-nav onClick={() => actions.open(all.slice(0, i + 1).join("/"), { kind: "topic" })}>
                     {p}
                   </button>
                   <span className="crumb-sep">/</span>
@@ -249,7 +249,7 @@ export default function NoteView({
                         <span key={i}>
                           {i > 0 && ", "}
                           {link ? (
-                            <button className="link internal-link" onClick={(e) => void actions.openLink(link[1], path, e.ctrlKey || e.metaKey)}>
+                            <button className="link" data-nav onClick={() => void actions.openLink(link[1], path)}>
                               {link[1].split("|").pop()}
                             </button>
                           ) : (

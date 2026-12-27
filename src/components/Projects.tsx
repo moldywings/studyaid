@@ -74,7 +74,7 @@ export function ProjectList({ topic, actions, title }: { topic: string; actions:
                 <span className="pill">{p.submitted.length ? tr("Work uploaded") : tr("Not handed in yet")}</span>
               )}
               <div className="worksheet-row-buttons">
-                <button className="small primary" onClick={() => actions.open(p.path, { kind: "project", newTab: true })}>
+                <button className="small primary" data-nav onClick={() => actions.open(p.path, { kind: "project" })}>
                   {tr("Open")}</button>
               </div>
             </li>
@@ -211,7 +211,7 @@ export function ProjectBuilder({ topic: initialTopic, actions, onBack }: { topic
       const svg = briefDrawing(p.brief);
       if (svg) await api.addFile(p.path, `${p.name} drawing.svg`, new TextEncoder().encode(svg));
       actions.refresh();
-      actions.open(p.path, { kind: "project", newTab: true });
+      actions.open(p.path, { kind: "project" });
       setDraft(null);
       onBack?.();
     } catch (e) {
@@ -538,7 +538,7 @@ export function ProjectView({ path, actions }: { path: string; actions: Workspac
         <div>
           <h1>{project.name}</h1>
           <p className="muted">
-            {facts(b)} · <button className="link" onClick={() => actions.open(project.topic, { kind: "topic" })}>{baseName(project.topic)}</button>
+            {facts(b)} · <button className="link" data-nav onClick={() => actions.open(project.topic, { kind: "topic" })}>{baseName(project.topic)}</button>
           </p>
         </div>
         <div className="project-head-side">
@@ -548,7 +548,7 @@ export function ProjectView({ path, actions }: { path: string; actions: Workspac
             </span>
           )}
           <div className="worksheet-row-buttons">
-            <button className="small" onClick={() => actions.open(project.note, { kind: "note", newTab: true })}>
+            <button className="small" data-nav onClick={() => actions.open(project.note, { kind: "note" })}>
               {tr("Open as a note")}</button>
             {inTauri && (
               <button className="small" title={tr("Open the project's folder, to copy starter files or drop your work into Submission")} onClick={() => api.openInSystem(project.path).catch((e) => d.toast(message(e), true))}>
@@ -568,7 +568,7 @@ export function ProjectView({ path, actions }: { path: string; actions: Workspac
         <div className="project-starter">
           <strong>{tr("Starter files")}</strong>
           {project.starter.map((f) => (
-            <button key={f} className="small" onClick={() => actions.open(f, { newTab: true })}>
+            <button key={f} className="small" data-nav onClick={() => actions.open(f)}>
               {f.slice(`${project.path}/Starter/`.length)}</button>
           ))}
         </div>
@@ -710,7 +710,7 @@ function GradeResult({ grade, project, actions, onAgain }: { grade: ProjectGrade
           >
             {tr("✦ Practice what I missed")}</button>
         )}
-        <button onClick={() => actions.open(project.note, { kind: "note", newTab: true })}>{tr("Open the results note")}</button>
+        <button data-nav onClick={() => actions.open(project.note, { kind: "note" })}>{tr("Open the results note")}</button>
         <button className="primary" onClick={onAgain}>
           {tr("Improve and hand in again")}</button>
       </div>

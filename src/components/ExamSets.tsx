@@ -59,7 +59,7 @@ function ExamRow({ set, actions }: { set: ExamSet; actions: WorkspaceActions }) 
   const last = set.runs[0];
   return (
     <li className="exam-row">
-      <button className="exam-row-main" onClick={() => actions.open(set.path, { kind: "examset" })}>
+      <button className="exam-row-main" data-nav onClick={() => actions.open(set.path, { kind: "examset" })}>
         <span className="exam-row-name">
           {set.name}
           {set.graded && <span className="pill graded-pill">{tr("graded")}</span>}
@@ -70,10 +70,10 @@ function ExamRow({ set, actions }: { set: ExamSet; actions: WorkspaceActions }) 
         </span>
       </button>
       {set.questions > 0 ? (
-        <button className="primary small" onClick={() => actions.takeExam(set.path)}>
+        <button className="primary small" data-nav onClick={() => actions.takeExam(set.path)}>
           {tr("Take")}</button>
       ) : (
-        <button className="small" onClick={() => actions.open(set.path, { kind: "examset" })}>
+        <button className="small" data-nav onClick={() => actions.open(set.path, { kind: "examset" })}>
           {tr("Set up")}</button>
       )}
     </li>
@@ -111,11 +111,11 @@ export function ExamsHome({ tree, actions }: { tree: TreeNode[]; actions: Worksp
         <p className="muted">
           {tr("Take an exam made from your questions, or upload one you have with its answer key. There's no time limit, and everything is graded when you finish.")}</p>
         <div className="exams-actions">
-          <button className="primary" disabled={!hasTopics} onClick={() => actions.exam([])}>
+          <button className="primary" disabled={!hasTopics} data-nav onClick={() => actions.exam([])}>
             {tr("New exam from your questions")}</button>
           <button disabled={!hasTopics} onClick={() => actions.uploadExam()}>
             {tr("⇪ Upload an exam")}</button>
-          <button disabled={!hasTopics} onClick={() => actions.open("", { kind: "newproject", newTab: true })}>
+          <button disabled={!hasTopics} data-nav onClick={() => actions.open("", { kind: "newproject" })}>
             {tr("✦ New project")}</button>
         </div>
       </header>
@@ -183,7 +183,7 @@ export function ExamsHome({ tree, actions }: { tree: TreeNode[]; actions: Worksp
                       {r.topics.length > 4 ? tr(" and {v0} more", { v0: r.topics.length - 4 }) : ""}
                     </span>
                   </div>
-                  <button className="small" onClick={() => actions.retakeExam(r.questions)}>
+                  <button className="small" data-nav onClick={() => actions.retakeExam(r.questions)}>
                     {tr("Retake these questions")}</button>
                 </li>
               ))}
@@ -236,15 +236,15 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
     const to: ExamGroup = set.group === "mine" ? "past" : "mine";
     try {
       const moved = await api.setExamGroup(set.path, to);
+      actions.pathsChanged([{ from: set.path, to: moved }], []);
       actions.refresh();
-      actions.open(moved, { kind: "examset" });
       d.toast(tr("Moved to {v0}", { v0: tr(GROUP_LABEL[to]) }));
     } catch (e) {
       d.toast(message(e), true);
     }
   };
   const fileChip = (f: string) => (
-    <button key={f} className="file-chip" onClick={() => actions.open(f, { newTab: true })} title={f}>
+    <button key={f} className="file-chip" data-nav onClick={() => actions.open(f)} title={f}>
       {extOf(f) === "pdf" ? "📕" : ["png", "jpg", "jpeg", "webp", "gif"].includes(extOf(f)) ? "🖼" : "📄"} {baseName(f)}
     </button>
   );
@@ -253,10 +253,10 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
     <div className="exam-set-view">
       <header>
         <p className="muted small exam-set-crumb">
-          <button className="link" onClick={() => actions.exams()}>
+          <button className="link" data-nav onClick={() => actions.exams()}>
             {tr("Exams")}</button>{" "}
           › {tr(GROUP_LABEL[set.group])} ·{" "}
-          <button className="link" onClick={() => actions.open(set.topic, { kind: "topic" })}>
+          <button className="link" data-nav onClick={() => actions.open(set.topic, { kind: "topic" })}>
             {baseName(set.topic)}
           </button>
         </p>
@@ -265,7 +265,7 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
           {set.graded && <span className="pill graded-pill">{tr("graded work")}</span>}
         </h1>
         <div className="topic-actions">
-          <button className="primary" disabled={!questions.length} onClick={() => actions.takeExam(set.path)}>
+          <button className="primary" disabled={!questions.length} data-nav onClick={() => actions.takeExam(set.path)}>
             {tr("Take exam")}{questions.length ? ` (${questions.length})` : ""}
           </button>
           <button className="ai-button" disabled={!readable.length} onClick={() => actions.readExam(set.path)} title={readable.length ? "" : tr("Upload the paper first")}>
@@ -285,7 +285,7 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
         <div>
           <span className="muted small">{tr("Answer key")}</span>
           {set.keyExam ? (
-            <button className="file-chip" onClick={() => actions.open(set.keyExam!, { kind: "examset" })}>
+            <button className="file-chip" data-nav onClick={() => actions.open(set.keyExam!, { kind: "examset" })}>
               📋 {baseName(set.keyExam)}
             </button>
           ) : set.key.length ? (
@@ -298,7 +298,7 @@ export function ExamSetView({ path, tree, actions }: { path: string; tree: TreeN
         {set.graded && set.note && (
           <div>
             <span className="muted small">{tr("Your marks")}</span>
-            <button className="file-chip" onClick={() => actions.open(set.note!, { newTab: true, kind: "note" })}>
+            <button className="file-chip" data-nav onClick={() => actions.open(set.note!, { kind: "note" })}>
               {tr("📝 Marks and comments")}</button>
           </div>
         )}
@@ -503,7 +503,7 @@ export function UploadExamModal({
       if (useKeyExam) await api.setExamKeyExam(set.path, keyExam);
       actions.refresh();
       onClose();
-      actions.open(set.path, { kind: "examset", newTab: true });
+      actions.open(set.path, { kind: "examset" });
       if (actions.ai.ready && paperPaths.length) actions.readExam(set.path);
       else d.toast(tr("Uploaded {name}", { name: set.name }));
     } catch (e) {

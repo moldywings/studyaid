@@ -69,7 +69,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
         <div className="breadcrumb">
           {crumbs.slice(0, -1).map((p, i) => (
             <span key={i}>
-              <button className="link" onClick={() => actions.open(crumbs.slice(0, i + 1).join("/"), { kind: "topic" })}>
+              <button className="link" data-nav onClick={() => actions.open(crumbs.slice(0, i + 1).join("/"), { kind: "topic" })}>
                 {p}
               </button>
               <span className="crumb-sep">/</span>
@@ -83,11 +83,11 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             <h3 className="action-group-title">{tr("Flashcards")}</h3>
             <div className="topic-actions">
               {toStudy > 0 || !summary?.total ? (
-                <button className="primary" disabled={!toStudy} onClick={() => actions.study(topic)} title={tr("Review the flashcards that are due. Once you're done you can practice all of them.")}>
+                <button className="primary" disabled={!toStudy} data-nav onClick={() => actions.study(topic)} title={tr("Review the flashcards that are due. Once you're done you can practice all of them.")}>
                   {toStudy > 0 ? tr("Study ({due} due, {new} new)", { due: summary!.due, new: summary!.new }) : tr("Study")}
                 </button>
               ) : (
-                <button className="primary" onClick={() => actions.practice(topic)} title={tr("Nothing is due, so go through every card in this topic. Your study schedule isn't changed.")}>
+                <button className="primary" data-nav onClick={() => actions.practice(topic)} title={tr("Nothing is due, so go through every card in this topic. Your study schedule isn't changed.")}>
                   {tr("Practice all ({total})", { total: summary.total })}
                 </button>
               )}
@@ -99,11 +99,11 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             <div className="topic-actions">
               <button
                 disabled={!questionCount}
-                onClick={() => actions.quiz(topic)}
+                data-nav onClick={() => actions.quiz(topic)}
                 title={questionCount ? tr("Answer this topic's practice questions, checked as you go") : tr("Add some questions first")}
               >
                 {tr("Quiz")}</button>
-              <button onClick={() => actions.exam([topic])} title={tr("An exam from this topic's questions and past papers, graded when you finish")}>
+              <button data-nav onClick={() => actions.exam([topic])} title={tr("An exam from this topic's questions and past papers, graded when you finish")}>
                 {tr("Exam")}</button>
             </div>
           </section>
@@ -118,7 +118,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                 {tr("✦ Learn")}</button>
               <button onClick={() => actions.practiceWithTutor(topic)} title={tr("Practice problems with the tutor, weakest ideas first")}>
                 {tr("✦ Practice")}</button>
-              <button onClick={() => actions.ideasView(topic)} title={tr("The ideas taught in this topic and how they connect")}>
+              <button data-nav onClick={() => actions.ideasView(topic)} title={tr("The ideas taught in this topic and how they connect")}>
                 {tr("💡 Ideas")}</button>
             </div>
           </section>
@@ -189,7 +189,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                   <h3>{tr("Topics")}</h3>
                   <div className="tile-grid">
                     {subtopics.map((s) => (
-                      <button key={s.path} className="tile" onClick={() => actions.open(s.path, { kind: "topic" })}>
+                      <button key={s.path} className="tile" data-nav onClick={() => actions.open(s.path, { kind: "topic" })}>
                         <span className="tile-title">{s.name}</span>
                         <span className="muted small">
                           {s.children.filter((c) => c.kind === "topic").length > 0 &&
@@ -205,13 +205,13 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                 <section>
                   <div className="section-head">
                     <h3>{tr("Lessons")}</h3>
-                    <button className="small" onClick={() => actions.open(`${topic}/Lessons/Learner profile.md`, { kind: "note" })} title={tr("What the tutor has learned about how you think in this topic")}>
+                    <button className="small" data-nav onClick={() => actions.open(`${topic}/Lessons/Learner profile.md`, { kind: "note" })} title={tr("What the tutor has learned about how you think in this topic")}>
                       {tr("Learner profile")}</button>
                   </div>
                   <div className="tile-grid">
                     {lessons.map((l) => (
                       <div key={l.id} className="tile lesson-tile">
-                        <button className="tile-main" onClick={() => actions.open(l.note, { kind: "lesson" })}>
+                        <button className="tile-main" data-nav onClick={() => actions.open(l.note, { kind: "lesson" })}>
                           <span className="tile-title">{l.goal}</span>
                           <span className="muted small">
                             {l.phase === "done" ? tr("Finished") : l.phase === "teach" ? tr("Teaching") : tr("Getting started")}
@@ -247,7 +247,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                   <h3>{tr("Exams")}</h3>
                   <div className="tile-grid">
                     {exams.map((e) => (
-                      <button key={e.path} className="tile" onClick={() => actions.open(e.path, { kind: "examset" })}>
+                      <button key={e.path} className="tile" data-nav onClick={() => actions.open(e.path, { kind: "examset" })}>
                         <span className="tile-title">📝 {e.name}</span>
                         <span className="muted small">
                           {e.group === "past" ? tr("Past exam") : tr("Your exam")} {" "}{tr("· {questions} questions", { questions: e.questions })}{e.runs[0] ? tr(" · last {v0}%", { v0: Math.round((e.runs[0].score / Math.max(1, e.runs[0].total)) * 100) }) : ""}
@@ -282,7 +282,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                     const pdfs = files.filter((f) => f.kind === "pdf");
                     const row = (f: TreeNode) => (
                       <li key={f.path}>
-                        <button className="file-row" onClick={(e) => actions.open(f.path, { newTab: e.ctrlKey || e.metaKey })}>
+                        <button className="file-row" data-nav onClick={() => actions.open(f.path)}>
                           <span>{FILE_ICONS[f.kind]}</span>
                           <span>{f.kind === "note" ? stripExt(f.name) : f.name}</span>
                         </button>

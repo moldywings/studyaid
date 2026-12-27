@@ -445,7 +445,7 @@ export default function PdfView({
       const path2 = exists ? target : await api.createNote(topic, name);
       await api.writeNote(path2, highlightsNote(file, highlights));
       actions.refresh();
-      actions.open(path2, { newTab: true });
+      actions.open(path2);
     } catch (e) {
       failed(e);
     }

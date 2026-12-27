@@ -411,9 +411,9 @@ export default function Sidebar({
           data-path={node.path}
           data-drop-topic={isTopic ? node.path : undefined}
           onPointerDown={(e) => onRowPointerDown(e, node)}
-          onClick={(e) => {
+          onClick={() => {
             if (isTopic && !isOpen) toggle(node.path);
-            actions.open(node.path, { newTab: e.ctrlKey || e.metaKey, kind: isTopic ? "topic" : undefined });
+            actions.open(node.path, { kind: isTopic ? "topic" : undefined });
           }}
           onAuxClick={(e) => e.button === 1 && actions.open(node.path, { newTab: true })}
           onContextMenu={(e) => openMenu(e, node)}
@@ -480,11 +480,11 @@ export default function Sidebar({
         </div>
       </div>
       <div className="sidebar-modes">
-        <button onClick={() => actions.exams()} title={tr("Take an exam made from your questions, or one you uploaded")}>
+        <button data-nav onClick={() => actions.exams()} title={tr("Take an exam made from your questions, or one you uploaded")}>
           {tr("📝 Exam")}</button>
-        <button onClick={() => actions.weakAreas()} title={tr("See which topics and questions you miss most")}>
+        <button data-nav onClick={() => actions.weakAreas()} title={tr("See which topics and questions you miss most")}>
           {tr("◎ Weak areas")}</button>
-        <button onClick={() => actions.graph()} title={tr("See how your topics connect (Ctrl+G)")}>
+        <button data-nav onClick={() => actions.graph()} title={tr("See how your topics connect (Ctrl+G)")}>
           {tr("⬡ Graph")}</button>
       </div>
       <nav
@@ -523,7 +523,7 @@ export default function Sidebar({
           {tr("⚙ Settings")}</button>
         <button
           className="link sidebar-streak"
-          onClick={() => actions.stats()}
+          data-nav onClick={() => actions.stats()}
           title={streak?.days ? tr("{days} day{v1} in a row{v2}. See your stats.", { days: streak.days, v1: streak.days === 1 ? "" : "s", v2: streak.today ? "" : ". Study today to keep it going" }) : tr("Time studied, cards reviewed and accuracy")}
         >
           {streak?.days ? tr("🔥 {days} day{v1}", { days: streak.days, v1: streak.days === 1 ? "" : "s" }) : tr("📈 Stats")}

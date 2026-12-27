@@ -215,6 +215,7 @@ fn options(v: &Vault, s: &Settings) -> RequestOptions {
         cache: t.cache,
         quiz_style: t.quiz_style.clone(),
         extras: extras.join("\n"),
+        grading: s.ai.grading,
     }
 }
 

@@ -51,6 +51,25 @@ export function describeAnswer(kind: QuestionKind, r: Response, inst: Instance) 
   return r.text;
 }
 
+/** A blank or number that was marked wrong because it doesn't match exactly.
+ *  It may still be the right answer (a typo, a synonym, units, rounding), so
+ *  the AI can take a second look at it. */
+export function nearMiss(kind: QuestionKind, r: Response, g: Grade) {
+  if (g.correct !== false) return false;
+  return kind === "fill-blank" ? r.blanks.some((b) => b.trim()) : kind === "template" && !!r.text.trim();
+}
+
+/** An answer as the AI grades it. */
+export function toGrade(q: Question, inst: Instance, r: Response, g: Grade) {
+  return {
+    question: inst.prompt,
+    expected: g.expected,
+    given: describeAnswer(q.kind, r, inst),
+    language: q.kind === "code" ? (q.language ?? null) : null,
+    recheck: g.correct === false,
+  };
+}
+
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -771,12 +790,19 @@ function OnScreenQuiz({ topic, actions, only }: { topic: string; actions: Worksp
     try {
       const g = await api.gradeAnswer(current.path, instance.seed, response);
       if (g.correct !== null) {
-        setGrade(g);
-        await record(g.correct, g.score);
+        let final = g;
+        if (actions.ai.secondLook && nearMiss(current.kind, response, g)) {
+          // If this fails, the exact check stands.
+          const r = await ai.gradeWritten([toGrade(current, instance, response, g)]).catch(() => null);
+          actions.aiSpent();
+          if (r) final = { ...r.grades[0], expected: g.expected };
+        }
+        setGrade(final);
+        await record(!!final.correct, final.score);
       } else if (actions.ai.ready) {
-        const r = await ai.gradeWritten([{ question: instance.prompt, expected: current.answer, given: response.text, language: current.kind === "code" ? current.language ?? null : null }]);
+        const r = await ai.gradeWritten([toGrade(current, instance, response, g)]);
         actions.aiSpent();
-        const ag = { ...r.grades[0], expected: current.answer };
+        const ag = { ...r.grades[0], expected: g.expected };
         setGrade(ag);
         await record(!!ag.correct, ag.score);
       } else {

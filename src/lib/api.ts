@@ -292,7 +292,7 @@ export const ai = {
     call<{ maxCostUsd: number; remainingUsd: number | null }>("ai_estimate_questions", { material, topic, count, kinds }),
   generateQuestions: (material: string, topic: string, count: number, kinds: QuestionKind[]) =>
     call<{ questions: QuestionFields[]; costUsd: number }>("ai_generate_questions", { material, topic, count, kinds }),
-  gradeWritten: (answers: { question: string; expected: string; given: string; language?: string | null }[]) =>
+  gradeWritten: (answers: { question: string; expected: string; given: string; language?: string | null; recheck?: boolean }[]) =>
     call<{ grades: Grade[]; costUsd: number }>("ai_grade_written", { answers }),
   gradePhoto: (question: string, expected: string, photos: { mediaType: string; data: string }[]) =>
     call<Grade & { transcription: string; costUsd: number }>("ai_grade_photo", { question, expected, photos }),

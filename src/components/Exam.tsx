@@ -15,7 +15,7 @@ import type { ChainStep, ExampleQuestion, Grade, Instance, Question, Response, T
 import { isTiny, money } from "./Ai";
 import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
-import { AnswerArea, GradeBox, KIND_LABEL, describeAnswer, emptyResponse, hasAnswer } from "./Questions";
+import { AnswerArea, GradeBox, KIND_LABEL, describeAnswer, emptyResponse, hasAnswer, nearMiss, toGrade } from "./Questions";
 import type { WorkspaceActions } from "./Workspace";
 
 import FolderPicker from "./FolderPicker";
@@ -759,20 +759,27 @@ export function ExamView({
       }
       actions.aiSpent();
     }
-    // 3. Written answers, in batches.
-    const written = out.filter((it) => it.grade?.correct === null && !it.photos.length && it.response.text.trim());
+    // 3. Written answers, in batches, with a second look at blanks and
+    // numbers that only just miss an exact match.
+    const written = out.filter(
+      (it) =>
+        it.grade &&
+        !it.photos.length &&
+        ((it.grade.correct === null && it.response.text.trim()) || (actions.ai.secondLook && nearMiss(it.question.kind, it.response, it.grade))),
+    );
     if (written.length) {
       if (actions.ai.ready) {
         setProgress(tr("Grading {length} written answer{v1}…", { length: written.length, v1: written.length === 1 ? "" : "s" }));
         try {
           const r = await ai.gradeWritten(
-            written.map((it) => ({ question: it.instance.prompt, expected: it.question.answer, given: it.response.text, language: it.question.kind === "code" ? it.question.language ?? null : null })),
+            written.map((it) => toGrade(it.question, it.instance, it.response, it.grade!)),
           );
           written.forEach((it, i) => {
-            it.grade = { ...r.grades[i], expected: it.question.answer };
+            it.grade = { ...r.grades[i], expected: it.grade!.expected };
           });
         } catch (e) {
-          written.forEach((it) => {
+          // An exact check stands; the rest you mark yourself.
+          written.filter((it) => it.grade?.correct === null).forEach((it) => {
             it.error = message(e);
             it.selfMark = true;
           });
@@ -838,7 +845,8 @@ export function ExamView({
     byTopic.set(it.question.topic, { score: t.score + it.grade!.score, n: t.n + 1 });
   }
   const answered = items.filter((it) => hasAnswer(it.question.kind, it.response, it.instance) || it.photos.length).length;
-  const misses = marked.filter((it) => (it.grade!.score ?? 0) < 1);
+  // A slip in an answer that counts as right isn't a miss.
+  const misses = marked.filter((it) => !it.grade!.correct);
   const practiceMisses = () => {
     const count = new Map<string, number>();
     for (const it of misses) count.set(it.question.topic, (count.get(it.question.topic) ?? 0) + 1);

@@ -46,6 +46,7 @@ fn opts() -> RequestOptions {
         cache: CacheRetention::Short,
         quiz_style: "mixed".into(),
         extras: String::new(),
+        grading: Default::default(),
         practice: "Be a coach.".into(),
         research: false,
     }
@@ -963,4 +964,15 @@ fn neutral_confidence_pictures_grades_and_leaving_early() {
     assert!(!v.exists(&l.note));
     assert_eq!(fs::read_to_string(v.app_dir().join(LESSONS_LOG)).unwrap().trim(), "");
     assert!(v.read_text(&profile).unwrap().contains("Old."));
+}
+
+#[test]
+fn every_session_gets_the_grading_standard() {
+    let l = Lesson::new("Physics/Motion", "x");
+    // Added after the library's own instructions, so changed ones have it too.
+    let s = l.request(&opts()).system;
+    assert!(s.starts_with("Be a tutor.") && s.contains("# Judging answers"));
+    assert!(s.contains("Don't chase perfect answers"));
+    let exact = l.request(&RequestOptions { grading: crate::ai::grading::Grading::Exact, ..opts() }).system;
+    assert!(exact.contains("asked for exact grading"));
 }

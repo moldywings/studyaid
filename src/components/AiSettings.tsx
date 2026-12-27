@@ -337,6 +337,22 @@ export default function AiSettings({ onChange }: { onChange: () => void }) {
             </label>
           </div>
 
+          <div className="setting">
+            <div>
+              <div className="setting-name">{tr("Grade answers on")}</div>
+              <div className="setting-desc">
+                {tr("For quizzes, exams, worksheets and the tutor. \"Understanding\" ignores wording, typos and small slips but still marks down missing or vague ideas. \"Exact answers\" wants precise terms, units and results, as on a strict exam. You can also ask the tutor to be stricter or easier in a lesson.")}</div>
+            </div>
+            <select
+              value={draft.grading ?? "understanding"}
+              onChange={(e) => void save({ ...draft, grading: e.target.value as AiSettingsT["grading"] })}
+              aria-label={tr("Grade answers on")}
+            >
+              <option value="understanding">{tr("Understanding")}</option>
+              <option value="exact">{tr("Exact answers")}</option>
+            </select>
+          </div>
+
           {needPrice.map((m) => (
             <PriceEntry
               key={m}

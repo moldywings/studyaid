@@ -125,6 +125,11 @@ Speed = distance ÷ time = {{d}} ÷ {{t}} = {{v}} km/h.
 - **Grading** is local for everything except short answers: numbers within half a unit of the last checked decimal
   place (fractions like `3/4` and thousands separators accepted), blanks ignoring case, articles and punctuation.
   Short answers and photos of handwritten working are graded by the stronger AI model, or self-marked without AI.
+  A blank or number that doesn't match gets a second look from that model (typos, synonyms, units, rounding); if it
+  can't be reached, the local result stands.
+- **How strict:** every AI grader and the tutor share one standard (`ai/grading.rs`), picked in Settings > AI:
+  "Understanding" (the default: wording and slips don't matter, gaps and vague answers do) or "Exact answers" (no
+  second look either). An answer is right from a score of 0.7. Projects are graded by their own rubric.
 - Every answer is appended to `.studyaid/attempts.jsonl` with the question, its topic, the score and, in an exam, the
   exam's id. The **weak-areas view** ranks topics and items by accuracy over the last 90 days, with answers halving
   in weight every 30 days, from both this log and the flashcard review log.
@@ -386,7 +391,8 @@ subtopics need from outside it. Loops are refused when they're added, with the r
 inside or around it, or one that already needs it, directly or down the chain. Subtopics' needs don't count for loops
 (Series in Calculus 2 can need Mechanics, which needs Calculus 1).
 
-The topic page shows "Needs first", "Leads to" and related topics, and edits prerequisites in a small dialog. The
+The topic page shows "Needs first" (only when there are prerequisites), "Leads to" and related topics, and edits
+prerequisites in a small dialog. **View Requisites** maps the topics inside it and how they connect. The
 **prerequisite view** lays a topic's chain out in columns, foundations on the left, with only the topics marked as
 prerequisites (not their subtopics), how well each is known, and the whole chain or direct prerequisites only.
 **Review prerequisites** opens exam setup with the prerequisites ticked (whole chain or direct) and the problems from
@@ -394,8 +400,8 @@ their past and uploaded exams included next to their practice questions; modeled
 exam. **Weak-foundation hints** (topic page, prerequisite view, weak areas) point out prerequisites under 70% right
 when the topic itself is under 70% (both with at least 3 answers, subtopics counted).
 
-**The graph** (`graph.rs`, `GraphView.tsx`) is its own tab (sidebar button, <kbd>Ctrl</kbd>+<kbd>G</kbd>, or "In the
-graph" on a topic page). Every topic is a dot, colored by subject and sized by how much it holds (notes, files,
+**The graph** (`graph.rs`, `GraphView.tsx`) is its own tab (sidebar button, <kbd>Ctrl</kbd>+<kbd>G</kbd>, or "View
+Graph" on a topic page). Every topic is a dot, colored by subject and sized by how much it holds (notes, files,
 cards, questions); notes and PDFs can be shown as dots too. Lines: `[[links]]` in notes, cards and questions,
 topics inside topics, related topics (dotted), prerequisites (arrows from the prerequisite to the topic that needs
 it) and suggestions (dashed). Physics is d3-force on a canvas: drag dots, pan, scroll to zoom, hover to highlight

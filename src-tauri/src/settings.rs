@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use studyaid_core::ai::convo::{CacheRetention, Effort};
+use studyaid_core::ai::grading::Grading;
 use studyaid_core::ai::pricing::Price;
 use studyaid_core::ai::provider::ProviderKind;
 use studyaid_core::known_vaults::RecentVault;
@@ -62,6 +63,8 @@ pub struct AiSettings {
     /// Prices per model in dollars per million tokens, for models the app
     /// doesn't know (entered by the user or read from OpenRouter).
     pub prices: HashMap<String, Price>,
+    /// How strict grading is, in quizzes, exams, worksheets and lessons.
+    pub grading: Grading,
     pub tutor: TutorSettings,
 }
 
@@ -133,6 +136,7 @@ impl Default for AiSettings {
             daily_limit: None,
             pause_on_repeat: false,
             prices: HashMap::new(),
+            grading: Grading::default(),
             tutor: TutorSettings::default(),
         }
     }

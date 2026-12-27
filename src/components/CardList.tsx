@@ -39,10 +39,17 @@ export default function CardList({ topic, actions }: { topic: string; actions: W
         <ul className="cards">
           {shown.map((c) => (
             <li key={c.path} className="card-row">
+              <div className="card-meta">
+                {c.topic !== topic && <span className="pill">{c.topic.slice(topic.length + 1)}</span>}
+                <span className={`pill${dueLabel(c.schedule.due) === tr("Due") ? " is-due" : ""}`}>{dueLabel(c.schedule.due)}</span>
+                <button className="icon-button" title={tr("Move card to trash")} onClick={() => actions.trash(c.path)}>
+                  🗑
+                </button>
+              </div>
               <div
                 role="button"
                 tabIndex={0}
-                className="card-row-main"
+                className="card-row-main has-sides"
                 onClick={() => actions.editCard({ topic: c.topic, card: c })}
                 onKeyDown={(e) => e.key === "Enter" && actions.editCard({ topic: c.topic, card: c })}
               >
@@ -52,13 +59,6 @@ export default function CardList({ topic, actions }: { topic: string; actions: W
                 <div className="card-back muted">
                   <Markdown text={c.back} sourcePath={c.path} />
                 </div>
-              </div>
-              <div className="card-meta">
-                {c.topic !== topic && <span className="pill">{c.topic.slice(topic.length + 1)}</span>}
-                <span className={`pill${dueLabel(c.schedule.due) === tr("Due") ? " is-due" : ""}`}>{dueLabel(c.schedule.due)}</span>
-                <button className="icon-button" title={tr("Move card to trash")} onClick={() => actions.trash(c.path)}>
-                  🗑
-                </button>
               </div>
             </li>
           ))}

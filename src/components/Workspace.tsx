@@ -4,7 +4,7 @@ import { ai, api, dialogs, inTauri, tutor } from "../lib/api";
 import { baseName, extOf, movePath, parentOf, stripExt } from "../lib/paths";
 import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
-import { QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
+import { LeaveQuizDialog, QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
 import { ProjectBuilder, ProjectView } from "./Projects";
 import { ExamView, LeaveExamDialog, WeakAreasView } from "./Exam";
 import StatsView from "./StatsView";
@@ -39,7 +39,7 @@ import { useRenderPages } from "./LessonVisuals";
 import IdeasView from "./IdeasView";
 import { addTab, dropPages, followMoves, goTo, goToVisit, pagesIn, samePage, shows, staysInTab, step, type Page, type Tab } from "../lib/tabs";
 import { wantsNewTab, watchNewTabClicks } from "../lib/newTab";
-import { forgetClosedExams, isUnfinished, moveExamPaths, okToLeave, onLeavingApp } from "../lib/examSession";
+import { forgetClosedSessions, isUnfinished, moveSessionPaths, okToLeave, onLeavingApp, type LeaveAnswer } from "../lib/pageSession";
 import { forgetClosedTabs, hasSavedScroll, useTabScroll } from "../lib/tabScroll";
 
 import { tr, plural } from "../i18n";
@@ -326,10 +326,10 @@ export default function Workspace({
     const rest = tabsRef.current.flatMap((t) => dropPages(t, (p) => gone(p, t)) ?? []);
     showTabs(rest, rest.some((t) => t.id === activeRef.current) ? activeRef.current : (rest[rest.length - 1]?.id ?? null));
   };
-  /** Keeps tabs, and exams being taken, pointing at things that moved. */
+  /** Keeps tabs, and exams and quizzes underway, pointing at things that moved. */
   const moveTabs = (moved: (path: string) => string) => {
     showTabs(tabsRef.current.map((t) => followMoves(t, moved)));
-    moveExamPaths(moved);
+    moveSessionPaths(moved);
   };
   const go = useCallback((dir: "back" | "forward") => {
     showTabs(tabsRef.current.map((t) => (t.id === activeRef.current ? step(t, dir) : t)));
@@ -389,8 +389,8 @@ export default function Workspace({
       if (samePage(here, page)) return;
       if (staysInTab(here, page)) {
         const next = goTo(here, page);
-        // Moving on drops the pages ahead (and very old ones). Never an exam
-        // you're partway through: then it opens in a tab of its own instead.
+        // Moving on drops the pages ahead (and very old ones). Never an exam or
+        // quiz you're partway through: then it opens in a tab of its own instead.
         const kept = new Set(pagesIn(next).map((p) => p.visit));
         if (!pagesIn(here).some((p) => !kept.has(p.visit) && isUnfinished(p.visit))) return showTabs(ts.map((t) => (t === here ? next : t)));
       }
@@ -413,23 +413,24 @@ export default function Workspace({
     setExitAsk((x) => ({ id, visit: tabsRef.current.find((t) => t.id === id)?.visit, n: (x?.n ?? 0) + 1 }));
   };
 
-  // Closing an exam partway asks the same. Its answers are kept while its page
+  // Closing an exam or quiz partway asks the same. Its answers are kept while its page
   // is anywhere in a tab, so this is only for when that page would go.
-  const [leaving, setLeaving] = useState<{ visit: number; done: (how: "saved" | "marking" | "scrapped" | "stay") => void } | null>(null);
+  const [leaving, setLeaving] = useState<{ page: Page; done: (how: LeaveAnswer) => void } | null>(null);
   const asking = useRef(false);
-  /** Asks about each unfinished exam in these tabs. False means one stays, so
+  /** Asks about each unfinished exam or quiz in these tabs. False means one stays, so
    *  whatever would have closed them shouldn't. */
-  const settleExams = async (ts: Tab[]): Promise<boolean> => {
+  const settle = async (ts: Tab[]): Promise<boolean> => {
     if (asking.current) return false;
     asking.current = true;
     const scrapped: number[] = [];
     let ok = true;
     try {
       for (const t of ts) {
-        for (const { visit } of pagesIn(t).filter((p) => isUnfinished(p.visit))) {
-          // Show the exam it's about, wherever it is in the tab's history.
+        for (const page of pagesIn(t).filter((p) => isUnfinished(p.visit))) {
+          const { visit } = page;
+          // Show the one it's about, wherever it is in the tab's history.
           showTabs(tabsRef.current.map((x) => (x.id === t.id ? goToVisit(x, visit) : x)), t.id);
-          const how = await new Promise<"saved" | "marking" | "scrapped" | "stay">((done) => setLeaving({ visit, done }));
+          const how = await new Promise<LeaveAnswer>((done) => setLeaving({ page, done }));
           setLeaving(null);
           if (how === "scrapped") scrapped.push(visit);
           if (how === "stay" || how === "marking") {
@@ -445,8 +446,8 @@ export default function Workspace({
     }
     return ok;
   };
-  const settleRef = useRef(settleExams);
-  settleRef.current = settleExams;
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
   useEffect(() => onLeavingApp(() => settleRef.current(tabsRef.current)), []);
   // Closing the window asks too.
   useEffect(() => {
@@ -470,7 +471,7 @@ export default function Workspace({
     const before = tabsRef.current;
     const was = activeRef.current;
     const tab = before.find((t) => t.id === id);
-    if (!tab || !(await settleExams([tab]))) return;
+    if (!tab || !(await settle([tab]))) return;
     if ((await unfinishedLessons([tab])).length) return askToExit(id);
     const others = before.filter((t) => t.id !== id);
     const next = was === id ? (others[Math.min(before.indexOf(tab), others.length - 1)]?.id ?? null) : was;
@@ -482,7 +483,7 @@ export default function Workspace({
   const closeTabs = async (which: (t: Tab, i: number) => boolean, keep?: number) => {
     const was = activeRef.current;
     const closing = tabsRef.current.filter(which);
-    if (!(await settleExams(closing))) return;
+    if (!(await settle(closing))) return;
     const open = new Set((await unfinishedLessons(closing)).map((t) => t.id));
     const ids = new Set(closing.filter((t) => !open.has(t.id)).map((t) => t.id));
     const rest = tabsRef.current.filter((t) => !ids.has(t.id));
@@ -955,10 +956,10 @@ export default function Workspace({
   }, [scrollKey]);
   useEffect(() => {
     forgetClosedTabs(tabs.map((t) => t.id));
-    forgetClosedExams(new Set(tabs.flatMap(pagesIn).map((p) => p.visit)));
+    forgetClosedSessions(new Set(tabs.flatMap(pagesIn).map((p) => p.visit)));
   }, [tabs]);
-  // Another library starts with no exams open.
-  useEffect(() => () => forgetClosedExams(new Set()), []);
+  // Another library starts with none of these open.
+  useEffect(() => () => forgetClosedSessions(new Set()), []);
 
   return (
     <div
@@ -1060,7 +1061,7 @@ export default function Workspace({
               actions={actions}
             />
           )}
-          {body?.kind === "quiz" && <QuizView key={`${scrollKey}:${body.path}`} topic={body.path} actions={actions} />}
+          {body?.kind === "quiz" && <QuizView key={`${scrollKey}:${body.path}`} visit={body.visit} topic={body.path} actions={actions} />}
           {body?.kind === "exam" && (
             <ExamView
               key={scrollKey}
@@ -1120,7 +1121,8 @@ export default function Workspace({
         onClose={() => setAssistantOpen(false)}
         onSetup={openAiSettings}
       />
-      {leaving && <LeaveExamDialog key={leaving.visit} visit={leaving.visit} actions={actions} onDone={leaving.done} />}
+      {leaving?.page.kind === "exam" && <LeaveExamDialog key={leaving.page.visit} visit={leaving.page.visit} actions={actions} onDone={leaving.done} />}
+      {leaving?.page.kind === "quiz" && <LeaveQuizDialog key={leaving.page.visit} visit={leaving.page.visit} actions={actions} onDone={leaving.done} />}
       {scanReq && <ScanModal req={scanReq} tree={tree} actions={actions} onClose={() => setScanReq(null)} />}
       {linkTopic !== null && <AddLinkModal topic={linkTopic} actions={actions} onClose={() => setLinkTopic(null)} />}
       {tourOffer && (

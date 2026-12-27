@@ -10,6 +10,7 @@ import { ai, api, newSeed } from "../lib/api";
 import { readBookPages, MAX_BOOK_PAGES } from "../lib/examFiles";
 import { examNumbers } from "../lib/examNumbers";
 import { gradeItems, isStarted, patchExam, useExam, type ExamSession, type Item, type Photo, type TextbookChoice } from "../lib/examSession";
+import type { LeaveAnswer } from "../lib/pageSession";
 import { baseName, examOwner } from "../lib/paths";
 import { weakFoundations } from "./PrereqView";
 import type { ChainStep, ExampleQuestion, Question, TreeNode, WeakAreas, WeakItem, WeakTopic, PaperStat, Graph } from "../lib/types";
@@ -528,8 +529,7 @@ export function LeaveExamDialog({
 }: {
   visit: number;
   actions: WorkspaceActions;
-  /** "marking": saved, but some answers are left for the student to mark. */
-  onDone: (how: "saved" | "marking" | "scrapped" | "stay") => void;
+  onDone: (how: LeaveAnswer) => void;
 }) {
   const d = useDialogs();
   const [exam] = useExam(visit, { phase: "setup", topics: [] });

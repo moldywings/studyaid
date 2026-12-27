@@ -584,6 +584,11 @@ fn log_attempt(state: State<AppState>, attempt: Attempt) -> CmdResult<()> {
 }
 
 #[tauri::command]
+fn forget_quiz(state: State<AppState>, quiz: String) -> CmdResult<()> {
+    with_vault(&state, |v| v.forget_quiz(&quiz))
+}
+
+#[tauri::command]
 fn log_chat_points(
     state: State<AppState>,
     note: String,
@@ -1057,6 +1062,7 @@ pub fn run() {
             preview_question,
             grade_answer,
             log_attempt,
+            forget_quiz,
             log_chat_points,
             exam_questions,
             weak_areas,

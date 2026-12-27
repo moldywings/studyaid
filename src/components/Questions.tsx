@@ -1,15 +1,18 @@
 // Practice questions: answering one (shared by quizzes and exams), the
 // question editor, the list on a topic page, and quiz mode.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ai, api, newSeed } from "../lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import type { LeaveAnswer } from "../lib/pageSession";
 import { baseName, examOwner } from "../lib/paths";
+import { beginQuiz, checkQuiz, endQuiz, getQuiz, markQuiz, newQuiz, scrapQuiz, showQuestion, useQuiz, type QuizSession } from "../lib/quizSession";
 import type { Choice, Grade, Instance, Question, QuestionFields, QuestionKind, Response } from "../lib/types";
 import { CODE_LANGUAGES, QUESTION_KINDS } from "../lib/types";
 import CodeBox, { languageLabel } from "./CodeBox";
 import { QuizStart, WorksheetGrader } from "./Worksheet";
 import { ProjectBuilder } from "./Projects";
 import { useDialogs } from "./Dialogs";
+import LeaveDialog from "./LeaveDialog";
 import Markdown from "./Markdown";
 import type { WorkspaceActions } from "./Workspace";
 
@@ -714,118 +717,89 @@ function shuffle<T>(items: T[]): T[] {
   return a;
 }
 
-interface QuizResult {
-  question: Question;
-  correct: boolean;
-}
-
 /** First a choice: the quiz on screen, or a worksheet to print. */
-export function QuizView({ topic, actions, only }: { topic: string; actions: WorkspaceActions; only?: string[] }) {
-  const [mode, setMode] = useState<"choose" | "quiz" | "project" | { grade: string }>(only ? "quiz" : "choose");
-  if (mode === "quiz") return <OnScreenQuiz topic={topic} actions={actions} only={only} />;
+export function QuizView({ visit, topic, actions }: { visit: number; topic: string; actions: WorkspaceActions }) {
+  // Kept outside this view, so a quiz is still where you left it after switching tabs.
+  const [{ mode }, patch] = useQuiz(visit, () => newQuiz("choose"));
+  const setMode = (mode: QuizSession["mode"]) => patch({ mode });
+  if (mode === "quiz") return <OnScreenQuiz visit={visit} topic={topic} actions={actions} />;
   if (mode === "project") return <ProjectBuilder topic={topic} actions={actions} onBack={() => setMode("choose")} />;
   if (mode === "choose")
     return <QuizStart topic={topic} actions={actions} onQuiz={() => setMode("quiz")} onGrade={(w) => setMode({ grade: w })} onProject={() => setMode("project")} />;
   return <WorksheetGrader path={mode.grade} actions={actions} onBack={() => setMode("choose")} />;
 }
 
-/** Questions one at a time, checked as you go. */
-function OnScreenQuiz({ topic, actions, only }: { topic: string; actions: WorkspaceActions; only?: string[] }) {
+/** Asks what to do with a quiz that's being left partway. */
+export function LeaveQuizDialog({ visit, actions, onDone }: { visit: number; actions: WorkspaceActions; onDone: (how: LeaveAnswer) => void }) {
   const d = useDialogs();
-  const [queue, setQueue] = useState<Question[] | null>(null);
-  const [index, setIndex] = useState(0);
-  const [instance, setInstance] = useState<Instance | null>(null);
-  const [response, setResponse] = useState<Response>(emptyResponse());
-  const [grade, setGrade] = useState<Grade | null>(null);
-  const [selfMark, setSelfMark] = useState(false);
+  const [quiz] = useQuiz(visit, () => newQuiz("quiz"));
   const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState<QuizResult[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const right = quiz.results.filter((r) => r.correct).length;
+
+  const exit = async (keep: boolean) => {
+    setBusy(true);
+    try {
+      if (!keep) {
+        await scrapQuiz(visit);
+        actions.refresh();
+        d.toast(tr("Quiz scrapped."));
+        return onDone("scrapped");
+      }
+      if (!(await endQuiz(visit, actions))) {
+        d.toast(tr("Your last answer couldn't be graded. Finish that one, then close the quiz."));
+        return onDone("marking");
+      }
+      const results = getQuiz(visit)?.results ?? [];
+      actions.refresh();
+      d.toast(tr("Saved. {score} of {n} right.", { score: results.filter((r) => r.correct).length, n: results.length }));
+      onDone("saved");
+    } catch (e) {
+      setBusy(false);
+      d.toast(message(e), true);
+    }
+  };
+
+  return (
+    <LeaveDialog
+      what={tr("quiz")}
+      soFar={quiz.results.length ? tr("So far: {right} of {n} right.", { right, n: quiz.results.length }) : tr("Nothing has been checked yet.")}
+      saveHint={tr("Ends it here. What you got right and wrong counts toward your weak areas, including an answer you haven't checked yet. Questions you didn't get to aren't counted.")}
+      scrapHint={tr("Throws it away as if it never happened: your answers are taken back out of your weak areas and stats.")}
+      busy={busy}
+      onExit={(keep) => void exit(keep)}
+      onCancel={() => onDone("stay")}
+    />
+  );
+}
+
+/** Questions one at a time, checked as you go. */
+function OnScreenQuiz({ visit, topic, actions }: { visit: number; topic: string; actions: WorkspaceActions }) {
+  const d = useDialogs();
+  const [{ queue, index, instance, response, grade, selfMark, busy, results, error }, patch] = useQuiz(visit, () => newQuiz("quiz"));
   const nextRef = useRef<HTMLButtonElement>(null);
 
-  const start = useCallback(
-    (restrict?: string[]) => {
-      setResults([]);
-      setIndex(0);
-      api
-        .listQuestions(topic, true)
-        .then((qs) => setQueue(shuffle(restrict ? qs.filter((q) => restrict.includes(q.path)) : qs)))
-        .catch((e) => {
-          setQueue([]);
-          d.toast(message(e), true);
-        });
-    },
-    [topic], // eslint-disable-line react-hooks/exhaustive-deps
-  );
-  useEffect(() => start(only), [start]); // eslint-disable-line react-hooks/exhaustive-deps
+  const start = (restrict?: string[]) => {
+    api
+      .listQuestions(topic, true)
+      .then((qs) => beginQuiz(visit, shuffle(restrict ? qs.filter((q) => restrict.includes(q.path)) : qs)))
+      .catch((e) => {
+        patch({ queue: [] });
+        d.toast(message(e), true);
+      });
+  };
+  useEffect(() => {
+    if (!queue) start();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = queue?.[index] ?? null;
-  useEffect(() => {
-    setInstance(null);
-    setResponse(emptyResponse());
-    setGrade(null);
-    setSelfMark(false);
-    setError(null);
-    if (!current) return;
-    api
-      .questionInstance(current.path, newSeed())
-      .then(setInstance)
-      .catch((e) => setError(message(e)));
-  }, [current]);
-
   useEffect(() => {
     if (grade) nextRef.current?.focus();
   }, [grade]);
 
-  const record = async (correct: boolean, score?: number) => {
-    if (!current) return;
-    setResults((r) => [...r, { question: current, correct }]);
-    api.logAttempt({ path: current.path, correct, score, mode: "quiz" }).catch(() => undefined);
-  };
-
-  const check = async () => {
-    if (!current || !instance || grade || busy || !hasAnswer(current.kind, response, instance)) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const g = await api.gradeAnswer(current.path, instance.seed, response);
-      if (g.correct !== null) {
-        let final = g;
-        if (actions.ai.secondLook && nearMiss(current.kind, response, g)) {
-          // If this fails, the exact check stands.
-          const r = await ai.gradeWritten([toGrade(current, instance, response, g)]).catch(() => null);
-          actions.aiSpent();
-          if (r) final = { ...r.grades[0], expected: g.expected };
-        }
-        setGrade(final);
-        await record(!!final.correct, final.score);
-      } else if (actions.ai.ready) {
-        const r = await ai.gradeWritten([toGrade(current, instance, response, g)]);
-        actions.aiSpent();
-        const ag = { ...r.grades[0], expected: g.expected };
-        setGrade(ag);
-        await record(!!ag.correct, ag.score);
-      } else {
-        // No AI: show the model answer and let the student mark it.
-        setGrade(g);
-        setSelfMark(true);
-      }
-    } catch (e) {
-      setError(message(e));
-      actions.aiSpent();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const mark = async (correct: boolean) => {
-    if (!grade) return;
-    setGrade({ ...grade, correct, score: correct ? 1 : 0 });
-    setSelfMark(false);
-    await record(correct);
-  };
-
-  const next = () => setIndex((i) => i + 1);
+  const setResponse = (response: Response) => patch({ response });
+  const check = () => void checkQuiz(visit, actions);
+  const mark = (correct: boolean) => void markQuiz(visit, correct);
+  const next = () => showQuestion(visit, index + 1);
 
   if (!queue) return <div className="study-view loading" />;
   if (queue.length === 0)

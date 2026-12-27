@@ -1112,6 +1112,10 @@ pub struct Attempt {
     pub why: Option<String>,
     #[serde(default)]
     pub my_answer: Option<String>,
+    /// The on-screen quiz it's part of, so scrapping the quiz can take it
+    /// back out.
+    #[serde(default)]
+    pub quiz: Option<String>,
 }
 
 impl Vault {
@@ -1272,6 +1276,9 @@ impl Vault {
         if let Some(mine) = text(&attempt.my_answer) {
             line["myAnswer"] = mine.into();
         }
+        if let Some(quiz) = text(&attempt.quiz) {
+            line["quiz"] = quiz.into();
+        }
         let log = self.app_dir().join("attempts.jsonl");
         if let Some(dir) = log.parent() {
             fs::create_dir_all(dir).at(dir)?;
@@ -1282,6 +1289,24 @@ impl Vault {
             .open(&log)
             .at(&log)?;
         writeln!(f, "{line}").at(&log)
+    }
+
+    /// Takes back every answer logged for a quiz that was scrapped. Other
+    /// lines, even unreadable ones, are kept as they are.
+    pub fn forget_quiz(&self, quiz: &str) -> Result<()> {
+        let log = self.app_dir().join("attempts.jsonl");
+        if quiz.is_empty() || !log.is_file() {
+            return Ok(());
+        }
+        let text = fs::read_to_string(&log).at(&log)?;
+        let of_quiz = |line: &str| {
+            serde_json::from_str::<serde_json::Value>(line).is_ok_and(|l| l["quiz"] == quiz)
+        };
+        let kept: String = text
+            .split_inclusive('\n')
+            .filter(|l| !of_quiz(l))
+            .collect();
+        write_atomic(&log, kept.as_bytes())
     }
 
     /// Picks questions for an exam: shuffled, and spread evenly over the
@@ -1798,11 +1823,35 @@ mod tests {
                 exam: Some("e1".into()),
                 why: None,
                 my_answer: None,
+                quiz: None,
             },
             today,
         )
         .unwrap();
         let log = std::fs::read_to_string(v.app_dir().join("attempts.jsonl")).unwrap();
         assert!(log.contains("\"correct\":false") && log.contains("\"mode\":\"exam\""));
+
+        // Scrapping a quiz takes back its answers and nothing else.
+        for quiz in ["q1", "q2", "q1"] {
+            v.log_attempt(
+                &Attempt {
+                    path: picked[0].path.clone(),
+                    correct: true,
+                    score: None,
+                    mode: "quiz".into(),
+                    exam: None,
+                    why: None,
+                    my_answer: None,
+                    quiz: Some(quiz.into()),
+                },
+                today,
+            )
+            .unwrap();
+        }
+        v.forget_quiz("q1").unwrap();
+        v.forget_quiz("").unwrap();
+        let after = std::fs::read_to_string(v.app_dir().join("attempts.jsonl")).unwrap();
+        assert!(after.starts_with(&log) && after.lines().count() == 2);
+        assert!(after.contains("\"quiz\":\"q2\"") && !after.contains("\"quiz\":\"q1\""));
     }
 }

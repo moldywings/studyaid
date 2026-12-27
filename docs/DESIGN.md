@@ -247,11 +247,13 @@ get their own tab from a topic, and what you click in them opens in place. Askin
 Ctrl+click, the right-click menu) opens it in the background beside the current one; `src/lib/newTab.ts` handles that
 once for every element marked `data-nav`, so anything new that opens something only needs that attribute.
 
-Only the active tab's view is mounted, so an exam being taken lives in `src/lib/examSession.ts`, under its page's visit:
-switching tabs or going Back and Forward keeps the answers. When its page is about to go for good (closing the tab,
-switching library, closing the window, an update's restart) with answers in it, the app asks, as for a lesson: **Save
-and exit** grades and logs only what was answered, **Scrap it** records nothing. Following a link never drops an
-unfinished exam from a tab's history; the link opens in a new tab instead. Answers aren't written to disk until graded.
+Only the active tab's view is mounted, so exams and on-screen quizzes underway live in `src/lib/pageSession.ts` (with
+`examSession.ts` and `quizSession.ts`), under their page's visit: switching tabs or going Back and Forward keeps the
+answers. When the page is about to go for good (closing the tab, switching library, closing the window, an update's
+restart) partway through, the app asks, as for a lesson: **Save and exit** grades and logs only what was answered,
+**Scrap it** leaves nothing recorded. Quiz answers are logged as they're checked, with the quiz's id (`quiz`), and
+scrapping removes those lines from `attempts.jsonl` (`forget_quiz`); an exam's are only logged once graded. Following a
+link never drops an unfinished one from a tab's history; the link opens in a new tab instead.
 
 ### Searchable PDFs (OCR)
 

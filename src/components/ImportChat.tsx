@@ -82,7 +82,7 @@ export default function ImportChatModal({
     if (!plan) return;
     const path = await saveChat(plan.chat, r, where);
     actions.refresh();
-    actions.open(path, { newTab: true, kind: "note" });
+    actions.open(path, { kind: "note" });
     if (alive.current) setSaved({ path, topic: where, review: r });
   };
 
@@ -144,7 +144,7 @@ export default function ImportChatModal({
         )}
         <div className="dialog-buttons">
           {struggles.length > 0 && <button onClick={onClose}>{tr("Done")}</button>}
-          <button onClick={() => (onClose(), actions.weakAreas())}>{tr("See weak areas")}</button>
+          <button data-nav onClick={() => (onClose(), actions.weakAreas())}>{tr("See weak areas")}</button>
           {struggles.length > 0 && (
             <>
               <button onClick={() => (onClose(), actions.generateCards(req))}>{tr("✦ Cards on these")}</button>

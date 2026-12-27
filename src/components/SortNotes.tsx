@@ -419,7 +419,7 @@ export default function SortNotesModal({
                 <ul className="sort-done">
                   {placedTopics.map((t) => (
                     <li key={t}>
-                      <button className="link" onClick={() => actions.open(t, { kind: "topic", newTab: true })}>
+                      <button className="link" data-nav onClick={() => actions.open(t, { kind: "topic" })}>
                         {t.split("/").join(" › ")}
                       </button>{" "}
                       <span className="muted small">

@@ -115,8 +115,10 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **Molecules, music and TikZ:** code blocks marked `smiles` draw a molecule, `abc` draws sheet music with a Play
   button, `mermaid` draws a diagram, and `tikz` draws a LaTeX picture using LaTeX on your computer (desktop app,
   if LaTeX and dvisvgm are installed). The tutor uses them when they're turned on in its settings.
-- **Tabs:** everything you open gets its own tab, which stays open until you close it (opening something that's
-  already open switches to its tab). Right-click a tab to close it, the others, those to the right, or all of them
+- **Tabs:** they work like a web browser's. Clicking around a main topic stays in the tab you're in, with Back and
+  Forward (the arrows, <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>, or a mouse's side buttons), and something in another
+  main topic gets a tab of its own. Middle-click, <kbd>Ctrl</kbd>+click, or right-click and "Open in new tab" opens
+  almost anything in the background. Right-click a tab to close it, the others, those to the right, or all of them
   (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>).
 - **Assistant:** a chat panel (<kbd>Ctrl</kbd>+<kbd>J</kbd>) that takes requests in your own words, such as
   "re-organize these topics" or "quiz me on cells". It shows its plan first, changes nothing until you approve, and

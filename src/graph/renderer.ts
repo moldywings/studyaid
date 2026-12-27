@@ -61,7 +61,7 @@ export interface Pt {
 export interface Callbacks {
   /** A click on a dot (null: on empty space), with where it was, in page coordinates. */
   select(id: string | null, at: Pt): void;
-  open(id: string): void;
+  open(id: string, newTab?: boolean): void;
   context(id: string | null, at: Pt): void;
   /** The view was panned or zoomed. */
   cameraMoved(): void;
@@ -185,6 +185,7 @@ export class GraphRenderer {
     canvas.addEventListener("wheel", this.onWheel, { passive: false });
     canvas.addEventListener("dblclick", this.onDouble);
     canvas.addEventListener("contextmenu", this.onContext);
+    canvas.addEventListener("auxclick", this.onAux);
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas.parentElement ?? canvas);
   }
@@ -201,6 +202,7 @@ export class GraphRenderer {
     c.removeEventListener("wheel", this.onWheel);
     c.removeEventListener("dblclick", this.onDouble);
     c.removeEventListener("contextmenu", this.onContext);
+    c.removeEventListener("auxclick", this.onAux);
   }
 
   // ---- Data and settings ----------------------------------------------------
@@ -685,6 +687,12 @@ export class GraphRenderer {
   private onDouble = (e: MouseEvent) => {
     const n = this.pick(this.local(e));
     if (n) this.cb.open(n.id);
+  };
+
+  /** A middle-click opens a dot in a new tab. */
+  private onAux = (e: MouseEvent) => {
+    const n = e.button === 1 ? this.pick(this.local(e)) : null;
+    if (n) this.cb.open(n.id, true);
   };
 
   private onContext = (e: MouseEvent) => {

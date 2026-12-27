@@ -171,12 +171,15 @@ export default function Assistant({
   /** Runs the steps that only open something. At most one dialog opens. */
   const runNavigation = async (steps: PlannedStep[]) => {
     let dialog = false;
+    // The first thing opens like a click; any more go in tabs beside it.
+    let opened = false;
     for (const { step: s, problem } of steps) {
       if (problem || changesLibrary(s)) continue;
       switch (s.op) {
         case "open":
           // Just made, so not in the sidebar's tree yet: say what it is.
-          actions.open(s.path, { newTab: true, kind: extOf(s.path) ? undefined : "topic" });
+          actions.open(s.path, { newTab: opened, kind: extOf(s.path) ? undefined : "topic" });
+          opened = true;
           break;
         case "study":
           actions.study(s.path);

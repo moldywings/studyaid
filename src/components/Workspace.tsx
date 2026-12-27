@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ResizeHandle from "./ResizeHandle";
 import { ai, api, dialogs, inTauri, tutor } from "../lib/api";
-import { baseName, extOf, isInside, movePath, parentOf, stripExt } from "../lib/paths";
+import { baseName, extOf, movePath, parentOf, stripExt } from "../lib/paths";
 import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
 import { QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
@@ -37,6 +37,8 @@ import LessonView, { StartLessonModal } from "./LessonView";
 import { StartPracticeModal } from "./Practice";
 import { useRenderPages } from "./LessonVisuals";
 import IdeasView from "./IdeasView";
+import { addTab, dropPages, followMoves, goTo, samePage, shows, staysInTab, step, type Page, type Tab } from "../lib/tabs";
+import { wantsNewTab, watchNewTabClicks } from "../lib/newTab";
 import { forgetClosedTabs, hasSavedScroll, useTabScroll } from "../lib/tabScroll";
 
 import { tr, plural } from "../i18n";
@@ -62,28 +64,11 @@ export type TabKind =
   | "ideas"
   | "settings";
 
-export interface Tab {
-  id: number;
-  kind: TabKind;
-  path: string;
-  /** For PDFs opened from a `#page=N` link. */
-  page?: number;
-  /** Topics an exam starts with. */
-  topics?: string[];
-  /** For an exam: review the prerequisites of this topic. */
-  review?: string;
-  /** An uploaded exam to take. */
-  set?: string;
-  /** Questions to take again. */
-  questions?: string[];
-  /** For a prerequisite view: what it starts on. */
-  prereqMode?: PrereqMode;
-  /** A PDF that was just imported (the reader offers to annotate it). */
-  fresh?: boolean;
-}
-
 export interface OpenOptions {
+  /** Open it in the background, in a tab of its own. Otherwise it opens in
+   *  the tab you're in, or a new one when it's in another main topic. */
   newTab?: boolean;
+  prereqMode?: PrereqMode;
   kind?: TabKind;
   page?: number;
   topics?: string[];
@@ -96,7 +81,7 @@ export interface OpenOptions {
 /** Things any view can ask the workspace to do. */
 export interface WorkspaceActions {
   open(path: string, opts?: OpenOptions): void;
-  openLink(target: string, from: string, newTab?: boolean): Promise<void>;
+  openLink(target: string, from: string): Promise<void>;
   study(topic: string): void;
   /** Go through every card in a topic, whatever its schedule. */
   practice(topic: string): void;
@@ -152,7 +137,7 @@ export interface WorkspaceActions {
   /** Keeps open tabs pointing at things that were moved or renamed, and
    *  closes tabs for things moved to the trash. */
   pathsChanged(moves: { from: string; to: string }[], trashed: string[]): void;
-  /** Closes the tabs showing `path`. */
+  /** Leaves `path` in every tab: back to the page before it, or closing the tab. */
   closePath(path: string): void;
   /** Makes a searchable PDF from photos in a topic (all of them, or these). */
   photosToPdf(topic: string, photos?: string[]): void;
@@ -197,7 +182,7 @@ function kindForPath(path: string, tree: TreeNode[]): TabKind {
   return isTopic(tree) ? "topic" : "file";
 }
 
-function tabTitle(tab: Tab): string {
+function tabTitle(tab: Page): string {
   switch (tab.kind) {
     case "study":
       return tr("Study: {name}", { name: baseName(tab.path) || tr("All") });
@@ -239,6 +224,7 @@ function tabTitle(tab: Tab): string {
   }
 }
 
+const IS_MAC = /Mac/.test(navigator.platform);
 const SIDEBAR_WIDTH = 260;
 const ASSISTANT_WIDTH = 360;
 
@@ -327,6 +313,21 @@ export default function Workspace({
   tabsRef.current = tabs;
   const activeRef = useRef(active);
   activeRef.current = active;
+  // Several changes can come before the next render, so keep the refs current too.
+  const showTabs = useCallback((next: Tab[], show: number | null = activeRef.current) => {
+    tabsRef.current = next;
+    activeRef.current = show;
+    setTabs(next);
+    setActive(show);
+  }, []);
+  /** Takes pages out of every tab, closing the ones left with nothing. */
+  const removePages = (gone: (p: Page, t: Tab) => boolean) => {
+    const rest = tabsRef.current.flatMap((t) => dropPages(t, (p) => gone(p, t)) ?? []);
+    showTabs(rest, rest.some((t) => t.id === activeRef.current) ? activeRef.current : (rest[rest.length - 1]?.id ?? null));
+  };
+  const go = useCallback((dir: "back" | "forward") => {
+    showTabs(tabsRef.current.map((t) => (t.id === activeRef.current ? step(t, dir) : t)));
+  }, [showTabs]);
 
   // Time studied: each minute the window is in front and you've done
   // something in the last two, a minute goes to notes or practice.
@@ -360,25 +361,36 @@ export default function Workspace({
     const projectNote = !opts.kind && /(^|\/)Exams\/Projects\/([^/]+)\/\2\.md$/.test(path);
     if (projectNote) path = parentOf(path);
     const kind = opts.kind ?? (projectNote ? "project" : kindForPath(path, treeRef.current));
-    const page = opts.page;
+    const page: Page = {
+      visit: nextId.current++,
+      kind,
+      path,
+      page: opts.page,
+      topics: opts.topics,
+      review: opts.review,
+      set: opts.set,
+      questions: opts.questions,
+      prereqMode: opts.prereqMode,
+      fresh: opts.fresh,
+    };
     const ts = tabsRef.current;
-    // A new exam always gets its own tab, so one in progress isn't lost.
-    const existing = kind === "exam" ? undefined : ts.find((t) => t.path === path && t.kind === kind);
-    if (existing) {
-      if (page && existing.page !== page) setTabs(ts.map((t) => (t.id === existing.id ? { ...t, page } : t)));
-      setActive(existing.id);
-      return;
+    const here = ts.find((t) => t.id === activeRef.current);
+    const existing = ts.find((t) => samePage(t, page));
+    // A lesson is only ever in one tab.
+    if (existing && kind === "lesson") return showTabs(ts, existing.id);
+    const newTab = opts.newTab || wantsNewTab();
+    if (here && !newTab) {
+      if (samePage(here, page)) return;
+      if (staysInTab(here, page)) return showTabs(ts.map((t) => (t === here ? goTo(t, page) : t)));
+      if (existing) return showTabs(ts, existing.id);
     }
-    // Anything not open yet gets its own tab, so the tabs you have stay
-    // open until you close them.
-    const id = nextId.current++;
-    setTabs([...ts, { id, kind, path, page, topics: opts.topics, review: opts.review, set: opts.set, questions: opts.questions, fresh: opts.fresh }]);
-    setActive(id);
-  }, []);
+    const tab: Tab = { id: nextId.current++, back: [], forward: [], ...page };
+    showTabs(addTab(ts, tab, here?.id ?? null), here && newTab ? here.id : tab.id);
+  }, [showTabs]);
 
   // Closing an unfinished lesson asks first: save it, scrap it, or keep going.
   // The lesson's own view shows the question, so its tab comes to the front.
-  const [exitAsk, setExitAsk] = useState<{ id: number; n: number } | null>(null);
+  const [exitAsk, setExitAsk] = useState<{ id: number; visit?: number; n: number } | null>(null);
   const unfinishedLessons = async (ts: Tab[]): Promise<Tab[]> => {
     const lessons = ts.filter((t) => t.kind === "lesson");
     const done = await Promise.all(lessons.map((t) => tutor.get(t.path).then((l) => l.status.kind === "done", () => true)));
@@ -386,7 +398,7 @@ export default function Workspace({
   };
   const askToExit = (id: number) => {
     setActive(id);
-    setExitAsk((x) => ({ id, n: (x?.n ?? 0) + 1 }));
+    setExitAsk((x) => ({ id, visit: tabsRef.current.find((t) => t.id === id)?.visit, n: (x?.n ?? 0) + 1 }));
   };
 
   const closeTab = async (id: number) => {
@@ -395,8 +407,7 @@ export default function Workspace({
     const ts = tabsRef.current;
     const idx = ts.findIndex((t) => t.id === id);
     const rest = ts.filter((t) => t.id !== id);
-    setTabs(rest);
-    if (activeRef.current === id) setActive(rest[Math.min(idx, rest.length - 1)]?.id ?? null);
+    showTabs(rest, activeRef.current === id ? (rest[Math.min(idx, rest.length - 1)]?.id ?? null) : activeRef.current);
   };
 
   /** Closes several tabs at once; `keep` stays open (and becomes active if
@@ -405,7 +416,7 @@ export default function Workspace({
     const ts = tabsRef.current;
     const open = new Set((await unfinishedLessons(ts.filter(which))).map((t) => t.id));
     const rest = ts.filter((t, i) => open.has(t.id) || !which(t, i));
-    setTabs(rest);
+    showTabs(rest);
     if (open.size) return askToExit([...open][0]);
     if (!rest.some((t) => t.id === activeRef.current)) setActive(keep ?? rest[rest.length - 1]?.id ?? null);
   };
@@ -430,7 +441,8 @@ export default function Workspace({
     version,
     refresh,
     open,
-    async openLink(target, from, newTab) {
+    async openLink(target, from) {
+      const newTab = wantsNewTab();
       try {
         const path = await api.resolveLink(target, from);
         if (path) {
@@ -453,20 +465,20 @@ export default function Workspace({
       }
     },
     study(topic) {
-      open(topic, { kind: "study", newTab: true });
+      open(topic, { kind: "study" });
     },
     practice(topic) {
-      open(topic, { kind: "practice", newTab: true });
+      open(topic, { kind: "practice" });
     },
     editCard: setCardDraft,
     editQuestion: setQuestionDraft,
     quiz(topic) {
       refreshAi();
-      open(topic, { kind: "quiz", newTab: true });
+      open(topic, { kind: "quiz" });
     },
     exam(topics) {
       refreshAi();
-      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, topics: topics ?? [] });
+      open(`exam:${nextId.current++}`, { kind: "exam", topics: topics ?? [] });
     },
     exams() {
       refreshAi();
@@ -474,11 +486,11 @@ export default function Workspace({
     },
     takeExam(set) {
       refreshAi();
-      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, set });
+      open(`exam:${nextId.current++}`, { kind: "exam", set });
     },
     retakeExam(questions) {
       refreshAi();
-      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, questions });
+      open(`exam:${nextId.current++}`, { kind: "exam", questions });
     },
     uploadExam(topic, graded) {
       refreshAi();
@@ -489,7 +501,7 @@ export default function Workspace({
       setReadReq(set);
     },
     weakAreas() {
-      open("", { kind: "weak", newTab: true });
+      open("", { kind: "weak" });
     },
     tour(addSample) {
       void (async () => {
@@ -508,32 +520,18 @@ export default function Workspace({
       })();
     },
     stats() {
-      const existing = tabsRef.current.find((t) => t.kind === "stats");
-      if (existing) setActive(existing.id);
-      else open("", { kind: "stats", newTab: true });
+      open("", { kind: "stats" });
     },
     graph(topic) {
       refreshAi();
-      const existing = tabsRef.current.find((t) => t.kind === "graph");
-      if (existing) {
-        setTabs(tabsRef.current.map((t) => (t.id === existing.id ? { ...t, path: topic ?? "" } : t)));
-        setActive(existing.id);
-      } else open(topic ?? "", { kind: "graph", newTab: true });
+      open(topic ?? "", { kind: "graph" });
     },
     prereqView(topic, mode) {
-      const existing = tabsRef.current.find((t) => t.kind === "prereqs" && t.path === topic);
-      if (existing) {
-        if (mode) setTabs(tabsRef.current.map((t) => (t.id === existing.id ? { ...t, prereqMode: mode } : t)));
-        setActive(existing.id);
-        return;
-      }
-      const id = nextId.current++;
-      setTabs([...tabsRef.current, { id, kind: "prereqs", path: topic, prereqMode: mode }]);
-      setActive(id);
+      open(topic, { kind: "prereqs", prereqMode: mode ?? "whole" });
     },
     reviewPrereqs(topic) {
       refreshAi();
-      open(`exam:${nextId.current}`, { kind: "exam", newTab: true, review: topic });
+      open(`exam:${nextId.current++}`, { kind: "exam", review: topic });
     },
     generateQuestions(req) {
       refreshAi();
@@ -555,7 +553,7 @@ export default function Workspace({
       setLearnTopic(topic);
     },
     ideasView(topic) {
-      open(topic, { kind: "ideas", newTab: true });
+      open(topic, { kind: "ideas" });
     },
     practiceWithTutor(topic, opts) {
       refreshAi();
@@ -575,8 +573,8 @@ export default function Workspace({
         const office = added.filter((p) => OFFICE_TYPES.includes(extOf(p)));
         for (const p of office) await actionsRef.current.convertOffice(p);
         const pdfs = added.filter((p) => extOf(p) === "pdf");
-        if (pdfs.length) open(pdfs[0], { newTab: true, fresh: true });
-        else if (added.length === 1 && !office.length) open(added[0], { newTab: true });
+        if (pdfs.length) open(pdfs[0], { fresh: true });
+        else if (added.length === 1 && !office.length) open(added[0]);
       } catch (e) {
         fail(e);
       }
@@ -612,7 +610,7 @@ export default function Workspace({
       if (!name || name === current) return;
       try {
         const to = await api.rename(path, name);
-        setTabs((ts) => ts.map((t) => ({ ...t, path: movePath(t.path, path, to) ?? t.path })));
+        showTabs(tabsRef.current.map((t) => followMoves(t, (p) => movePath(p, path, to) ?? p)));
         refresh();
       } catch (e) {
         fail(e);
@@ -621,8 +619,7 @@ export default function Workspace({
     async move(path, newParent, before) {
       try {
         const to = await api.move(path, newParent, before);
-        const moved = (p: string) => movePath(p, path, to) ?? p;
-        if (to !== path) setTabs((ts) => ts.map((t) => ({ ...t, path: moved(t.path), topics: t.topics?.map(moved) })));
+        if (to !== path) showTabs(tabsRef.current.map((t) => followMoves(t, (p) => movePath(p, path, to) ?? p)));
         refresh();
         return to;
       } catch (e) {
@@ -633,18 +630,14 @@ export default function Workspace({
     pathsChanged(moves, trashed) {
       if (moves.length) {
         const follow = (p: string) => moves.reduce((acc, m) => movePath(acc, m.from, m.to) ?? acc, p);
-        setTabs((ts) => ts.map((t) => ({ ...t, path: follow(t.path), topics: t.topics?.map(follow) })));
+        showTabs(tabsRef.current.map((t) => followMoves(t, follow)));
       }
-      if (trashed.length) {
-        const rest = tabsRef.current.filter((t) => t.kind === "settings" || !trashed.some((p) => isInside(t.path, p)));
-        setTabs(rest);
-        if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
-      }
+      if (trashed.length) removePages((p) => shows(p, trashed));
     },
     closePath(path) {
-      const rest = tabsRef.current.filter((t) => t.path !== path);
-      setTabs(rest);
-      if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
+      // Closing the lesson's tab asked about it, so the whole tab goes.
+      const closing = tabsRef.current.find((t) => t.id === exitAsk?.id && t.path === path);
+      removePages((p, t) => p.path === path || t === closing);
     },
     photosToPdf(topic, photos) {
       setScanReq({ kind: "photos", topic, photos });
@@ -672,12 +665,13 @@ export default function Workspace({
       if (f) setPackReq({ file: f, parent });
     },
     async openVideo(id, seconds) {
+      const newTab = wantsNewTab();
       const hits = await api.search(`v=${id}`).catch(() => []);
       for (const h of hits.filter((h) => h.kind === "note")) {
         const text = await api.readText(h.path).catch(() => "");
         if (new RegExp(`^video:.*v=${id}`, "m").test(text)) {
           setSeek(id, seconds);
-          open(h.path, { newTab: true });
+          open(h.path, { newTab });
           return;
         }
       }
@@ -697,7 +691,7 @@ export default function Workspace({
         if (r.pdfProblem) notes.push(tr("no PDF copy: {problem}", { problem: r.pdfProblem }));
         else if (!r.pdf) notes.push(tr("install LibreOffice to also get an exact PDF copy"));
         d.toast(tr("Made a note from {what}{v1}.", { what, v1: notes.length ? ` (${notes.join("; ")})` : r.pdf ? tr(" and a PDF copy") : "" }));
-        open(r.pdf ?? r.note, { newTab: true });
+        open(r.pdf ?? r.note);
       } catch (e) {
         fail(e);
       }
@@ -715,9 +709,7 @@ export default function Workspace({
       if (!ok) return;
       try {
         await api.trash(path);
-        const rest = tabsRef.current.filter((t) => !isInside(t.path, path) || t.kind === "settings");
-        setTabs(rest);
-        if (!rest.some((t) => t.id === activeRef.current)) setActive(rest[rest.length - 1]?.id ?? null);
+        removePages((p) => shows(p, [path]));
         refresh();
       } catch (e) {
         fail(e);
@@ -747,6 +739,22 @@ export default function Workspace({
     };
   }, []);
 
+  // Middle-click, Ctrl+click and right-click open things in a new tab. (Before
+  // the listener below, which stops every right-click nothing else took.)
+  useEffect(
+    () =>
+      watchNewTabClicks((at, openIt) =>
+        setTabMenu({
+          ...at,
+          items: [
+            { label: tr("Open"), onClick: () => openIt(false) },
+            { label: tr("Open in new tab"), hint: tr("Middle-click"), onClick: () => openIt(true) },
+          ],
+        }),
+      ),
+    [],
+  );
+
   // The web view's own right-click menu (Back, Refresh, Print...) would
   // reload or leave the app, so it only shows where it helps: on text
   // fields and selected text (for cut, copy and paste). Menus of our own
@@ -763,10 +771,32 @@ export default function Workspace({
     return () => window.removeEventListener("contextmenu", onMenu);
   }, []);
 
+  // Back and forward in the tab: the side buttons of a mouse.
+  useEffect(() => {
+    const onSide = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      if (e.type === "mouseup") go(e.button === 3 ? "back" : "forward");
+    };
+    window.addEventListener("mousedown", onSide);
+    window.addEventListener("mouseup", onSide);
+    return () => {
+      window.removeEventListener("mousedown", onSide);
+      window.removeEventListener("mouseup", onSide);
+    };
+  }, [go]);
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
+      // Alt+arrows, or Cmd+[ and Cmd+] on a Mac (where Option+arrows move by word).
+      const dir = IS_MAC ? (e.metaKey ? { "[": "back", "]": "forward" }[e.key] : undefined) : e.altKey && !mod ? { ArrowLeft: "back", ArrowRight: "forward" }[e.key] : undefined;
+      if (dir) {
+        e.preventDefault();
+        go(dir as "back" | "forward");
+        return;
+      }
       if (!mod) return;
       const k = e.key.toLowerCase();
       if (k === "k" || (k === "f" && e.shiftKey) || (k === "o" && !e.shiftKey)) {
@@ -774,7 +804,7 @@ export default function Workspace({
         setSearchOpen(true);
       } else if (k === ",") {
         e.preventDefault();
-        actionsRef.current.open("", { kind: "settings", newTab: true });
+        actionsRef.current.open("", { kind: "settings" });
       } else if (k === "w" && e.shiftKey) {
         e.preventDefault();
         closeTabs(() => true);
@@ -820,7 +850,7 @@ export default function Workspace({
                 d.toast(tr("Imported {length} file{v1} into {v2}", { length: added.length, v1: added.length === 1 ? "" : "s", v2: baseName(topic) }));
                 for (const p of added.filter((f) => OFFICE_TYPES.includes(extOf(f)))) await actionsRef.current.convertOffice(p);
                 const pdf = added.find((f) => extOf(f) === "pdf");
-                if (pdf) open(pdf, { newTab: true, fresh: true });
+                if (pdf) open(pdf, { fresh: true });
               })
               .catch(fail);
           }
@@ -839,7 +869,7 @@ export default function Workspace({
     setExplainReq(null);
     setLearnTopic(null);
     setReadReq(null);
-    open("", { kind: "settings", newTab: true });
+    open("", { kind: "settings" });
     requestAnimationFrame(() => document.getElementById("settings-ai")?.scrollIntoView());
   };
 
@@ -848,8 +878,12 @@ export default function Workspace({
 
   const body = activeTab;
   // Each tab comes back scrolled where you left it.
-  const scrollKey = body ? `${body.id}:${body.kind}:${body.path}:${body.page ?? ""}` : "";
+  const scrollKey = body ? `${body.id}:${body.visit}` : "";
   useTabScroll(viewRef, scrollKey);
+  // Leaving a lesson drops the question about closing it.
+  useEffect(() => {
+    setExitAsk((x) => (x && scrollKey !== `${x.id}:${x.visit}` ? null : x));
+  }, [scrollKey]);
   useEffect(() => forgetClosedTabs(tabs.map((t) => t.id)), [tabs]);
 
   return (
@@ -870,7 +904,7 @@ export default function Workspace({
           activePath={activePath}
           actions={actions}
           onSearch={() => setSearchOpen(true)}
-          onSettings={() => open("", { kind: "settings", newTab: true })}
+          onSettings={() => open("", { kind: "settings" })}
           onCloseVault={onCloseVault}
           canSwitchVault
           aiStatus={aiStatus}
@@ -885,6 +919,14 @@ export default function Workspace({
           >
             ☰
           </button>
+          <div className="tab-history">
+            <button className="icon-button" disabled={!body?.back.length} title={IS_MAC ? tr("Back (Cmd+[)") : tr("Back (Alt+Left)")} onClick={() => go("back")}>
+              ←
+            </button>
+            <button className="icon-button" disabled={!body?.forward.length} title={IS_MAC ? tr("Forward (Cmd+])") : tr("Forward (Alt+Right)")} onClick={() => go("forward")}>
+              →
+            </button>
+          </div>
           {tabs.map((t) => (
             <div
               key={t.id}
@@ -920,11 +962,11 @@ export default function Workspace({
         </div>
         <div className="view" ref={viewRef}>
           {!body && <EmptyState onSearch={() => setSearchOpen(true)} onNewSubject={() => actions.newTopic("")} hasContent={tree.length > 0} />}
-          {body?.kind === "note" && <NoteView key={`${body.id}:${body.path}`} path={body.path} actions={actions} />}
-          {body?.kind === "topic" && <TopicView key={`${body.id}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
+          {body?.kind === "note" && <NoteView key={`${scrollKey}:${body.path}`} path={body.path} actions={actions} />}
+          {body?.kind === "topic" && <TopicView key={`${scrollKey}:${body.path}`} topic={body.path} tree={tree} actions={actions} />}
           {body?.kind === "pdf" && (
             <PdfView
-              key={`${body.id}:${body.path}:${body.page ?? ""}`}
+              key={`${scrollKey}:${body.path}`}
               path={body.path}
               actions={actions}
               // Coming back to the tab goes to where you were, not the linked page.
@@ -933,21 +975,21 @@ export default function Workspace({
               tabKey={scrollKey}
             />
           )}
-          {body?.kind === "image" && <ImageView key={`${body.id}:${body.path}`} path={body.path} />}
+          {body?.kind === "image" && <ImageView key={`${scrollKey}:${body.path}`} path={body.path} />}
           {body?.kind === "file" && <OtherFile path={body.path} actions={actions} />}
           {(body?.kind === "study" || body?.kind === "practice") && (
             <StudyView
-              key={`${body.id}:${body.kind}:${body.path}`}
+              key={`${scrollKey}:${body.path}`}
               topic={body.path}
               mode={body.kind}
               newLimit={settings.newCardsPerSession}
               actions={actions}
             />
           )}
-          {body?.kind === "quiz" && <QuizView key={`${body.id}:${body.path}`} topic={body.path} actions={actions} />}
+          {body?.kind === "quiz" && <QuizView key={`${scrollKey}:${body.path}`} topic={body.path} actions={actions} />}
           {body?.kind === "exam" && (
             <ExamView
-              key={body.id}
+              key={scrollKey}
               tree={tree}
               initialTopics={body.topics ?? []}
               review={body.review}
@@ -957,16 +999,16 @@ export default function Workspace({
               actions={actions}
             />
           )}
-          {body?.kind === "exams" && <ExamsHome key={body.id} tree={tree} actions={actions} />}
-          {body?.kind === "examset" && <ExamSetView key={`${body.id}:${body.path}`} path={body.path} tree={tree} actions={actions} />}
-          {body?.kind === "project" && <ProjectView key={`${body.id}:${body.path}`} path={body.path} actions={actions} />}
-          {body?.kind === "newproject" && <ProjectBuilder key={`${body.id}:${body.path}`} topic={body.path} actions={actions} />}
-          {body?.kind === "weak" && <WeakAreasView key={body.id} actions={actions} />}
-          {body?.kind === "stats" && <StatsView key={body.id} actions={actions} />}
-          {body?.kind === "graph" && <GraphView key={body.id} focus={body.path} actions={actions} />}
+          {body?.kind === "exams" && <ExamsHome key={scrollKey} tree={tree} actions={actions} />}
+          {body?.kind === "examset" && <ExamSetView key={`${scrollKey}:${body.path}`} path={body.path} tree={tree} actions={actions} />}
+          {body?.kind === "project" && <ProjectView key={`${scrollKey}:${body.path}`} path={body.path} actions={actions} />}
+          {body?.kind === "newproject" && <ProjectBuilder key={`${scrollKey}:${body.path}`} topic={body.path} actions={actions} />}
+          {body?.kind === "weak" && <WeakAreasView key={scrollKey} actions={actions} />}
+          {body?.kind === "stats" && <StatsView key={scrollKey} actions={actions} />}
+          {body?.kind === "graph" && <GraphView key={scrollKey} focus={body.path} actions={actions} />}
           {body?.kind === "lesson" && (
             <LessonView
-              key={`${body.id}:${body.path}`}
+              key={`${scrollKey}:${body.path}`}
               note={body.path}
               actions={actions}
               status={aiStatus}
@@ -975,8 +1017,8 @@ export default function Workspace({
               exitAsk={exitAsk?.id === body.id ? exitAsk.n : 0}
             />
           )}
-          {body?.kind === "prereqs" && <PrereqView key={`${body.id}:${body.path}:${body.prereqMode ?? ""}`} topic={body.path} tree={tree} actions={actions} mode={body.prereqMode} />}
-          {body?.kind === "ideas" && <IdeasView key={`${body.id}:${body.path}`} topic={body.path} actions={actions} />}
+          {body?.kind === "prereqs" && <PrereqView key={`${scrollKey}:${body.path}`} topic={body.path} tree={tree} actions={actions} mode={body.prereqMode} />}
+          {body?.kind === "ideas" && <IdeasView key={`${scrollKey}:${body.path}`} topic={body.path} actions={actions} />}
           {body?.kind === "settings" && (
             <SettingsView
               settings={settings}
@@ -986,7 +1028,7 @@ export default function Workspace({
               onTour={(addSample) => actions.tour(addSample)}
               onRestored={() => {
                 // Open notes may show text from before the restore.
-                setTabs((all) => all.filter((t) => t.kind === "settings"));
+                showTabs(tabsRef.current.filter((t) => t.kind === "settings").map((t) => ({ ...t, back: [], forward: [] })));
                 refresh();
               }}
             />
@@ -1054,7 +1096,7 @@ export default function Workspace({
           onStarted={(note) => {
             setLearnTopic(null);
             refreshAi();
-            open(note, { kind: "lesson", newTab: true });
+            open(note, { kind: "lesson" });
           }}
         />
       )}
@@ -1069,7 +1111,7 @@ export default function Workspace({
           onStarted={(note) => {
             setPracticeReq(null);
             refreshAi();
-            open(note, { kind: "lesson", newTab: true });
+            open(note, { kind: "lesson" });
           }}
         />
       )}

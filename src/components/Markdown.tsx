@@ -131,7 +131,7 @@ export default function Markdown({
         if (!a) return;
         e.preventDefault();
         if (a.classList.contains("internal-link")) {
-          actions?.openLink(a.dataset.target ?? "", sourcePath, e.ctrlKey || e.metaKey);
+          void actions?.openLink(a.dataset.target ?? "", sourcePath);
         } else if (a.getAttribute("href")?.startsWith("#")) {
           const id = decodeURIComponent(a.getAttribute("href")!.slice(1));
           ref.current?.querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: "smooth" });

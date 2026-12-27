@@ -153,7 +153,7 @@ export function QuizStart({
         <div className="empty-state">
           <h2>{tr("No questions in {v0} yet", { v0: baseName(topic) })}</h2>
           <p className="muted">{tr("Add some on the topic's Questions tab, or have your AI write some from a note or PDF.")}</p>
-          <button onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Go to {v0}", { v0: baseName(topic) })}</button>
+          <button data-nav onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Go to {v0}", { v0: baseName(topic) })}</button>
         </div>
         <div className="quiz-modes">{projectCard}</div>
         <ProjectList topic={topic} actions={actions} />
@@ -219,7 +219,7 @@ export function QuizStart({
                 <div className="worksheet-row-buttons">
                   {w.pdf ? (
                     <>
-                      <button className="small" onClick={() => actions.open(w.pdf!, { newTab: true })}>
+                      <button className="small" data-nav onClick={() => actions.open(w.pdf!)}>
                         {tr("Open")}</button>
                       {inTauri && (
                         <>
@@ -235,7 +235,7 @@ export function QuizStart({
                       {busy === w.path ? tr("Making the PDF…") : tr("Make the PDF")}</button>
                   )}
                   {w.graded && (
-                    <button className="small" onClick={() => actions.open(w.note, { kind: "note", newTab: true })}>
+                    <button className="small" data-nav onClick={() => actions.open(w.note, { kind: "note" })}>
                       {tr("Results")}</button>
                   )}
                   <button className="small primary" onClick={() => onGrade(w.path)}>
@@ -462,7 +462,7 @@ export function WorksheetGrader({ path, actions, onBack }: { path: string; actio
               >
                 {tr("✦ Practice what I missed")}</button>
             )}
-            <button onClick={() => actions.open(sheet.note, { kind: "note", newTab: true })}>{tr("Open the results note")}</button>
+            <button data-nav onClick={() => actions.open(sheet.note, { kind: "note" })}>{tr("Open the results note")}</button>
             <button className="primary" onClick={onBack}>
               {tr("Done")}</button>
           </div>

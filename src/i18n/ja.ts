@@ -1981,6 +1981,11 @@ const ja: Record<string, string> = {
   "Map prerequisites inside": "中の前提のつながりを見る",
   "The topics inside it and how they connect": "中のトピックとそのつながり",
   "Inside {name}": "{name} の中",
+  "Middle-click": "中クリック",
+  "Back (Cmd+[)": "戻る (Cmd+[)",
+  "Back (Alt+Left)": "戻る (Alt+←)",
+  "Forward (Cmd+])": "進む (Cmd+])",
+  "Forward (Alt+Right)": "進む (Alt+→)",
 };
 
 export default ja;

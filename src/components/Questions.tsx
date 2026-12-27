@@ -662,7 +662,7 @@ export function QuestionList({ topic, actions }: { topic: string; actions: Works
         <label className="checkbox">
           <input type="checkbox" checked={includeSub} onChange={(e) => setIncludeSub(e.target.checked)} />
           {tr("Include subtopics")}</label>
-        <button disabled={!questions.length} onClick={() => actions.quiz(topic)}>
+        <button disabled={!questions.length} data-nav onClick={() => actions.quiz(topic)}>
           {tr("Quiz")}</button>
         <button className="primary" onClick={() => actions.editQuestion({ topic })}>
           {tr("Add question")}</button>
@@ -833,7 +833,7 @@ function OnScreenQuiz({ topic, actions, only }: { topic: string; actions: Worksp
       <div className="empty-state">
         <h2>{tr("No questions in {v0} yet", { v0: baseName(topic) })}</h2>
         <p className="muted">{tr("Add some on the topic's Questions tab, or have your AI write some from a note or PDF.")}</p>
-        <button onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Go to {v0}", { v0: baseName(topic) })}</button>
+        <button data-nav onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Go to {v0}", { v0: baseName(topic) })}</button>
       </div>
     );
 

@@ -55,7 +55,7 @@ function Pill({ topic, actions, missing, onRemove }: { topic: string; actions: W
       {missing ? (
         <span>{topic}</span>
       ) : (
-        <button className="link" onClick={() => actions.open(topic, { kind: "topic", newTab: true })}>
+        <button className="link" data-nav onClick={() => actions.open(topic, { kind: "topic" })}>
           {baseName(topic)}
         </button>
       )}
@@ -107,18 +107,18 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
         </button>
         {hasPrereqs && (
           <>
-            <button className="link small" onClick={() => actions.prereqView(topic)}>
+            <button className="link small" data-nav onClick={() => actions.prereqView(topic)}>
               {tr("See the chain")}</button>
-            <button className="link small" onClick={() => actions.reviewPrereqs(topic)}>
+            <button className="link small" data-nav onClick={() => actions.reviewPrereqs(topic)}>
               {tr("Review prerequisites")}</button>
           </>
         )}
         {findNode(tree, topic)?.children.some((c) => c.kind === "topic") && (
-          <button className="link small" onClick={() => actions.prereqView(topic, "inside")} title={tr("See how the topics inside {v0} connect", { v0: baseName(topic) })}>
+          <button className="link small" data-nav onClick={() => actions.prereqView(topic, "inside")} title={tr("See how the topics inside {v0} connect", { v0: baseName(topic) })}>
             {tr("View Requisites")}</button>
         )}
         <span className="spacer" />
-        <button className="link small" onClick={() => actions.graph(topic)} title={tr("This topic and what it's connected to, in the graph")}>
+        <button className="link small" data-nav onClick={() => actions.graph(topic)} title={tr("This topic and what it's connected to, in the graph")}>
           {tr("⬡ View Graph")}</button>
       </div>
       {(links.neededBy.length > 0 || links.related.length > 0) && (
@@ -147,13 +147,13 @@ export function TopicLinksBar({ topic, tree, actions }: { topic: string; tree: T
           {shaky.map((s, i) => (
             <span key={s.topic}>
               {i > 0 && (i === shaky.length - 1 ? " and " : ", ")}
-              <button className="link" onClick={() => actions.open(s.topic, { kind: "topic", newTab: true })}>
+              <button className="link" data-nav onClick={() => actions.open(s.topic, { kind: "topic" })}>
                 {baseName(s.topic)}
               </button>{" "}
               {tr("({v0} right)", { v0: pct(knownness(weak, s.topic)!.accuracy) })}</span>
           ))}
           {tr(", which come")}{shaky.length === 1 ? "s" : ""} {" "}{tr("before it. Going over")}{" "}{shaky.length === 1 ? "it" : "them"} {" "}{tr("first may help.")}{" "}
-          <button className="small" onClick={() => actions.reviewPrereqs(topic)}>
+          <button className="small" data-nav onClick={() => actions.reviewPrereqs(topic)}>
             {tr("Review prerequisites")}</button>
         </div>
       )}
@@ -439,12 +439,13 @@ function TopicBox({
     <div
       role="button"
       tabIndex={0}
+      data-nav
       className={`prereq-box${className}${isWeak(k) ? " is-weak" : ""}${onInside && subs > 0 ? " has-inside" : ""}`}
       style={style}
       onMouseEnter={() => onHover?.(topic)}
       onMouseLeave={() => onHover?.(null)}
-      onClick={() => actions.open(topic, { kind: "topic", newTab: true })}
-      onKeyDown={(e) => e.key === "Enter" && actions.open(topic, { kind: "topic", newTab: true })}
+      onClick={() => actions.open(topic, { kind: "topic" })}
+      onKeyDown={(e) => e.key === "Enter" && actions.open(topic, { kind: "topic" })}
       title={topic.split("/").join(" › ")}
     >
       <span className="prereq-name">{baseName(topic)}</span>
@@ -464,6 +465,7 @@ function TopicBox({
       {onInside && subs > 0 && (
         <button
           className="prereq-inside small"
+          data-nav
           title={tr("See how the topics inside {v0} connect", { v0: baseName(topic) })}
           onClick={(e) => {
             e.stopPropagation();
@@ -545,7 +547,7 @@ export default function PrereqView({ topic, tree, actions, mode: startMode }: { 
           </div>
           <button onClick={() => setEditing(true)} disabled={!links}>
             {tr("Edit prerequisites")}</button>
-          <button className="primary" disabled={!chain?.length} onClick={() => actions.reviewPrereqs(topic)}>
+          <button className="primary" disabled={!chain?.length} data-nav onClick={() => actions.reviewPrereqs(topic)}>
             {tr("Review prerequisites")}</button>
         </div>
       </div>
@@ -610,7 +612,7 @@ export default function PrereqView({ topic, tree, actions, mode: startMode }: { 
           {links.neededBy.map((t, i) => (
             <span key={t}>
               {i > 0 && ", "}
-              <button className="link" onClick={() => actions.prereqView(t)}>
+              <button className="link" data-nav onClick={() => actions.prereqView(t)}>
                 {baseName(t)}
               </button>
             </span>

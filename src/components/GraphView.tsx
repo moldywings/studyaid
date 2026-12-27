@@ -615,7 +615,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   const searchRef = useRef<HTMLInputElement>(null);
   const handlers = useRef({
     select: (_id: string | null, _at: Pt) => {},
-    open: (_id: string) => {},
+    open: (_id: string, _newTab?: boolean) => {},
     context: (_id: string | null, _at: Pt) => {},
   });
 
@@ -624,7 +624,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
     if (!canvas) return;
     const r = new GraphRenderer(canvas, settingsRef.current, {
       select: (id, at) => handlers.current.select(id, at),
-      open: (id) => handlers.current.open(id),
+      open: (id, newTab) => handlers.current.open(id, newTab),
       context: (id, at) => handlers.current.context(id, at),
       cameraMoved: () => setCard(null),
       settled: () => saveSoon(),
@@ -692,11 +692,11 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   // ---- Acting on dots ----
 
   const nodeById = (id: string) => shown?.nodes.find((n) => n.id === id);
-  const openNode = (n: GraphNode) => {
+  const openNode = (n: GraphNode, newTab = false) => {
     if (n.kind === "idea") return;
-    if (n.kind === "prop") return actions.ideasView(n.parent ?? "");
-    if (n.kind === "topic") actions.open(n.id, { kind: "topic", newTab: true });
-    else actions.open(n.id, { newTab: true });
+    if (n.kind === "prop") return actions.open(n.parent ?? "", { kind: "ideas", newTab });
+    if (n.kind === "topic") actions.open(n.id, { kind: "topic", newTab });
+    else actions.open(n.id, { newTab });
   };
   const showCard = (id: string, at?: Pt) => {
     const wrap = wrapRef.current?.getBoundingClientRect();
@@ -754,7 +754,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       );
       return setMenu({ x, y, items });
     }
-    if (n.kind !== "idea") items.push({ label: tr("Open"), onClick: () => openNode(n) });
+    if (n.kind !== "idea") items.push({ label: tr("Open"), onClick: () => openNode(n) }, { label: tr("Open in new tab"), onClick: () => openNode(n, true) });
     if (n.kind === "topic") {
       items.push(
         { label: tr("Show only what's connected to it"), onClick: () => setLocal(n.id) },
@@ -791,9 +791,9 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
       if (id) showCard(id, at);
       else setCard(null);
     },
-    open: (id) => {
+    open: (id, newTab) => {
       const n = nodeById(id);
-      if (n) openNode(n);
+      if (n) openNode(n, newTab);
     },
     context: (id, at) => {
       const n = id ? nodeById(id) : undefined;
@@ -864,7 +864,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
   return (
     <div className="graph-view">
       <div className="graph-canvas" ref={wrapRef}>
-        <canvas ref={canvasRef} aria-label={tr("Topic graph")} />
+        <canvas ref={canvasRef} className="graph-canvas" aria-label={tr("Topic graph")} />
         {error && <p className="graph-message ai-error">{error}</p>}
         {graph && !graph.nodes.length && !learned && <p className="graph-message muted">{tr("Add a subject and some topics, and they show up here.")}</p>}
         {learned && full && !full.nodes.length && (
@@ -947,7 +947,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                         {p.sources.map((s, i) => (
                           <span key={i}>
                             {i > 0 && ", "}
-                            <button className="link small" title={s.quote ? `“${s.quote}”` : s.path} onClick={() => actions.open(s.path, { newTab: true })}>
+                            <button className="link small" title={s.quote ? `“${s.quote}”` : s.path} data-nav onClick={() => actions.open(s.path)}>
                               {baseName(s.path).replace(/\.md$/, "")}
                             </button>
                           </span>
@@ -989,7 +989,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                       {tr("What's connected")}</button>
                   )}
                   {learned ? (
-                    <button className="small" onClick={() => actions.ideasView(cardNode.id)}>
+                    <button className="small" data-nav onClick={() => actions.ideasView(cardNode.id)}>
                       {tr("All ideas here")}</button>
                   ) : (
                     <button
@@ -1001,7 +1001,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                     >
                       {tr("Key ideas")}</button>
                   )}
-                  <button className="small" onClick={() => actions.prereqView(cardNode.id)}>
+                  <button className="small" data-nav onClick={() => actions.prereqView(cardNode.id)}>
                     {tr("Prerequisites")}</button>
                   {cardNode.circle && (
                     <button className="small" onClick={() => foldCircle(cardNode.id)}>
@@ -1145,7 +1145,7 @@ export default function GraphView({ actions, focus }: { actions: WorkspaceAction
                     showIdeas && <p className="muted small">{tr("Click an idea to read what it is.")}</p>
                   )}
                   <div className="graph-suggestion-buttons">
-                    <button className="small" onClick={() => actions.open(`${local}/Key ideas.md`, { kind: "note", newTab: true })}>
+                    <button className="small" data-nav onClick={() => actions.open(`${local}/Key ideas.md`, { kind: "note" })}>
                       {tr("Open the note")}</button>
                     <button className="small" disabled={mapping || !actions.ai.ready} onClick={mapIdeas} title={tr("Read the topic again and make a new map")}>
                       {tr("✦ Map again")}</button>

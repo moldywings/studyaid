@@ -218,7 +218,7 @@ export function ImageView({ img, note, actions }: { img: ImageEntry; note: strin
       </div>
       <figcaption>
         {img.caption}{" "}
-        <button className="link small" onClick={() => actions.open(img.source, img.page ? { page: img.page } : undefined)}>
+        <button className="link small" data-nav onClick={() => actions.open(img.source, img.page ? { page: img.page } : undefined)}>
           {name}
           {img.page ? tr(", page {page}", { page: img.page }) : ""}
         </button>

@@ -559,6 +559,14 @@ body.is-resizing {
   align-self: center;
   margin-bottom: 4px;
 }
+.tab-history {
+  display: flex;
+  align-self: center;
+  margin: 0 4px 4px 0;
+}
+.tab-history .icon-button:disabled {
+  opacity: 0.35;
+}
 .tab {
   display: flex;
   align-items: center;

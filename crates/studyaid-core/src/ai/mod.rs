@@ -11,6 +11,7 @@ pub mod concepts;
 pub mod convo;
 pub mod sort_notes;
 pub mod speech;
+pub mod grading;
 pub mod graphs;
 pub mod guard;
 pub mod ledger;

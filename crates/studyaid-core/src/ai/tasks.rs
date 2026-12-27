@@ -9,6 +9,7 @@ use std::hash::{Hash, Hasher};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::grading::Grading;
 use super::graphs;
 use super::pricing::estimate_tokens;
 use super::provider::{ChatRequest, Image};
@@ -886,15 +887,23 @@ pub struct WrittenAnswer {
     /// When the answer is code: its language.
     #[serde(default)]
     pub language: Option<String>,
+    /// A blank or a number the app marked wrong because it didn't match
+    /// exactly: the AI decides whether it's the same answer anyway.
+    #[serde(default)]
+    pub recheck: bool,
 }
 
 const GRADE_SYSTEM: &str = "You grade a student's answers to practice questions.
 
-For each answer, decide how much of it is right, from 0 (wrong or blank) to 1 (fully right). Judge the meaning, not the wording: different phrasing, spelling slips and extra correct detail are fine. Compare against the model answer when there is one, but accept other correct answers too. An answer counts as correct when its score is 0.7 or more.
+For each answer, decide how much of it is right, from 0 to 1. Compare against the model answer when there is one, but accept other correct answers too.
 
-When the student's answer is code, judge whether it would compile or run and do what was asked, for the inputs the question implies: accept any correct approach, naming and style, and take off only a little for a slip that doesn't change what it does (a missing semicolon or import). Code that wouldn't work, or gives wrong results for some inputs, is mostly wrong; say which line or case fails.
+<<standard>>
 
-Write feedback to the student in one to three sentences: what was right, what was missing or wrong, and the key point to remember. Use Markdown, and LaTeX between $...$ for math; put code in backticks or a fenced code block.
+An answer marked recheck=\"yes\" was typed into a blank or a number box and didn't match the expected answer exactly. Decide whether it's the same answer: a clear misspelling, a synonym that means the same here, an equivalent form, units typed with it, or rounding. If it's a different term or a different value, it's wrong, even if it's close or related. With several blanks, the score is the share that are right.
+
+When the student's answer is code, judge whether it would compile or run and do what was asked, for the inputs the question implies: accept any correct approach, naming and style, and treat something that doesn't change what it does (a missing semicolon or import) as a small slip. Code that wouldn't work, or gives wrong results for some inputs, is mostly wrong; say which line or case fails.
+
+Write feedback to the student in one to three sentences. Use Markdown, and LaTeX between $...$ for math; put code in backticks or a fenced code block.
 
 Answer with JSON only, in exactly this shape, with one grade per answer in the same order:
 {\"grades\": [{\"score\": 0.5, \"correct\": false, \"feedback\": \"...\"}]}";
@@ -923,7 +932,7 @@ fn grades_schema() -> Value {
 }
 
 /// Grades several written answers in one request.
-pub fn grade_request(answers: &[WrittenAnswer]) -> ChatRequest {
+pub fn grade_request(answers: &[WrittenAnswer], grading: Grading) -> ChatRequest {
     let mut user = format!("Grade these {} answers.\n", answers.len());
     for (i, a) in answers.iter().enumerate() {
         let expected = if a.expected.trim().is_empty() {
@@ -937,15 +946,16 @@ pub fn grade_request(answers: &[WrittenAnswer]) -> ChatRequest {
             .and_then(|l| crate::questions::clean_language(Some(l)))
             .map(|l| format!(" code=\"{l}\""))
             .unwrap_or_default();
+        let recheck = if a.recheck { " recheck=\"yes\"" } else { "" };
         user.push_str(&format!(
-            "\n<answer number=\"{}\"{code}>\n<question>\n{}\n</question>\n<model_answer>\n{expected}\n</model_answer>\n<student_answer>\n{}\n</student_answer>\n</answer>\n",
+            "\n<answer number=\"{}\"{code}{recheck}>\n<question>\n{}\n</question>\n<model_answer>\n{expected}\n</model_answer>\n<student_answer>\n{}\n</student_answer>\n</answer>\n",
             i + 1,
             a.question.trim(),
             a.given.trim(),
         ));
     }
     ChatRequest {
-        system: GRADE_SYSTEM.into(),
+        system: GRADE_SYSTEM.replace("<<standard>>", &grading.scoring()),
         user,
         max_tokens: 1_000 + 500 * answers.len() as u32,
         json_schema: Some(grades_schema()),
@@ -954,15 +964,15 @@ pub fn grade_request(answers: &[WrittenAnswer]) -> ChatRequest {
     }
 }
 
-fn clean_grade(score: f64, correct: bool, feedback: String) -> Grade {
+fn clean_grade(score: f64, feedback: String) -> Grade {
     let score = if score.is_finite() {
         score.clamp(0.0, 1.0)
     } else {
         0.0
     };
     Grade {
-        // Trust the score over the flag when they disagree.
-        correct: Some((correct && score >= 0.5) || score >= 0.7),
+        // The score decides, so half an answer never counts as right.
+        correct: Some(score >= 0.7),
         score,
         expected: String::new(),
         feedback: feedback.trim().to_string(),
@@ -973,7 +983,6 @@ pub fn parse_grades(text: &str, count: usize) -> Result<Vec<Grade>, String> {
     #[derive(Deserialize)]
     struct One {
         score: f64,
-        correct: bool,
         #[serde(default)]
         feedback: String,
     }
@@ -992,15 +1001,19 @@ pub fn parse_grades(text: &str, count: usize) -> Result<Vec<Grade>, String> {
     Ok(answer
         .grades
         .into_iter()
-        .map(|g| clean_grade(g.score, g.correct, g.feedback))
+        .map(|g| clean_grade(g.score, g.feedback))
         .collect())
 }
 
 const PHOTO_SYSTEM: &str = "You grade a photo of a student's handwritten work on one problem.
 
-First read the work in the photo and write it out (\"transcription\"), using LaTeX between $...$ for math. Then check every step, not just the final answer. Score from 0 to 1: full marks need a correct method and a correct final answer; give partial credit for a sound method with a slip, and little for a right answer with no valid working. An answer counts as correct when its score is 0.7 or more.
+First read the work in the photo and write it out (\"transcription\"), using LaTeX between $...$ for math. Then check every step, not just the final answer, and score it from 0 to 1.
 
-In \"feedback\", speak to the student in a few sentences: name the first step that goes wrong (if any) and why, and what the correct step is. If the photo is unreadable or shows a different problem, say so and score 0.
+<<standard>>
+
+Handwriting is easy to misread: when a symbol is unclear, read it the way that fits the rest of their work. A right answer with short or missing working still counts, unless the question asks for the working or the working shown is wrong.
+
+In \"feedback\", speak to the student in a few sentences: if it's not fully right, name the first step that goes wrong (if any) and why, and what the correct step is. If the photo is unreadable or shows a different problem, say so and score 0.
 
 Answer with JSON only, in exactly this shape:
 {\"transcription\": \"...\", \"score\": 0.5, \"correct\": false, \"feedback\": \"...\"}";
@@ -1020,14 +1033,14 @@ fn photo_schema() -> Value {
 }
 
 /// Grades handwritten working from one or more photos.
-pub fn photo_grade_request(question: &str, expected: &str, images: Vec<Image>) -> ChatRequest {
+pub fn photo_grade_request(question: &str, expected: &str, images: Vec<Image>, grading: Grading) -> ChatRequest {
     let expected = if expected.trim().is_empty() {
         "(none given)".to_string()
     } else {
         expected.trim().to_string()
     };
     ChatRequest {
-        system: PHOTO_SYSTEM.into(),
+        system: PHOTO_SYSTEM.replace("<<standard>>", &grading.scoring()),
         user: format!(
             "<question>\n{}\n</question>\n<correct_answer>\n{expected}\n</correct_answer>\nThe student's working is in the attached photo{}.",
             question.trim(),
@@ -1054,7 +1067,6 @@ pub fn parse_photo_grade(text: &str) -> Result<PhotoGrade, String> {
         #[serde(default)]
         transcription: String,
         score: f64,
-        correct: bool,
         #[serde(default)]
         feedback: String,
     }
@@ -1062,7 +1074,7 @@ pub fn parse_photo_grade(text: &str) -> Result<PhotoGrade, String> {
         .map_err(|e| format!("the answer wasn't valid grading JSON ({e})"))?;
     Ok(PhotoGrade {
         transcription: a.transcription.trim().to_string(),
-        grade: clean_grade(a.score, a.correct, a.feedback),
+        grade: clean_grade(a.score, a.feedback),
     })
 }
 
@@ -1116,9 +1128,11 @@ For every question in the list, find the student's work for it by its number and
 - "working": their working or reasoning, briefly, or "".
 - "choices": for multiple choice, the letters they circled, ticked or wrote ("B", or several for "select all"); for true/false, "True" or "False". [] otherwise or if none is marked.
 - "blanks": for fill in the blank, what they wrote in each numbered blank, in order. [] otherwise.
-- "score": from 0 to 1. Compare with the correct answer and judge the meaning, not the wording; accept other correct answers. For a problem with working, check the steps too: partial credit for a sound method with a slip, little for a right answer with no valid working when working was needed. Code is right when it would run and do what was asked; take off only a little for a slip that doesn't change what it does. Blank or unreadable is 0.
+- "score": from 0 to 1, by the grading standard below. Compare with the correct answer, but accept other correct answers. For a problem with working, check the steps too; a right answer with short or missing working still counts, unless the question asks for the working or the working shown is wrong. Code is right when it would run and do what was asked; something that doesn't change what it does is a small slip. Blank or unreadable is 0.
 - "correct": true when the score is 0.7 or more.
-- "feedback": one to three sentences to the student: what was right, where it goes wrong (the first wrong step, or the line of code at fault) and the key point. If you couldn't find or read their work for it, say so.
+- "feedback": one to three sentences to the student; when something is wrong, say where (the first wrong step, or the line of code at fault). If you couldn't find or read their work for it, say so.
+
+<<standard>>
 
 Report every listed question once, in order, even if you can't find its work. Don't grade anything that isn't listed.
 
@@ -1155,7 +1169,7 @@ fn worksheet_schema() -> Value {
 
 /// Grades a solved worksheet from pictures of its pages. `work` is any text
 /// the uploaded files had, which says where each picture comes from.
-pub fn worksheet_grade_request(questions: &[WorksheetQuestion], work: ExamPart) -> ChatRequest {
+pub fn worksheet_grade_request(questions: &[WorksheetQuestion], work: ExamPart, grading: Grading) -> ChatRequest {
     let mut listed = String::new();
     for q in questions {
         let mut block = format!(
@@ -1183,7 +1197,7 @@ pub fn worksheet_grade_request(questions: &[WorksheetQuestion], work: ExamPart) 
     let pictures = work.images.len();
     let text = work.text.trim();
     ChatRequest {
-        system: WORKSHEET_SYSTEM.into(),
+        system: WORKSHEET_SYSTEM.replace("<<standard>>", &grading.scoring()),
         user: format!(
             "<questions>\n{listed}</questions>\n\nThe student's solved worksheet is in the {pictures} attached picture{}, in order.{}",
             if pictures == 1 { "" } else { "s" },
@@ -1214,8 +1228,6 @@ pub fn parse_worksheet_grades(text: &str, questions: &[WorksheetQuestion]) -> Re
         #[serde(default)]
         score: f64,
         #[serde(default)]
-        correct: bool,
-        #[serde(default)]
         feedback: String,
     }
     #[derive(Deserialize)]
@@ -1244,7 +1256,7 @@ pub fn parse_worksheet_grades(text: &str, questions: &[WorksheetQuestion]) -> Re
                 blanks: x.blanks.iter().map(|b| b.trim().to_string()).collect(),
                 grade: Grade {
                     expected: q.expected.clone(),
-                    ..clean_grade(x.score, x.correct, x.feedback.clone())
+                    ..clean_grade(x.score, x.feedback.clone())
                 },
             },
             None => WorksheetAnswer {
@@ -1484,15 +1496,20 @@ mod tests {
                 expected: "A1".into(),
                 given: "a1".into(),
                 language: None,
+                recheck: false,
             },
             WrittenAnswer {
                 question: "Q2".into(),
                 expected: String::new(),
                 given: "?".into(),
                 language: None,
+                recheck: false,
             },
         ];
-        let r = grade_request(&answers);
+        let r = grade_request(&answers, Grading::Understanding);
+        assert!(r.system.contains("grade what the answer shows") && !r.system.contains("<<"));
+        assert!(!r.user.contains("recheck"));
+        assert!(grade_request(&answers, Grading::Exact).system.contains("asked for exact grading"));
         assert!(r.user.contains("<answer number=\"2\">") && r.user.contains("(none given)"));
         assert!(!r.quick);
         let g = parse_grades(r#"{"grades":[{"score":1.4,"correct":true,"feedback":" Good. "},{"score":0.8,"correct":false,"feedback":"Mostly."}]}"#, 2).unwrap();
@@ -1510,7 +1527,8 @@ mod tests {
             media_type: "image/jpeg".into(),
             data: "QUJD".into(),
         };
-        let p = photo_grade_request("Solve x^2 = 4", "x = ±2", vec![img.clone(), img]);
+        let p = photo_grade_request("Solve x^2 = 4", "x = ±2", vec![img.clone(), img], Grading::Understanding);
+        assert!(p.system.contains("grade what the answer shows") && !p.system.contains("<<"));
         assert_eq!(p.images.len(), 2);
         assert!(p.user.contains("photos, in order"));
         assert_eq!(
@@ -1524,7 +1542,7 @@ mod tests {
             r#"{"transcription":"x = 2","score":0.5,"correct":true,"feedback":"Missed -2."}"#,
         )
         .unwrap();
-        assert_eq!(pg.grade.correct, Some(true));
+        assert_eq!(pg.grade.correct, Some(false), "half right isn't right, whatever the flag says");
         assert_eq!(pg.transcription, "x = 2");
         let too_many = ChatRequest {
             images: vec![
@@ -1696,7 +1714,8 @@ mod tests {
             WorksheetQuestion { number: "2".into(), kind: QuestionKind::Code, prompt: "Write add".into(), choices: vec![], blanks: 0, expected: "def add(a, b): return a + b".into(), language: Some("Python".into()) },
             WorksheetQuestion { number: "3".into(), kind: QuestionKind::ShortAnswer, prompt: "Why?".into(), choices: vec![], blanks: 0, expected: "".into(), language: None },
         ];
-        let r = worksheet_grade_request(&qs, ExamPart { text: String::new(), images: vec![] });
+        let r = worksheet_grade_request(&qs, ExamPart { text: String::new(), images: vec![] }, Grading::Exact);
+        assert!(r.system.contains("asked for exact grading") && !r.system.contains("<<"));
         assert!(r.user.contains("A. x\nB. y"));
         assert!(r.user.contains("kind=\"code\" language=\"python\""));
         let g = parse_worksheet_grades(
@@ -1748,7 +1767,8 @@ mod tests {
         assert_eq!(qs[0].language.as_deref(), Some("python"));
         assert_eq!(qs[0].answer, "def double(x):\n    return 2 * x");
         assert_eq!(qs[1].language, None);
-        let g = grade_request(&[WrittenAnswer { question: "Q".into(), expected: "A".into(), given: "B".into(), language: Some("C++".into()) }]);
+        let g = grade_request(&[WrittenAnswer { question: "Q".into(), expected: "A".into(), given: "B".into(), language: Some("C++".into()), recheck: true }], Grading::Understanding);
+        assert!(g.user.contains("recheck=\"yes\""));
         assert!(g.user.contains("code=\"cpp\""));
     }
 

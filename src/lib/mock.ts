@@ -1163,7 +1163,7 @@ const CLAUDE_PRICES: Record<string, { input: number; output: number }> = {
   "claude-opus-5-5": { input: 4, output: 20 },
 };
 
-let aiSettings: AiSettings = { provider: null, baseUrl: "", fastModel: "", smartModel: "", monthlyCap: 5, dailyLimit: null, pauseOnRepeat: false, prices: {}, tutor: { ...DEFAULT_TUTOR } };
+let aiSettings: AiSettings = { provider: null, baseUrl: "", fastModel: "", smartModel: "", monthlyCap: 5, dailyLimit: null, pauseOnRepeat: false, grading: "understanding", prices: {}, tutor: { ...DEFAULT_TUTOR } };
 const aiKeys = new Map<ProviderKind, string>();
 let aiSpent = 0;
 let aiPaused: string | null = null;
@@ -1319,11 +1319,19 @@ const aiCommands: Record<string, (a: any) => unknown> = {
     });
     return { questions, costUsd: cost };
   },
-  ai_grade_written: async ({ answers }: { answers: { question: string; expected: string; given: string }[] }) => {
+  ai_grade_written: async ({ answers }: { answers: { question: string; expected: string; given: string; recheck?: boolean }[] }) => {
     aiReady();
     await wait(600);
     const cost = aiCharge(0.002 * answers.length);
     const grades = answers.map((a) => {
+      if (a.recheck) {
+        // A stand-in for the AI's second look: most letters in place is a typo.
+        const w = a.expected.toLowerCase();
+        const g = a.given.toLowerCase().replace(/^\(1\) /, "");
+        const same = [...g].filter((c, i) => c === w[i]).length / Math.max(w.length, g.length, 1);
+        const ok = same >= 0.8;
+        return { correct: ok, score: ok ? 1 : 0, expected: "", feedback: ok ? `Right, that's ${a.expected}, just misspelled.` : "That's a different answer." };
+      }
       const want = new Set(a.expected.toLowerCase().match(/\w{4,}/g) ?? []);
       const got = a.given.toLowerCase().match(/\w{4,}/g) ?? [];
       const hit = want.size ? got.filter((w) => want.has(w)).length / want.size : 0;

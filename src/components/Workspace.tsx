@@ -123,7 +123,8 @@ export interface WorkspaceActions {
   /** Call after an AI request so the spending bar updates. */
   aiSpent(): void;
   /** Whether AI features work right now, and why not. */
-  ai: { ready: boolean; problem: string | null };
+  /** `secondLook`: a typed answer that just misses an exact match gets a second look. */
+  ai: { ready: boolean; problem: string | null; secondLook: boolean };
   generateCards(req: GenerateRequest): void;
   explain(req: ExplainRequest): void;
   importInto(topic: string): Promise<void>;
@@ -606,7 +607,7 @@ export default function Workspace({
       setQuestionsReq(req);
     },
     aiSpent: refreshAi,
-    ai: { ready: !!aiStatus?.ready, problem: aiStatus?.problem ?? null },
+    ai: { ready: !!aiStatus?.ready, problem: aiStatus?.problem ?? null, secondLook: !!aiStatus?.ready && aiStatus.settings.grading !== "exact" },
     generateCards(req) {
       refreshAi();
       setGenerateReq(req);

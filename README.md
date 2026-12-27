@@ -33,6 +33,9 @@ the same folder in Obsidian, and everything stays readable even without the app.
 - **Questions:** multiple choice, true/false, short answer, fill in the blank, and math problems whose numbers change
   every time (generated on your computer, checked to the decimal places you choose). Quiz a topic one question at a
   time, checked as you go.
+- **Fair grading:** your AI and the tutor grade whether you understand it, not whether you used the same words. Typos,
+  synonyms and small slips don't make an answer wrong; vague or missing ideas do. Switch to exact grading in Settings >
+  AI when wording matters.
 - **Exams:** pick topics and a number of questions, answer them all with no timer, and get everything graded at the
   end, with each mistake explained and linked to its topic. Upload your own quizzes and exams with their answer keys
   (PDFs, scans or photos) and take them the same way; past exams are kept in a folder of their own, apart from the

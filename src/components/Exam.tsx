@@ -545,7 +545,7 @@ export function LeaveExamDialog({
     setBusy(true);
     try {
       // Only what was answered: the rest isn't wrong, it was never reached.
-      const items = await gradeItems(answered, exam.examId, { aiReady: actions.ai.ready, onProgress: setProgress, onSpent: actions.aiSpent });
+      const items = await gradeItems(answered, exam.examId, { ai: actions.ai, onProgress: setProgress, onSpent: actions.aiSpent });
       patchExam(visit, { items, phase: "results" });
       actions.refresh();
       const marked = items.filter((it) => it.grade && it.grade.correct !== null && !it.selfMark);
@@ -768,7 +768,7 @@ export function ExamView({
       if (!ok) return;
     }
     setPhase("grading");
-    const out = await gradeItems(items, examId, { aiReady: actions.ai.ready, onProgress: (progress) => patch({ progress }), onSpent: actions.aiSpent });
+    const out = await gradeItems(items, examId, { ai: actions.ai, onProgress: (progress) => patch({ progress }), onSpent: actions.aiSpent });
     patch({ items: out, phase: "results" });
     window.scrollTo(0, 0);
   };
@@ -817,7 +817,8 @@ export function ExamView({
     byTopic.set(it.question.topic, { score: t.score + it.grade!.score, n: t.n + 1 });
   }
   const answered = items.filter((it) => hasAnswer(it.question.kind, it.response, it.instance) || it.photos.length).length;
-  const misses = marked.filter((it) => (it.grade!.score ?? 0) < 1);
+  // A slip in an answer that counts as right isn't a miss.
+  const misses = marked.filter((it) => !it.grade!.correct);
   const practiceMisses = () => {
     const count = new Map<string, number>();
     for (const it of misses) count.set(it.question.topic, (count.get(it.question.topic) ?? 0) + 1);

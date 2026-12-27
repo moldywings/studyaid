@@ -26,6 +26,7 @@ use serde_json::Value;
 use crate::ai::convo::{
     Block, CacheRetention, ConvoRequest, ConvoResponse, Effort, Message, Role, Stop, Usage,
 };
+use crate::ai::grading::Grading;
 use crate::ai::pricing::estimate_tokens;
 use crate::error::IoContext;
 use crate::frontmatter::Document;
@@ -418,6 +419,8 @@ pub struct RequestOptions {
     pub quiz_style: String,
     /// Extra notes for this library (the rich blocks turned on).
     pub extras: String,
+    /// How strict to be with answers.
+    pub grading: Grading,
     /// The instructions for practice sessions (used instead of `system`).
     pub practice: String,
     /// Offer web search and page fetching.
@@ -654,15 +657,16 @@ impl Lesson {
         };
         ConvoRequest {
             // Fixed for the whole lesson, so the prompt's start stays cached.
-            // The graph guide is always added, so a library's own version
-            // of the instructions still knows how to draw graphs.
+            // The grading standard and the graph guide are always added, so
+            // a library's own version of the instructions still has them.
             system: format!(
-                "{}\n\n{}\n\n# This library\nQuiz style: {style}{}",
+                "{}\n\n{}\n\n{}\n\n# This library\nQuiz style: {style}{}",
                 if self.practice {
                     o.practice.trim()
                 } else {
                     o.system.trim()
                 },
+                o.grading.tutoring(),
                 crate::ai::graphs::GUIDE,
                 if o.extras.is_empty() {
                     String::new()
@@ -1885,7 +1889,7 @@ impl Lesson {
                 QuestionKind::FreeRecall => {
                     let _ = write!(
                         r,
-                        "The learner's answer, with their reasoning in their own words: \"{}\"\nYour committed answer: \"{}\"\nGrade the answer strictly against that, naming any partial credit, and tell them. Use their reasoning to see how they think. Pass your grade as last_grade on your next ask_question, mark_step or finish_lesson call.",
+                        "The learner's answer, with their reasoning in their own words: \"{}\"\nYour committed answer: \"{}\"\nGrade it by the standard under Judging answers: your committed answer is the idea to look for, not the wording. Tell them how they did. Use their reasoning to see how they think. Pass your grade as last_grade on your next ask_question, mark_step or finish_lesson call.",
                         a.text.clone().unwrap_or_else(|| "(see the attached pictures)".into()),
                         q.model_answer
                     );

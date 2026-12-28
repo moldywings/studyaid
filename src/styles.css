@@ -3747,7 +3747,7 @@ h1 .graded-pill {
 }
 .prereq-canvas {
   position: relative;
-  margin: 28px 0 10px;
+  margin: 28px auto 10px;
 }
 .prereq-arrows {
   position: absolute;

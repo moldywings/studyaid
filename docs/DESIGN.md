@@ -401,7 +401,7 @@ inside or around it, or one that already needs it, directly or down the chain. S
 
 The topic page shows "Needs first" (only when there are prerequisites), "Leads to" and related topics, and edits
 prerequisites in a small dialog. **View Requisites** maps the topics inside it and how they connect. The
-**prerequisite view** lays a topic's chain out in columns, foundations on the left, with only the topics marked as
+**prerequisite view** lays a topic's chain out top down, foundations first, with only the topics marked as
 prerequisites (not their subtopics), how well each is known, and the whole chain or direct prerequisites only.
 **Review prerequisites** opens exam setup with the prerequisites ticked (whole chain or direct) and the problems from
 their past and uploaded exams included next to their practice questions; modeled problems can be added as for any

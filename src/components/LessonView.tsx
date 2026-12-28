@@ -1099,7 +1099,7 @@ const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2.5;
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 100) / 100));
 
-/** The plan as a map: foundations at the bottom, the goal at the top. */
+/** The plan as a map: foundations at the top, the goal at the bottom. */
 function PlanMap({
   plan,
   phase,
@@ -1250,16 +1250,16 @@ function PlanMap({
                   const a = layout.pos.get(n);
                   const b = layout.pos.get(p.id);
                   if (!a || !b) return null;
-                  // From the top of the step it builds on to the bottom of this one, curving.
+                  // From the bottom of the step it builds on to the top of this one, curving.
                   const x1 = a.x + NODE_W / 2;
-                  const y1 = a.y;
+                  const y1 = a.y + NODE_H;
                   const x2 = b.x + NODE_W / 2;
-                  const y2 = b.y + NODE_H;
-                  const bend = Math.max(18, (y1 - y2) / 2);
+                  const y2 = b.y;
+                  const bend = Math.max(18, (y2 - y1) / 2);
                   return (
                     <path
                       key={`${n}-${p.id}`}
-                      d={`M${x1},${y1} C${x1},${y1 - bend} ${x2},${y2 + bend} ${x2},${y2}`}
+                      d={`M${x1},${y1} C${x1},${y1 + bend} ${x2},${y2 - bend} ${x2},${y2}`}
                       className={`plan-edge${picked && (picked === n || picked === p.id) ? " is-lit" : ""}`}
                       markerEnd={`url(#${big ? "plan-arrow-big" : "plan-arrow"})`}
                     />
@@ -1337,7 +1337,7 @@ function PlanMapWindow(props: { plan: PlanStep[]; phase: Lesson["phase"]; canSki
   );
 }
 
-/** Rows by depth: a step sits one row above the deepest step it needs. */
+/** Rows by depth: a step sits one row below the deepest step it needs. */
 function layoutPlan(plan: PlanStep[]) {
   const depth = new Map<string, number>();
   const ids = new Set(plan.map((p) => p.id));
@@ -1363,8 +1363,8 @@ function layoutPlan(plan: PlanStep[]) {
     const rowWidth = row.length * NODE_W + (row.length - 1) * GAP_X;
     const left = (width - rowWidth) / 2;
     row.forEach((id, i) => {
-      // Row 0 (foundations) at the bottom.
-      pos.set(id, { x: left + i * (NODE_W + GAP_X), y: height - 4 - NODE_H - r * (NODE_H + GAP_Y) });
+      // Row 0 (foundations) at the top.
+      pos.set(id, { x: left + i * (NODE_W + GAP_X), y: 4 + r * (NODE_H + GAP_Y) });
     });
   });
   return { width, height, pos };

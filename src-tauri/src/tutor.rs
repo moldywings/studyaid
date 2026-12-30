@@ -20,6 +20,8 @@ use studyaid_core::ai::pricing::{estimate_tokens, Price};
 use studyaid_core::ai::provider::{describe_error, is_retryable, ProviderKind};
 use studyaid_core::ai::tasks::Tier;
 use studyaid_core::knowledge;
+use studyaid_core::review;
+use studyaid_core::srs::Rating;
 use studyaid_core::tutor::{
     self, prompts, tools, Answer, Entry, Lesson, LessonInfo, LessonStats, Next, OutsideCall,
     OutsideReply, Phase, PlanStep, RequestOptions, SideQuestion, Status,
@@ -86,6 +88,10 @@ pub struct LessonView {
     /// The tutor's words so far in the request on its way.
     draft: String,
     practice: bool,
+    /// A review session: how many things it goes over, and how many are
+    /// still to get right.
+    review_total: usize,
+    review_left: usize,
 }
 
 fn view(l: &Lesson, running: bool, draft: &str) -> LessonView {
@@ -101,6 +107,7 @@ fn view(l: &Lesson, running: bool, draft: &str) -> LessonView {
         if let Entry::Problem(p) = e {
             if p.verdict.is_none() {
                 p.solution.clear();
+                p.reviews.clear();
             }
         }
     }
@@ -121,6 +128,8 @@ fn view(l: &Lesson, running: bool, draft: &str) -> LessonView {
         sources: l.sources.clone(),
         draft: draft.to_string(),
         practice: l.practice,
+        review_total: l.review.len(),
+        review_left: l.review_left().len(),
     }
 }
 
@@ -304,6 +313,10 @@ fn maybe_extract(app: &AppHandle, shared: &Shared) {
     }
     let (id, note, topic, text, total) = {
         let Ok(l) = shared.lock() else { return };
+        // A review goes over ideas already recorded, maybe from other topics.
+        if !l.review.is_empty() {
+            return;
+        }
         let (text, total) = l.unextracted();
         let enough = text.len() >= knowledge::EXTRACT_AFTER_CHARS
             || (l.phase == Phase::Done && text.trim().len() > 300);
@@ -838,6 +851,54 @@ pub fn tutor_practice(
     let shared = open(&app, &l.note)?;
     shared.lock().map_err(err)?.status = Status::Working;
     start(&app, shared.clone())?;
+    current_view(&app, &shared)
+}
+
+/// What's waiting to be reviewed, by topic, over the whole library.
+#[tauri::command]
+pub fn review_overview(state: State<AppState>) -> CmdResult<Vec<review::TopicReview>> {
+    crate::with_vault(&state, |v| Ok(v.review_overview(ai::today())))
+}
+
+/// The review session a choice of topics gives.
+#[tauri::command]
+pub fn review_plan(
+    state: State<AppState>,
+    choice: review::ReviewChoice,
+) -> CmdResult<review::ReviewPlan> {
+    crate::with_vault(&state, |v| v.review_plan(&choice, ai::today()))
+}
+
+/// Starts a review session over the items with these ids.
+#[tauri::command]
+pub fn tutor_review(app: AppHandle, topic: String, items: Vec<String>) -> CmdResult<LessonView> {
+    let v = vault(&app)?;
+    let l = v
+        .create_review(&topic, &items, ai::today())
+        .map_err(err)?;
+    let shared = open(&app, &l.note)?;
+    shared.lock().map_err(err)?.status = Status::Working;
+    start(&app, shared.clone())?;
+    current_view(&app, &shared)
+}
+
+/// Changes how well something a problem tested was remembered.
+#[tauri::command]
+pub fn tutor_rate(
+    app: AppHandle,
+    note: String,
+    problem: String,
+    item: String,
+    rating: Rating,
+) -> CmdResult<LessonView> {
+    let shared = open(&app, &note)?;
+    let v = vault(&app)?;
+    {
+        let mut l = shared.lock().map_err(err)?;
+        l.rate(&v, &problem, &item, rating, ai::today())
+            .map_err(err)?;
+        save_and_emit(&app, &l, "");
+    }
     current_view(&app, &shared)
 }
 

@@ -976,3 +976,111 @@ fn every_session_gets_the_grading_standard() {
     let exact = l.request(&RequestOptions { grading: crate::ai::grading::Grading::Exact, ..opts() }).system;
     assert!(exact.contains("asked for exact grading"));
 }
+
+fn problem(id: &str, reviews: &[&str]) -> ConvoResponse {
+    says(
+        vec![call(
+            id,
+            tools::PROBLEM,
+            json!({"mode": "recall", "template": "plain", "ideas": reviews, "reviews": reviews, "prompt": "Q", "answer_kind": "text", "solution": "A"}),
+        )],
+        Stop::ToolUse,
+    )
+}
+
+fn hand_in(l: &mut Lesson, v: &Vault, verdict: &str, missed: &[&str]) {
+    let work = Work {
+        text: "my answer".into(),
+        ..Default::default()
+    };
+    l.submit_work(v, work, None).unwrap();
+    let r = says(
+        vec![call(
+            "x",
+            tools::CONCLUDE,
+            json!({"problem": "", "verdict": verdict, "feedback": "", "missed": missed}),
+        )],
+        Stop::ToolUse,
+    );
+    l.apply(v, r, today());
+}
+
+#[test]
+fn a_review_session_schedules_ideas_and_keeps_prerequisites_first() {
+    use crate::knowledge::{Extracted, Found, Source};
+    let (_t, v) = vault();
+    v.create_topic("", "Math").unwrap();
+    v.set_prerequisites("Physics", &["Math".into()]).unwrap();
+    let mut ids = Vec::new();
+    for (topic, text) in [
+        ("Physics/Motion", "Speed is distance over time."),
+        ("Math", "A slope is rise over run."),
+        ("Physics/Motion", "Acceleration is the change in velocity."),
+    ] {
+        let found = Extracted {
+            propositions: vec![Found {
+                text: text.into(),
+                quote: String::new(),
+                same_as: String::new(),
+            }],
+            chains: vec![],
+        };
+        let from = Source {
+            path: format!("{topic}/Notes.md"),
+            kind: "note".into(),
+            quote: String::new(),
+        };
+        v.add_knowledge(topic, found, &from).unwrap();
+        ids.push(v.knowledge().propositions.last().unwrap().id.clone());
+    }
+    let (speed, slope, accel) = (ids[0].as_str(), ids[1].as_str(), ids[2].as_str());
+    let mut l = v.create_review("", &ids, today()).unwrap();
+    assert!(l.note.contains(" Review "), "{}", l.note);
+    assert_eq!(l.review[0].id, slope);
+    assert!(last_user_text(&l).contains(&format!("[{slope}] A slope is rise over run. (Math; never reviewed)")));
+    assert!(l.request(&opts()).system.contains("# Spaced review"));
+
+    // Physics needs Math, so a problem on speed has to wait.
+    assert_eq!(l.apply(&v, problem("a", &[speed]), today()), Next::Continue);
+    assert!(last_user_text(&l).contains(&format!("Review [{slope}] first")));
+    // An id that isn't recorded is refused too.
+    l.apply(&v, problem("b", &["p-nope"]), today());
+    assert!(last_user_text(&l).contains("Nothing recorded has the id p-nope"));
+
+    assert_eq!(l.apply(&v, problem("c", &[slope]), today()), Next::Wait);
+    // The idea isn't named over the problem: that would give it away.
+    assert!(l.open_problem().unwrap().ideas.is_empty());
+    hand_in(&mut l, &v, "missed", &[]);
+    assert!(last_user_text(&l).contains("needs another go today"));
+    assert_eq!(l.review_left().len(), 3);
+
+    // Once it's been tried, the rest can follow; one of two goes wrong.
+    assert_eq!(l.apply(&v, problem("d", &[speed, accel]), today()), Next::Wait);
+    hand_in(&mut l, &v, "partly", &[accel]);
+    assert!(last_user_text(&l).contains(&format!("[{speed}] comes back in 1 days")));
+    let left: Vec<&str> = l.review_left().iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(left, [slope, accel]);
+
+    // The learner knows better: it was easy. That's said with the next
+    // message, and doesn't make the tutor speak up by itself.
+    l.rate(&v, "p2", speed, Rating::Easy, today()).unwrap();
+    assert_eq!(v.idea_schedules()[speed].interval, 4);
+    let next = l.apply(&v, says(vec![Block::Text { text: "Good.".into() }], Stop::EndTurn), today());
+    assert_eq!(next, Next::Wait);
+    l.reply("Next problem.").unwrap();
+    assert!(last_user_text(&l).contains("easy"));
+
+    // Second tries on what was missed finish the review.
+    l.apply(&v, problem("e", &[slope, accel]), today());
+    hand_in(&mut l, &v, "solved", &[]);
+    assert!(last_user_text(&l).contains("That was everything"));
+    assert!(l.review_left().is_empty());
+
+    // It survives a save, and scrapping it takes every review back.
+    v.save_lesson(&l).unwrap();
+    v.log_lesson(&l, today()).unwrap();
+    let log = fs::read_to_string(v.app_dir().join(LESSONS_LOG)).unwrap();
+    assert!(log.contains("\"topic\":\"Math\"") && log.contains("\"topic\":\"Physics/Motion\""));
+    v.scrap_lesson(&l.note).unwrap();
+    assert!(v.idea_schedules().is_empty());
+}

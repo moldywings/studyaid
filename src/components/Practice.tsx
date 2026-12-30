@@ -3,11 +3,11 @@
 // sandbox), hints, and the solution once the tutor concludes.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { inTauri, tutor } from "../lib/api";
+import { inTauri } from "../lib/api";
+import { formatInterval } from "../lib/format";
 import { parentOf } from "../lib/paths";
-import type { AiStatus, CodeTest, LessonProblem, ProblemWork } from "../lib/types";
+import type { CodeTest, LessonProblem, ProblemWork, Rating } from "../lib/types";
 import runnerPage from "../lib/runner.html?raw";
-import { NotReady } from "./Ai";
 import AttachWork, { type Attached } from "./AttachWork";
 import { useDialogs } from "./Dialogs";
 import Dictate from "./Dictate";
@@ -45,6 +45,57 @@ export interface ProblemProps {
   onSubmit: (work: ProblemWork, drawing: string | null, pictures: string[]) => void;
   onHint: () => void;
   onReply: (text: string) => void;
+  /** In a review session, not free practice. */
+  reviewing: boolean;
+  /** Everything in this review session has been got right. */
+  reviewDone: boolean;
+  onRate: (problem: string, item: string, rating: Rating) => void;
+}
+
+const RATINGS: [Rating, string][] = [
+  ["again", N_("Again")],
+  ["hard", N_("Hard")],
+  ["good", N_("Good")],
+  ["easy", N_("Easy")],
+];
+
+/** When what a problem tested comes back, with ratings to correct it. */
+function ComesBack({ p, busy, onRate }: { p: LessonProblem; busy: boolean; onRate: ProblemProps["onRate"] }) {
+  const rated = (p.reviews ?? []).filter((r) => r.rating);
+  if (!rated.length) return null;
+  return (
+    <div className="review-back">
+      <span className="muted small">{tr("When you'll see it again")}</span>
+      <ul>
+        {rated.map((r) => (
+          <li key={r.id}>
+            <span className="review-back-text">
+              {r.kind === "card" ? "🃏 " : ""}
+              {r.text}
+            </span>
+            {r.early && r.rating !== "again" ? (
+              <span className="muted small">{tr("Not due yet, so it stays at {interval}", { interval: formatInterval(r.days ?? 0) })}</span>
+            ) : (
+              <span className="review-ratings" role="group" aria-label={tr("How well did you remember it?")}>
+                {RATINGS.map(([id, label]) => (
+                  <button
+                    key={id}
+                    className={`small rate-${id}${r.rating === id ? " is-active" : ""}`}
+                    aria-pressed={r.rating === id}
+                    disabled={busy}
+                    title={tr("Change this if it felt easier or harder than your answer shows")}
+                    onClick={() => onRate(p.id, r.id, id)}
+                  >
+                    {tr(label)} <span className="muted">{r.options?.[id] ? formatInterval(r.options[id]) : tr("today")}</span>
+                  </button>
+                ))}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function join(a: string, b: string) {
@@ -153,12 +204,14 @@ export function ProblemCard({ p, note, actions, ...x }: { p: LessonProblem; note
           )}
         </div>
       )}
+      <ComesBack p={p} busy={x.busy} onRate={x.onRate} />
+      {x.offerNext && x.reviewDone && <p className="review-all-done">{tr("✓ That's everything in this review.")}</p>}
       {x.offerNext && (
         <div className="lesson-question-buttons">
-          <button className="primary" disabled={x.busy} onClick={() => x.onReply(tr("Next problem."))}>
-            {tr("Next problem →")}</button>
-          <button className="link" disabled={x.busy} onClick={() => x.onReply(tr("Let's stop here. Sum up how it went."))}>
-            {tr("End practice")}</button>
+          <button className={x.reviewDone ? "" : "primary"} disabled={x.busy} onClick={() => x.onReply(tr("Next problem."))}>
+            {x.reviewDone ? tr("Another problem") : tr("Next problem →")}</button>
+          <button className={x.reviewDone ? "primary" : "link"} disabled={x.busy} onClick={() => x.onReply(tr("Let's stop here. Sum up how it went."))}>
+            {x.reviewDone ? tr("Finish review") : x.reviewing ? tr("End review") : tr("End practice")}</button>
         </div>
       )}
     </div>
@@ -494,104 +547,6 @@ export function CodeBox({
         </div>
       )}
       {runner.element}
-    </div>
-  );
-}
-
-// ---- Starting a session ------------------------------------------------------
-
-export function StartPracticeModal({
-  topic,
-  initialAbout,
-  focus,
-  status,
-  onSetup,
-  onStarted,
-  onClose,
-}: {
-  topic: string;
-  initialAbout?: string;
-  /** Ideas picked in the graph, or misses to work on. */
-  focus?: string[];
-  status: AiStatus | null;
-  onSetup: () => void;
-  onStarted: (note: string) => void;
-  onClose: () => void;
-}) {
-  const d = useDialogs();
-  const name = topic.split("/").pop() ?? topic;
-  const [about, setAbout] = useState(initialAbout ?? "");
-  const [busy, setBusy] = useState(false);
-  const chips = [tr("My weakest ideas in {name}", { name }), tr("A mix of everything in {name}", { name }), tr("Harder problems that put the ideas of {name} together", { name })];
-  const start = async () => {
-    setBusy(true);
-    try {
-      const l = await tutor.practice(topic, about.trim(), focus?.length ? focus : null);
-      onStarted(l.note);
-    } catch (e) {
-      d.toast(e instanceof Error ? e.message : String(e), true);
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal ai-modal start-lesson start-practice" role="dialog" aria-label={tr("Practice with the tutor")}>
-        <div className="modal-header">
-          <h2>{tr("Practice {name}", { name })}</h2>
-          <button className="icon-button" aria-label={tr("Close")} onClick={onClose}>
-            ×
-          </button>
-        </div>
-        {!status?.ready ? (
-          <NotReady status={status} onSetup={onSetup} />
-        ) : (
-          <>
-            <p className="muted small">
-              {tr("The tutor sets problems one at a time, weakest ideas first: recalling an idea from a new cue, telling it apart from a look-alike, then putting several together. Ask for a hint any time; the solution shows when you're done with each one.")}</p>
-            <label className="field">
-              <span>{tr("What would you like to practice?")}</span>
-              <textarea
-                autoFocus
-                rows={2}
-                value={about}
-                placeholder={tr("Leave empty for your weakest ideas in {name}", { name })}
-                onChange={(e) => setAbout(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void start();
-                  }
-                }}
-              />
-            </label>
-            {focus && focus.length > 0 && (
-              <div className="lesson-focus">
-                <span className="muted small">{tr("Working on")}{" "}{focus.length === 1 ? "this" : `these ${focus.length}`}:</span>
-                <ul>
-                  {focus.slice(0, 12).map((f) => (
-                    <li key={f}>{f}</li>
-                  ))}
-                  {focus.length > 12 && <li className="muted">{tr("and {v0} more", { v0: focus.length - 12 })}</li>}
-                </ul>
-              </div>
-            )}
-            <div className="lesson-ideas">
-              {chips.map((c) => (
-                <button key={c} className="chip" onClick={() => setAbout(c)}>
-                  {c}
-                </button>
-              ))}
-            </div>
-            <p className="muted small">{tr("Sessions use your smart model and are saved in this topic's Lessons folder.")}</p>
-            <div className="dialog-buttons">
-              <button onClick={onClose}>{tr("Cancel")}</button>
-              <button className="primary" disabled={busy} onClick={() => void start()}>
-                {busy ? tr("Starting…") : tr("Start practicing")}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
     </div>
   );
 }

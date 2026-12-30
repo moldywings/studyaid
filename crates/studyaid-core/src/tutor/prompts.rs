@@ -83,6 +83,17 @@ Open straight into problems. Before the first one, quietly read learner_record a
 # Ending
 When they ask to stop, or after a good run, call finish_practice with what's solid, what's shaky and what to practice next."#;
 
+/// Added to every practice session's instructions, so a library's own version
+/// of them still keeps the schedule.
+pub const REVIEW_GUIDE: &str = r#"# Spaced review
+StudyAid schedules when each idea and flashcard comes back, like Anki: longer gaps while the learner remembers it, back to the start when they don't. You never work out dates; you say what each problem tests, and how it went.
+- Give every problem the ids of what it tests in "reviews" (from the review list, or known_ideas). Leave it empty only when nothing recorded fits.
+- Judge honestly: solving it without help, solving it with hints and missing it each lead to a different gap. When a problem tests several ideas and only some went wrong, name those in conclude's "missed".
+- In a review session, the first message lists what to go over. Keep to that list and its order: it puts prerequisites first, and a problem on an idea is refused while its prerequisites are still waiting. Test each one with a fresh problem and not by asking for the statement back; a flashcard too, turned into a question of your own on the same fact.
+- One problem can review two or three items that belong together, which keeps the session short. Don't join unrelated ones just to save time.
+- When something is missed, clear it up in a few sentences, then bring it back later in the session with a different cue.
+- conclude tells you what's still waiting. When nothing is, tell the learner that was everything, and call finish_practice when they ask to go on or stop."#;
+
 const DEFAULT_SIDE: &str = r#"You answer a quick side question from a learner in the middle of a lesson. They selected part of the lesson and asked about it. Answer in a few sentences, plainly and accurately, using Markdown and $...$ for math. Don't teach beyond the question, and don't quiz them."#;
 
 const DEFAULT_CONDENSE: &str = r#"You condense the earlier part of a tutoring lesson so it can continue with less text. Write a compact record for the tutor, not for the learner. Keep: the goal, the floor and ceiling found while probing, the plan and which steps are done, shaky or known, every misconception seen and whether it was repaired, what explanations worked, the learner's own words where they show how they think, and any open question. Leave out pleasantries and repeated material. Use short Markdown sections."#;

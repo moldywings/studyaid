@@ -7052,3 +7052,219 @@ h1 .graded-pill {
   margin: 0;
   padding-left: 18px;
 }
+
+/* ---- Reviews that are due ---- */
+:root {
+  --due: #f5c518;
+}
+.due-reminders {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 4px 12px 12px;
+}
+.due-button,
+.due-button:hover:not(:disabled) {
+  background: var(--due);
+  border-color: color-mix(in srgb, var(--due) 80%, #000);
+  color: #2a2100;
+  font-weight: 600;
+  position: relative;
+  box-shadow: 0 0 7px 2px color-mix(in srgb, var(--due) 50%, transparent);
+}
+/* No filter here: it would lift the glow in front of the button. */
+.due-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--due) 88%, #fff);
+}
+/* The glow has two layers: a small steady one all the way around (the button's
+   box-shadow), and soft uneven patches behind it that brighten and fade in
+   place, on two clocks that don't line up. They barely shift (a pixel or two):
+   it should catch the eye, not move about. */
+.due-reminders,
+.action-group {
+  isolation: isolate;
+}
+.due-button::before,
+.due-button::after {
+  --patch: color-mix(in srgb, var(--due) 60%, transparent);
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -9px -8px;
+  pointer-events: none;
+  filter: blur(4px);
+  opacity: 0.5;
+  background: radial-gradient(ellipse 17% 46% at 9% 26%, var(--patch), transparent),
+    radial-gradient(ellipse 24% 40% at 46% 72%, var(--patch), transparent),
+    radial-gradient(ellipse 13% 44% at 71% 24%, var(--patch), transparent),
+    radial-gradient(ellipse 15% 42% at 95% 66%, var(--patch), transparent);
+  animation: due-glow-a 7.3s ease-in-out infinite;
+}
+.due-button::after {
+  background: radial-gradient(ellipse 20% 42% at 27% 24%, var(--patch), transparent),
+    radial-gradient(ellipse 12% 40% at 17% 76%, var(--patch), transparent),
+    radial-gradient(ellipse 22% 44% at 62% 70%, var(--patch), transparent),
+    radial-gradient(ellipse 16% 46% at 86% 28%, var(--patch), transparent);
+  animation: due-glow-b 9.1s ease-in-out infinite;
+}
+.due-button + .due-button::before,
+.due-button + .due-button::after {
+  animation-delay: -3.4s;
+}
+@keyframes due-glow-a {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translate(-1px, 0);
+  }
+  35% {
+    opacity: 0.85;
+    transform: translate(1px, -1px);
+  }
+  60% {
+    opacity: 0.5;
+    transform: translate(1.5px, 0.5px);
+  }
+  80% {
+    opacity: 0.7;
+    transform: translate(0, 1px);
+  }
+}
+@keyframes due-glow-b {
+  0%,
+  100% {
+    opacity: 0.8;
+    transform: translate(1px, 0.5px);
+  }
+  30% {
+    opacity: 0.35;
+    transform: translate(-0.5px, 1px);
+  }
+  55% {
+    opacity: 0.65;
+    transform: translate(-1.5px, -0.5px);
+  }
+  75% {
+    opacity: 0.3;
+    transform: translate(0, -1px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .due-button::before,
+  .due-button::after {
+    animation: none;
+  }
+}
+.due-reminders .due-button {
+  font-size: 12.5px;
+  padding: 5px 9px;
+  text-align: left;
+}
+.due-reminders.is-compact {
+  flex-direction: row;
+  align-self: center;
+  padding: 0 8px 4px 4px;
+}
+.due-reminders.is-compact .due-button {
+  font-size: 12px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+.start-practice .segmented {
+  margin: 0 0 12px;
+}
+.review-scroll {
+  min-height: 0;
+  overflow: auto;
+}
+.review-topics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+  max-height: 190px;
+  overflow: auto;
+}
+.review-topic {
+  color: var(--text);
+}
+.review-topic-name {
+  flex: 1;
+  min-width: 0;
+}
+.review-others summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.review-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 12px 0;
+}
+.review-session-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.review-session ol {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.review-session li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.review-item-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-back {
+  margin-top: 12px;
+}
+.review-back ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.review-back li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 5px 0;
+}
+.review-back-text {
+  flex: 1 1 220px;
+}
+.review-ratings {
+  display: flex;
+  gap: 4px;
+}
+.review-ratings button.is-active {
+  background: var(--bg-active);
+  font-weight: 600;
+}
+.review-ratings button.rate-again.is-active {
+  background: color-mix(in srgb, var(--danger) 25%, transparent);
+}
+.review-ratings button.rate-hard.is-active {
+  background: color-mix(in srgb, var(--warning) 25%, transparent);
+}
+.review-ratings button.rate-good.is-active {
+  background: color-mix(in srgb, var(--success) 25%, transparent);
+}
+.review-ratings button.rate-easy.is-active {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.review-all-done {
+  margin: 12px 0 0;
+  color: var(--success);
+}

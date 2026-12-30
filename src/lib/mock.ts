@@ -266,7 +266,7 @@ function seed() {
   );
   put("Programming/Programming.md", "# Programming\n");
   put("Programming/Python/Python.md", "# Python\n\nLists, loops, functions and strings in Python 3.\n\n```python\ndef greet(name):\n    return f\"Hello, {name}!\"\n```\n");
-  card("Math/Calculus 1", "power-rule", "What is $\\frac{d}{dx} x^n$?", "$n x^{n-1}$");
+  card("Math/Calculus 1", "power-rule", "What is $\\frac{d}{dx} x^n$?", "$n x^{n-1}$", `due: ${today()}\n`);
 }
 seed();
 
@@ -1745,7 +1745,15 @@ const tutor = tutorCommands(fail, (topic) => dirs.has(topic), (topic) => {
   }
   for (const m of out) if (m.kind === "pdf") m.group = mockKind(m.path);
   return out;
-}, (path, bytes) => put(path, bytes));
+}, (path, bytes) => put(path, bytes), {
+  step: review,
+  dueCards: () =>
+    cardsUnder("", true)
+      .filter((c) => c.schedule.due && c.schedule.due <= today())
+      .map((c) => ({ id: `k-${c.id}`, kind: "card" as const, topic: c.topic, text: c.front, answer: c.back, path: c.path, from: `${c.topic}/Cards`, due: c.schedule.due, after: [] })),
+  rateCard: (path, r) => void commands.review_card({ path, rating: r }),
+  needs: (topic) => G.chain(gfs, topic, true).map((s) => s.topic),
+});
 
 const projects = projectCommands({
   files,

@@ -38,6 +38,9 @@ import type {
   QuestionInput,
   QuestionKind,
   Rating,
+  ReviewChoice,
+  ReviewPlan,
+  TopicReview,
   Response,
   Settings,
   Startup,
@@ -382,6 +385,12 @@ export const tutor = {
   demoProblem: (note: string, id: string, problem: string) => call<Lesson>("tutor_demo_problem", { note, id, problem }),
   /** A practice session: problems on `about` (the weakest ideas when empty). */
   practice: (topic: string, about: string, focus: string[] | null = null) => call<Lesson>("tutor_practice", { topic, about, focus }),
+  /** What's waiting to be reviewed, by topic, over the whole library. */
+  reviewOverview: () => call<TopicReview[]>("review_overview"),
+  reviewPlan: (choice: ReviewChoice) => call<ReviewPlan>("review_plan", { choice }),
+  /** A review session over these items; no topic files it around what it covers. */
+  review: (topic: string, items: string[]) => call<Lesson>("tutor_review", { topic, items }),
+  rate: (note: string, problem: string, item: string, rating: Rating) => call<Lesson>("tutor_rate", { note, problem, item, rating }),
   hint: (note: string) => call<Lesson>("tutor_hint", { note }),
   /** Work on the open problem; `drawing` is a base64 PNG. */
   submitWork: (note: string, work: ProblemWork, drawing: string | null = null, pictures: string[] = []) =>

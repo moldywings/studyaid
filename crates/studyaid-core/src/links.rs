@@ -260,7 +260,7 @@ impl Prereqs {
     }
 
     /// A topic's own prerequisites and those of the topics it's in.
-    fn own_and_inherited(&self, topic: &str) -> Vec<String> {
+    pub(crate) fn own_and_inherited(&self, topic: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for t in std::iter::once(topic).chain(ancestors(topic)) {
             for p in self.own.get(t).into_iter().flatten() {

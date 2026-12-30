@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ResizeHandle from "./ResizeHandle";
-import { ai, api, dialogs, inTauri, tutor } from "../lib/api";
+import { ai, api, dialogs, inTauri, onEvent, tutor } from "../lib/api";
 import { baseName, extOf, movePath, parentOf, stripExt } from "../lib/paths";
-import type { AiStatus, Settings, TreeNode, VaultInfo } from "../lib/types";
+import type { AiStatus, Settings, TopicReview, TreeNode, VaultInfo } from "../lib/types";
 import { ExplainModal, GenerateCardsModal, GenerateQuestionsModal, type ExplainRequest, type GenerateRequest } from "./Ai";
 import { LeaveQuizDialog, QuestionEditor, QuizView, type QuestionDraft } from "./Questions";
 import { ProjectBuilder, ProjectView } from "./Projects";
@@ -34,7 +34,7 @@ import { importOffice, OFFICE_TYPES } from "../lib/office";
 import CardEditor, { type CardDraft } from "./CardEditor";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import LessonView, { StartLessonModal } from "./LessonView";
-import { StartPracticeModal } from "./Practice";
+import { DueReminders, StartReviewModal } from "./Review";
 import { useRenderPages } from "./LessonVisuals";
 import IdeasView from "./IdeasView";
 import { addTab, dropPages, followMoves, goTo, goToVisit, pagesIn, samePage, shows, staysInTab, step, type Page, type Tab } from "../lib/tabs";
@@ -112,7 +112,10 @@ export interface WorkspaceActions {
   learn(topic: string, opts?: { goal?: string; focus?: string[] }): void;
   /** The ideas taught in a topic, and their chains. */
   ideasView(topic: string): void;
-  /** A practice session with the tutor (asks what to practice). */
+  /** What's due for review, by topic. */
+  reviews: TopicReview[];
+  /** A review or practice session with the tutor (asks what to cover; ""
+   *  offers everything due in the library). */
   practiceWithTutor(topic: string, opts?: { about?: string; focus?: string[] }): void;
   /** A topic's prerequisites laid out from foundations to advanced. */
   /** "inside" maps the topics in it and how they connect. */
@@ -216,7 +219,7 @@ function tabTitle(tab: Page): string {
     case "lesson":
       {
         const name = stripExt(baseName(tab.path)).replace(/^\d{4}-\d{2}-\d{2} /, "");
-        return name.startsWith("Practice ") ? `🎯 ${name.slice(9)}` : `🎓 ${name}`;
+        return name.startsWith("Practice ") ? `🎯 ${name.slice(9)}` : name.startsWith("Review ") ? `🔁 ${name.slice(7)}` : `🎓 ${name}`;
       }
     case "note":
       return stripExt(baseName(tab.path));
@@ -248,6 +251,27 @@ export default function Workspace({
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
+  const [reviews, setReviews] = useState<TopicReview[]>([]);
+  // What's due changes as things are reviewed, and when a new day starts.
+  useEffect(() => {
+    let timer = 0;
+    let live = true;
+    const load = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => tutor.reviewOverview().then((r) => live && setReviews(r), () => {}), 300);
+    };
+    load();
+    const offs = [onEvent("lesson-updated", load), onEvent("knowledge-updated", load)];
+    const hourly = window.setInterval(load, 30 * 60_000);
+    window.addEventListener("focus", load);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      window.clearInterval(hourly);
+      window.removeEventListener("focus", load);
+      offs.forEach((off) => off());
+    };
+  }, [version]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
@@ -509,6 +533,7 @@ export default function Workspace({
 
   const actions: WorkspaceActions = {
     version,
+    reviews,
     refresh,
     open,
     async openLink(target, from) {
@@ -994,6 +1019,7 @@ export default function Workspace({
           >
             ☰
           </button>
+          {!sidebarOpen && <DueReminders actions={actions} compact />}
           <div className="tab-history">
             <button className="icon-button" disabled={!body?.back.length} title={IS_MAC ? tr("Back (Cmd+[)") : tr("Back (Alt+Left)")} onClick={() => go("back")}>
               ←
@@ -1057,7 +1083,8 @@ export default function Workspace({
               key={`${scrollKey}:${body.path}`}
               topic={body.path}
               mode={body.kind}
-              newLimit={settings.newCardsPerSession}
+              // The whole library's session is only for what's due.
+              newLimit={body.path ? settings.newCardsPerSession : 0}
               actions={actions}
             />
           )}
@@ -1179,7 +1206,8 @@ export default function Workspace({
         />
       )}
       {practiceReq && (
-        <StartPracticeModal
+        <StartReviewModal
+          actions={actions}
           topic={practiceReq.topic}
           initialAbout={practiceReq.about}
           focus={practiceReq.focus}

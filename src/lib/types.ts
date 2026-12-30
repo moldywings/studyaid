@@ -756,6 +756,63 @@ export interface LessonProblem {
   hints: number;
   verdict: "solved" | "partly" | "missed" | "gave_up" | null;
   feedback: string;
+  /** The recorded ideas and flashcards it tests, and when they come back. */
+  reviews?: Reviewed[];
+}
+
+/** Something a review session goes over. */
+export interface ReviewItem {
+  id: string;
+  kind: "idea" | "card";
+  topic: string;
+  /** The idea, or the card's front. */
+  text: string;
+  answer: string;
+  path: string;
+  /** The lesson, note or topic it came from. */
+  from: string;
+  due: string | null;
+  /** Items to review before this one (from prerequisite topics). */
+  after: string[];
+}
+
+/** An item a problem tested; rated once the problem is concluded. */
+export interface Reviewed {
+  id: string;
+  kind: "idea" | "card";
+  topic: string;
+  text: string;
+  path: string;
+  rating: Rating | null;
+  /** Days until it comes back. */
+  days: number | null;
+  /** It wasn't due yet, so a right answer changed nothing. */
+  early: boolean;
+  /** Days until it would come back for each rating. */
+  options: Record<Rating, number> | null;
+}
+
+/** What's waiting to be reviewed in one topic, without its subtopics. */
+export interface TopicReview {
+  topic: string;
+  due: number;
+  fresh: number;
+  cards: number;
+  next: string | null;
+}
+
+export interface ReviewChoice {
+  topics: string[];
+  exclude: string[];
+  size: number;
+  cards: boolean;
+}
+
+export interface ReviewPlan {
+  items: ReviewItem[];
+  due: number;
+  fresh: number;
+  sources: number;
 }
 
 /** Part of an image, as fractions of its size. */
@@ -860,6 +917,9 @@ export interface Lesson {
   draft: string;
   /** A practice session rather than a lesson. */
   practice: boolean;
+  /** A review session: how much it goes over, and how much is still to get right. */
+  reviewTotal: number;
+  reviewLeft: number;
 }
 
 export interface Material {

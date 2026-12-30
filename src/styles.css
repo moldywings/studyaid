@@ -7069,10 +7069,54 @@ h1 .graded-pill {
   border-color: color-mix(in srgb, var(--due) 80%, #000);
   color: #2a2100;
   font-weight: 600;
-  box-shadow: 0 0 12px 1px color-mix(in srgb, var(--due) 40%, transparent);
+  position: relative;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--due) 25%, transparent);
 }
+/* No filter here: it would lift the glow in front of the button. */
 .due-button:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: color-mix(in srgb, var(--due) 88%, #fff);
+}
+/* The glow: two rows of soft humps behind the button that drift past each
+   other, so its edge ripples. Only transforms move, which costs next to
+   nothing while it runs. */
+.due-reminders,
+.action-group {
+  isolation: isolate;
+}
+.due-button::before,
+.due-button::after {
+  --hump: color-mix(in srgb, var(--due) 45%, transparent);
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -9px -8px;
+  pointer-events: none;
+  filter: blur(4px);
+  background:
+    radial-gradient(ellipse 15% 50% at 15% 50%, var(--hump) 40%, transparent),
+    radial-gradient(ellipse 15% 50% at 50% 50%, var(--hump) 40%, transparent),
+    radial-gradient(ellipse 15% 50% at 85% 50%, var(--hump) 40%, transparent);
+  animation: due-wave 5s ease-in-out infinite alternate;
+}
+.due-button::after {
+  background:
+    radial-gradient(ellipse 15% 50% at 32% 50%, var(--hump) 40%, transparent),
+    radial-gradient(ellipse 15% 50% at 68% 50%, var(--hump) 40%, transparent);
+  animation: due-wave 3.7s ease-in-out infinite alternate-reverse;
+}
+@keyframes due-wave {
+  from {
+    transform: translateX(-5%) scaleY(0.82);
+  }
+  to {
+    transform: translateX(5%) scaleY(1.08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .due-button::before,
+  .due-button::after {
+    animation: none;
+  }
 }
 .due-reminders .due-button {
   font-size: 12.5px;

@@ -41,14 +41,14 @@ export function DueReminders({ actions, compact }: { actions: WorkspaceActions; 
   const ideas = plural(due.ideas, "{n} idea to review", "{n} ideas to review");
   return (
     <div className={`due-reminders${compact ? " is-compact" : ""}`} role="status">
-      {due.cards > 0 && (
-        <button className="due-button" data-nav aria-label={cards} title={`${cards}. ${tr("This stays here until you've reviewed them.")}`} onClick={() => actions.study("")}>
-          <span aria-hidden>⚠</span> {compact ? `🃏 ${due.cards}` : cards}
-        </button>
-      )}
       {due.ideas > 0 && (
         <button className="due-button" aria-label={ideas} title={`${ideas}. ${tr("This stays here until you've reviewed them.")}`} onClick={() => actions.practiceWithTutor("")}>
           <span aria-hidden>⚠</span> {compact ? `✦ ${due.ideas}` : ideas}
+        </button>
+      )}
+      {due.cards > 0 && (
+        <button className="due-button" data-nav aria-label={cards} title={`${cards}. ${tr("This stays here until you've reviewed them.")}`} onClick={() => actions.study("")}>
+          <span aria-hidden>⚠</span> {compact ? `🃏 ${due.cards}` : cards}
         </button>
       )}
     </div>

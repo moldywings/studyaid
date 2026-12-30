@@ -7060,8 +7060,8 @@ h1 .graded-pill {
 .due-reminders {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 0 10px 8px;
+  gap: 9px;
+  padding: 4px 12px 12px;
 }
 .due-button,
 .due-button:hover:not(:disabled) {
@@ -7069,6 +7069,7 @@ h1 .graded-pill {
   border-color: color-mix(in srgb, var(--due) 80%, #000);
   color: #2a2100;
   font-weight: 600;
+  box-shadow: 0 0 12px 1px color-mix(in srgb, var(--due) 40%, transparent);
 }
 .due-button:hover:not(:disabled) {
   filter: brightness(1.08);
@@ -7081,7 +7082,7 @@ h1 .graded-pill {
 .due-reminders.is-compact {
   flex-direction: row;
   align-self: center;
-  padding: 0 6px 4px 0;
+  padding: 0 8px 4px 4px;
 }
 .due-reminders.is-compact .due-button {
   font-size: 12px;

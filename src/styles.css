@@ -7052,3 +7052,137 @@ h1 .graded-pill {
   margin: 0;
   padding-left: 18px;
 }
+
+/* ---- Reviews that are due ---- */
+:root {
+  --due: #f5c518;
+}
+.due-reminders {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 10px 8px;
+}
+.due-button,
+.due-button:hover:not(:disabled) {
+  background: var(--due);
+  border-color: color-mix(in srgb, var(--due) 80%, #000);
+  color: #2a2100;
+  font-weight: 600;
+}
+.due-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.due-reminders .due-button {
+  font-size: 12.5px;
+  padding: 5px 9px;
+  text-align: left;
+}
+.due-reminders.is-compact {
+  flex-direction: row;
+  align-self: center;
+  padding: 0 6px 4px 0;
+}
+.due-reminders.is-compact .due-button {
+  font-size: 12px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+.start-practice .segmented {
+  margin: 0 0 12px;
+}
+.review-scroll {
+  min-height: 0;
+  overflow: auto;
+}
+.review-topics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+  max-height: 190px;
+  overflow: auto;
+}
+.review-topic {
+  color: var(--text);
+}
+.review-topic-name {
+  flex: 1;
+  min-width: 0;
+}
+.review-others summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.review-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 12px 0;
+}
+.review-session-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.review-session ol {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.review-session li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.review-item-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-back {
+  margin-top: 12px;
+}
+.review-back ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.review-back li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 5px 0;
+}
+.review-back-text {
+  flex: 1 1 220px;
+}
+.review-ratings {
+  display: flex;
+  gap: 4px;
+}
+.review-ratings button.is-active {
+  background: var(--bg-active);
+  font-weight: 600;
+}
+.review-ratings button.rate-again.is-active {
+  background: color-mix(in srgb, var(--danger) 25%, transparent);
+}
+.review-ratings button.rate-hard.is-active {
+  background: color-mix(in srgb, var(--warning) 25%, transparent);
+}
+.review-ratings button.rate-good.is-active {
+  background: color-mix(in srgb, var(--success) 25%, transparent);
+}
+.review-ratings button.rate-easy.is-active {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.review-all-done {
+  margin: 12px 0 0;
+  color: var(--success);
+}

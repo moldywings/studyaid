@@ -3,12 +3,14 @@
 // (and tested) without a model. Nothing here is used by the desktop app.
 
 import * as Q from "./mockQuestions";
-import type { Knowledge, KnowledgeAdded, KnowledgeSource, Lesson, ProblemWork, LessonAnswer, LessonEntry, LessonInfo, LessonQuestion, Material, PlanStep, TutorPrompt } from "./types";
+import type { Knowledge, KnowledgeAdded, KnowledgeSource, Lesson, ProblemWork, LessonAnswer, LessonEntry, LessonInfo, LessonQuestion, Material, PlanStep, TutorPrompt, Rating, Reviewed, ReviewChoice, ReviewItem, ReviewPlan, Schedule, TopicReview } from "./types";
 
 type Fail = (msg: string) => never;
 
 interface Mock {
   lesson: Lesson;
+  /** A review session's items. */
+  review?: ReviewItem[];
   created: string;
   /** Which scripted turn comes next. */
   turn: number;
@@ -83,6 +85,72 @@ function addIdeas(topic: string, path: string, kind: KnowledgeSource["kind"], te
   return { propositions: added, merged, chains };
 }
 
+// ---- Spaced review in the preview ----
+
+/** What the review needs from the rest of the preview. */
+export interface ReviewHooks {
+  step: (s: Schedule, r: Rating) => Schedule;
+  dueCards: () => ReviewItem[];
+  rateCard: (path: string, r: Rating) => void;
+  /** The topics a topic needs, near and far. */
+  needs: (topic: string) => string[];
+}
+let hooks: ReviewHooks;
+const NEW: Schedule = { due: null, interval: 0, ease: 2.5, reps: 0, lapses: 0, last_reviewed: null };
+const schedules = new Map<string, Schedule>();
+const dayFrom = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+
+function seedReviews() {
+  const add = (topic: string, lesson: string, due: number, texts: string[]) =>
+    texts.forEach((text) => {
+      const id = `p${nextIdea++}`;
+      known.propositions.push({ id, text, topic, sources: [{ path: `${topic}/Lessons/${lesson}.md`, kind: "lesson", quote: "" }], created: new Date().toISOString() });
+      schedules.set(id, { ...NEW, due: dayFrom(due), interval: 3, reps: 2, last_reviewed: dayFrom(due - 3) });
+    });
+  add("Math/Calculus 2", "Integrals", -6, ["An integral adds up a rate of change over an interval.", "The fundamental theorem says integration undoes differentiation.", "Substitution reverses the chain rule."]);
+  add("Math/Calculus 1", "Derivatives", -2, ["A derivative is the slope of the tangent line at a point.", "The chain rule multiplies the outer derivative by the inner one."]);
+  add("Biology/Cell Biology", "Mitosis", -4, ["In metaphase, chromosomes line up at the cell's equator.", "In anaphase, sister chromatids are pulled apart.", "Cytokinesis splits the cytoplasm into two cells."]);
+  add("Biology/Cell Biology", "Organelles", -1, ["Mitochondria turn glucose into ATP.", "Ribosomes build proteins from messenger RNA."]);
+}
+
+function pool(cards: boolean): ReviewItem[] {
+  return [
+    ...known.propositions.map((p): ReviewItem => ({ id: p.id, kind: "idea", topic: p.topic, text: p.text, answer: "", path: "", from: p.sources[0]?.path ?? "", due: schedules.get(p.id)?.due ?? null, after: [] })),
+    ...(cards ? hooks.dueCards() : []),
+  ];
+}
+
+function inOrder(items: ReviewItem[]): ReviewItem[] {
+  const first = (a: string, b: string) => hooks.needs(b).some((n) => within(a, n));
+  const topics = [...new Set(items.map((i) => i.topic))];
+  const level = (t: string): number => Math.max(0, ...topics.filter((o) => o !== t && first(o, t)).map((o) => 1 + level(o)));
+  const sorted = [...items].sort((a, b) => level(a.topic) - level(b.topic));
+  return sorted.map((i, n) => ({ ...i, after: sorted.slice(0, n).filter((o) => first(o.topic, i.topic)).map((o) => o.id) }));
+}
+
+function takeTurns(items: ReviewItem[], size: number): ReviewItem[] {
+  const groups = new Map<string, ReviewItem[]>();
+  for (const i of items) groups.set(i.from, [...(groups.get(i.from) ?? []), i]);
+  const out: ReviewItem[] = [];
+  for (let n = 0; out.length < Math.min(size, items.length); n++) for (const g of groups.values()) if (g[n] && out.length < size) out.push(g[n]);
+  return out;
+}
+
+const reviewLeft = (m: Mock) => {
+  const last = new Map<string, Rating>();
+  for (const p of problemsOf(m)) for (const r of p.reviews ?? []) if (r.rating) last.set(r.id, r.rating);
+  return (m.review ?? []).filter((i) => (last.get(i.id) ?? "again") === "again");
+};
+
+function rate(r: Reviewed, before: Schedule, rating: Rating) {
+  const gap = (x: Rating) => hooks.step(before, x).interval;
+  const next = hooks.step(before, rating);
+  if (r.kind === "idea") schedules.set(r.id, next);
+  else hooks.rateCard(r.path, rating);
+  Object.assign(r, { rating, days: next.interval, options: { again: gap("again"), hard: gap("hard"), good: gap("good"), easy: gap("easy") } });
+}
+const befores = new Map<Reviewed, Schedule>();
+
 const within = (inner: string, outer: string) => inner === outer || inner.startsWith(`${outer}/`);
 let nextId = 1;
 
@@ -113,14 +181,17 @@ function emit(name: string, detail: unknown) {
 
 /** What the window sees: no committed answers for an open question. */
 function view(m: Mock): Lesson {
-  const l = structuredClone(m.lesson);
+  const l = structuredClone({ ...m.lesson, reviewLeft: reviewLeft(m).length });
   for (const e of l.transcript) {
     if (e.type === "question" && !e.answer) {
       e.correct = null;
       e.modelAnswer = "";
       e.why = "";
     }
-    if (e.type === "problem" && !e.verdict) e.solution = "";
+    if (e.type === "problem" && !e.verdict) {
+      e.solution = "";
+      e.reviews = [];
+    }
   }
   return l;
 }
@@ -183,7 +254,9 @@ function openProblem(m: Mock): Problem | null {
 
 function setProblem(m: Mock) {
   const n = problemsOf(m).length;
-  const next = PROBLEMS[n % PROBLEMS.length];
+  let next = PROBLEMS[n % PROBLEMS.length];
+  const item = reviewLeft(m)[0];
+  if (item) next = { ...next, ideas: [], reviews: [{ id: item.id, kind: item.kind, topic: item.topic, text: item.text, path: item.path, rating: null, days: null, early: false, options: null }] };
   m.lesson.transcript.push({ ...structuredClone(next), id: `p${n + 1}`, call: `call${nextId++}`, work: [], hints: 0, verdict: null, feedback: "" });
 }
 
@@ -192,6 +265,11 @@ function conclude(m: Mock, verdict: NonNullable<Problem["verdict"]>, feedback: s
   if (p) {
     p.verdict = verdict;
     p.feedback = feedback;
+    for (const r of p.reviews ?? []) {
+      const before = schedules.get(r.id) ?? NEW;
+      befores.set(r, before);
+      rate(r, before, verdict === "solved" ? (p.hints || p.work.length > 1 ? "hard" : "good") : "again");
+    }
   }
 }
 
@@ -536,9 +614,12 @@ export function tutorCommands(
   fail: Fail,
   exists: (topic: string) => boolean,
   material: (topic: string) => Material[],
-  put: (path: string, bytes: Uint8Array) => void = () => {},
+  put: (path: string, bytes: Uint8Array) => void,
+  reviewHooks: ReviewHooks,
 ): Record<string, (a: any) => unknown> {
   store = put;
+  hooks = reviewHooks;
+  seedReviews();
   return {
     tutor_rendered: ({ request, png }: { request: string; png: string | null }) => {
       renders.get(request)?.(png);
@@ -583,10 +664,82 @@ export function tutorCommands(
           stats: { usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, costMicros: 0, calls: 0, context: 0, contextLimit: 200000, condensed: 0 },
           draft: "",
           practice: true,
+          reviewTotal: 0,
+          reviewLeft: 0,
         },
       };
       lessons.set(note, m);
       practiceStep(m, "Let's start with recall.", () => setProblem(m));
+      return view(m);
+    },
+    review_overview: (): TopicReview[] => {
+      const out = new Map<string, TopicReview>();
+      const now = dayFrom(0);
+      for (const i of pool(true)) {
+        const t = out.get(i.topic) ?? { topic: i.topic, due: 0, fresh: 0, cards: 0, next: null };
+        out.set(i.topic, t);
+        if (i.kind === "card") t.cards++;
+        else if (!i.due) t.fresh++;
+        else if (i.due <= now) t.due++;
+        else if (!t.next || i.due < t.next) t.next = i.due;
+      }
+      return [...out.values()].sort((a, b) => a.topic.localeCompare(b.topic));
+    },
+    review_plan: ({ choice }: { choice: ReviewChoice }): ReviewPlan => {
+      const all = pool(choice.cards).filter((i) => choice.topics.includes(i.topic) && !choice.exclude.includes(i.id));
+      const due = all.filter((i) => i.due && i.due <= dayFrom(0)).sort((a, b) => a.due!.localeCompare(b.due!));
+      const fresh = all.filter((i) => !i.due);
+      const items = takeTurns(inOrder(due), choice.size);
+      items.push(...takeTurns(inOrder(fresh), choice.size - items.length));
+      return { items: inOrder(items), due: due.length, fresh: fresh.length, sources: new Set(items.map((i) => i.from)).size };
+    },
+    tutor_review: ({ topic, items }: { topic: string; items: string[] }) => {
+      const all = new Map(pool(true).map((i) => [i.id, i]));
+      const review = inOrder(items.map((id) => all.get(id)).filter((i): i is ReviewItem => !!i));
+      if (!review.length) fail("There's nothing to review there.");
+      const names = [...new Set(review.map((i) => i.topic.split("/").pop()!))];
+      const label = names.length > 2 ? `${names[0]}, ${names[1]} and ${names.length - 2} more` : names.join(" and ");
+      const home = topic || review[0].topic.split("/")[0];
+      const note = `${home}/Lessons/${dayFrom(0)} Review ${label}${lessons.size ? ` ${lessons.size + 1}` : ""}.md`;
+      const m: Mock = {
+        created: new Date().toISOString(),
+        turn: 0,
+        timers: [],
+        review,
+        lesson: {
+          id: `mock${nextId++}`,
+          note,
+          topic: home,
+          goal: `What's due in ${label}`,
+          phase: "practice",
+          status: { kind: "working" },
+          running: true,
+          transcript: [
+            { type: "learner", text: `What's due in ${label}` },
+            { type: "divider", text: "Review" },
+          ],
+          plan: [],
+          sideQuestions: [],
+          steers: [],
+          summary: "",
+          sources: [],
+          stats: { usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, costMicros: 0, calls: 0, context: 0, contextLimit: 200000, condensed: 0 },
+          draft: "",
+          practice: true,
+          reviewTotal: review.length,
+          reviewLeft: review.length,
+        },
+      };
+      lessons.set(note, m);
+      practiceStep(m, "Prerequisites first.", () => setProblem(m));
+      return view(m);
+    },
+    tutor_rate: ({ note, problem, item, rating }: { note: string; problem: string; item: string; rating: Rating }) => {
+      const m = find(note, fail);
+      const r = problemsOf(m).find((p) => p.id === problem)?.reviews?.find((x) => x.id === item);
+      if (!r?.rating) fail("That hasn't been reviewed yet.");
+      rate(r, befores.get(r) ?? NEW, rating);
+      update(m);
       return view(m);
     },
     service_keys: () =>
@@ -705,6 +858,8 @@ export function tutorCommands(
           summary: "",
           sources: sources ?? material(topic).map((x) => (x.range ? `${x.path}#page=${x.range}` : x.path)),
           practice: false,
+          reviewTotal: 0,
+          reviewLeft: 0,
           stats: { usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, costMicros: 0, calls: 0, context: 0, contextLimit: 200000, condensed: 0 },
           draft: "",
         },

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { AiStatus, TreeNode, VaultInfo } from "../lib/types";
 import { isInside, parentOf, stripExt } from "../lib/paths";
+import { DueReminders } from "./Review";
 import type { WorkspaceActions } from "./Workspace";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { SpendingBar } from "./Ai";
@@ -487,6 +488,7 @@ export default function Sidebar({
         <button data-nav onClick={() => actions.graph()} title={tr("See how your topics connect (Ctrl+G)")}>
           {tr("⬡ Graph")}</button>
       </div>
+      <DueReminders actions={actions} />
       <nav
         ref={navRef}
         className={`sidebar-tree${dragging ? " is-dragging" : ""}${dragging?.drop?.zone === "end" ? " drop-end" : ""}`}

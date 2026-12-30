@@ -6,6 +6,7 @@ import { useDialogs } from "./Dialogs";
 import NoteView from "./NoteView";
 import CardList from "./CardList";
 import { QuestionList } from "./Questions";
+import { dueIn } from "./Review";
 import type { WorkspaceActions } from "./Workspace";
 import { TopicLinksBar } from "./PrereqView";
 import { LinkPagesModal } from "./LinkPages";
@@ -61,6 +62,7 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
   const files = node.children.filter((c) => c.kind !== "topic");
   const anyPdf = hasPdf(tree);
   const crumbs = topic.split("/");
+  const due = dueIn(actions.reviews, topic);
   const toStudy = summary ? summary.due + Math.min(summary.new, 9999) : 0;
 
   return (
@@ -105,8 +107,13 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
                 title={tr("Learn with the tutor: it finds out what you know, then teaches the shortest route to your goal")}
               >
                 {tr("✦ Learn")}</button>
-              <button onClick={() => actions.practiceWithTutor(topic)} title={tr("Practice problems with the tutor, weakest ideas first")}>
-                {tr("✦ Practice")}</button>
+              <button
+                className={due.ideas ? "due-button" : ""}
+                onClick={() => actions.practiceWithTutor(topic)}
+                title={tr("Go over what the tutor taught you just as you're about to forget it, or practice anything in this topic")}
+              >
+                {due.ideas ? tr("⚠ Review ({n} due)", { n: due.ideas }) : tr("✦ Review")}
+              </button>
               <button data-nav onClick={() => actions.ideasView(topic)} title={tr("The ideas taught in this topic and how they connect")}>
                 {tr("💡 Ideas")}</button>
             </div>
@@ -115,8 +122,8 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
             <h3 className="action-group-title">{tr("Flashcards")}</h3>
             <div className="topic-actions">
               {toStudy > 0 || !summary?.total ? (
-                <button className="primary" disabled={!toStudy} data-nav onClick={() => actions.study(topic)} title={tr("Review the flashcards that are due. Once you're done you can practice all of them.")}>
-                  {toStudy > 0 ? tr("Study ({due} due, {new} new)", { due: summary!.due, new: summary!.new }) : tr("Study")}
+                <button className={summary?.due ? "due-button" : "primary"} disabled={!toStudy} data-nav onClick={() => actions.study(topic)} title={tr("Review the flashcards that are due. Once you're done you can practice all of them.")}>
+                  {summary?.due ? "⚠ " : ""}{toStudy > 0 ? tr("Study ({due} due, {new} new)", { due: summary!.due, new: summary!.new }) : tr("Study")}
                 </button>
               ) : (
                 <button className="primary" data-nav onClick={() => actions.practice(topic)} title={tr("Nothing is due, so go through every card in this topic. Your study schedule isn't changed.")}>
@@ -126,8 +133,8 @@ export default function TopicView({ topic, tree, actions }: { topic: string; tre
               <button onClick={() => actions.editCard({ topic })}>{tr("Add card")}</button>
             </div>
           </section>
-          <section className="action-group" aria-label={tr("Review")}>
-            <h3 className="action-group-title">{tr("Review")}</h3>
+          <section className="action-group" aria-label={tr("Self-test")}>
+            <h3 className="action-group-title">{tr("Self-test")}</h3>
             <div className="topic-actions">
               <button
                 disabled={!questionCount}

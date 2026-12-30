@@ -78,7 +78,7 @@ pub struct DeckSummary {
 }
 
 /// Days until a card comes back for each answer.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReviewPreview {
     pub again: u32,
     pub hard: u32,
@@ -290,6 +290,53 @@ impl Vault {
         write_atomic(&self.abs(path)?, doc.to_markdown().as_bytes())?;
         self.log_review(&card, rating, &next, today)?;
         self.read_card(path)
+    }
+
+    /// Moves a card to `next` after a review with the tutor. `by` says which
+    /// lesson and problem it was, so it can be taken back.
+    pub(crate) fn review_card_as(
+        &self,
+        path: &str,
+        rating: Rating,
+        next: &Schedule,
+        today: NaiveDate,
+        by: &str,
+    ) -> Result<()> {
+        let card = self.read_card(path)?;
+        self.set_schedule(path, next)?;
+        self.append_log(&serde_json::json!({
+            "at": chrono::Local::now().to_rfc3339(),
+            "date": today,
+            "card": card.id,
+            "path": card.path,
+            "topic": card.topic,
+            "rating": rating,
+            "interval": next.interval,
+            "tutor": by,
+        }))
+    }
+
+    /// Takes back a review made with [`Vault::review_card_as`].
+    pub(crate) fn undo_card_review(&self, path: &str, before: &Schedule, by: &str) -> Result<()> {
+        let id = self.read_card(path)?.id;
+        self.set_schedule(path, before)?;
+        let log = self.app_dir().join("reviews.jsonl");
+        let text = fs::read_to_string(&log).at(&log)?;
+        let kept: String = text
+            .lines()
+            .filter(|l| {
+                serde_json::from_str::<serde_json::Value>(l)
+                    .map_or(true, |x| x["tutor"] != by || x["card"] != id.as_str())
+            })
+            .map(|l| format!("{l}\n"))
+            .collect();
+        write_atomic(&log, kept.as_bytes())
+    }
+
+    fn set_schedule(&self, path: &str, s: &Schedule) -> Result<()> {
+        let mut doc = Document::parse(&self.read_text(path)?)?;
+        write_schedule(&mut doc, s);
+        write_atomic(&self.abs(path)?, doc.to_markdown().as_bytes())
     }
 
     /// The interval in days each answer button would give, for the labels

@@ -554,7 +554,27 @@ or work. `Lesson::submit_work` takes the text, code and test results, and a draw
 reveals the solution; `finish_practice` is refused while a problem is open. Next problem and End practice are
 messages from the learner. Starting points: the topic page, a weak area (its most-missed items, with why marks were
 lost), an exam's misses (their prompts), ideas ticked on the Ideas page, and dots picked in the graph; each opens a
-dialog where the learner can say what to practice.
+dialog where the learner can say what to practice (the dialog's "Practice anything" side).
+
+Review sessions (`review.rs`). Each recorded idea has a schedule with the same rules as flashcards (`srs.rs`). It
+isn't stored: every review is a line in `.studyaid/idea-reviews.jsonl` (idea, date, rating, lesson, problem) and the
+schedule is worked out from them, so taking a review back is removing its line. An idea a lesson taught is first due
+the day after; one read out of notes counts as new until it's picked. A right answer before something is due changes
+nothing; a miss always does. `Vault::review_plan` picks a session of a fixed size (5, 10 or 20) from the ticked
+topics, less what was left out: what's due, taking turns between the lessons and notes it came from, each lesson's
+longest overdue first, so a backlog makes sessions more varied and not longer. New ideas fill what room is left. Items
+are then sorted by prerequisite level, and each names the ones it has to wait for (`after`). A review session is a
+practice session with `review` set (note `Lessons/<date> Review <topics>.md`); it can go over due flashcards too,
+which keep their schedule in their own files. `problem` takes `reviews` (ids), and is refused while a prerequisite in
+the session hasn't been tried. `conclude` turns the verdict into a rating (solved: good; solved with a hint or on a
+later try, or partly: hard; else again, for the ids in `missed` when given), records it and tells the tutor what's
+left. The learner can change the rating under the problem (`tutor_rate`), and scrapping the session takes its reviews
+back. Practice sessions schedule the ideas they test in the same way. `prompts::REVIEW_GUIDE` is added to every
+practice prompt, a library's own included.
+
+Reminders. While anything is due, yellow ⚠ buttons sit under the sidebar's modes (or, with the sidebar hidden, in the
+tab bar): one for flashcards, which studies everything due in the library, and one for the tutor's review. They can't
+be dismissed. New flashcards and new ideas don't count.
 
 Code runs in `src/lib/runner.html`, served by the desktop app from `studyaid-demo://localhost/runner` (and loaded as
 `srcdoc` in the browser preview) in an iframe with `sandbox="allow-scripts"`. Its policy allows inline and evaluated

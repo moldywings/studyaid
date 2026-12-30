@@ -236,7 +236,8 @@ fn every() -> Vec<Tool> {
                 "properties": {
                     "mode": {"type": "string", "enum": ["recall", "discrimination", "composition"], "description": "recall: bring one idea to mind from a fresh cue. discrimination: tell it apart from a look-alike. composition: run a whole chain of ideas on a new problem."},
                     "template": {"type": "string", "enum": ["plain", "reverse", "discriminate", "probe_premises"], "description": "reverse: give the result, ask for what produced it. discriminate: two look-alike cases, say which idea applies and why. probe_premises: a claim with a hidden false assumption to find. plain: anything else."},
-                    "ideas": {"type": "array", "items": {"type": "string"}, "description": "The ideas it practices, in a few words each (or ids from known_ideas)"},
+                    "ideas": {"type": "array", "items": {"type": "string"}, "description": "The ideas it practices, in a few words each"},
+                    "reviews": {"type": "array", "items": {"type": "string"}, "description": "Ids of the ideas or flashcards the answer depends on, from the review list or known_ideas. Their next review is scheduled from how the learner does, so only list what the problem really tests."},
                     "prompt": {"type": "string", "description": "The problem, in Markdown. Draw any graph it refers to with a plot or chart block."},
                     "answer_kind": {"type": "string", "enum": ["text", "drawing", "code"], "description": "drawing: they draw on a pad (over background when given) and you get the picture. code: they write JavaScript that is run against your tests in a sandbox."},
                     "background": {"type": "string", "description": "drawing: the id of a figure or image you showed in this session to draw over; leave empty for a blank pad"},
@@ -260,7 +261,8 @@ fn every() -> Vec<Tool> {
             json!({"type": "object", "properties": {
                 "problem": {"type": "string", "description": "The problem's id, like \"p3\""},
                 "verdict": {"type": "string", "enum": ["solved", "partly", "missed", "gave_up"]},
-                "feedback": {"type": "string", "description": "What was right, what wasn't and why, in a few sentences"}
+                "feedback": {"type": "string", "description": "What was right, what wasn't and why, in a few sentences"},
+                "missed": {"type": "array", "items": {"type": "string"}, "description": "When not everything the problem reviews went wrong: the ids that did. Leave out when solved, or when all of it went wrong."}
             }, "required": ["problem", "verdict", "feedback"], "additionalProperties": false}),
         ),
         tool(

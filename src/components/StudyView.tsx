@@ -14,7 +14,7 @@ import { useDialogs } from "./Dialogs";
 import Markdown from "./Markdown";
 import type { WorkspaceActions } from "./Workspace";
 
-import { tr, N_ } from "../i18n";
+import { plural, tr, N_ } from "../i18n";
 const BUTTONS: { rating: Rating; label: string; key: string }[] = [
   { rating: "again", label: N_("Again"), key: "1" },
   { rating: "hard", label: N_("Hard"), key: "2" },
@@ -50,6 +50,8 @@ export default function StudyView({
   const practice = mode === "practice";
   const buttons = practice ? PRACTICE_BUTTONS : BUTTONS;
   const d = useDialogs();
+  /** The whole library is studied from the sidebar's reminder. */
+  const name = baseName(topic) || tr("your library");
   const [queue, setQueue] = useState<Card[] | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [preview, setPreview] = useState<Record<Rating, number> | null>(null);
@@ -134,20 +136,22 @@ export default function StudyView({
             {done.reviewed
               ? practice
                 ? tr("You went through every card in {v0}. Your study schedule wasn't changed.", { v0: baseName(topic) })
-                : tr("You reviewed {reviewed} card{v1} in {v2}. Want to keep going? Practice goes through every card without changing your schedule.", { reviewed: done.reviewed, v1: done.reviewed === 1 ? "" : "s", v2: baseName(topic) })
+                : !topic
+                ? plural(done.reviewed, "You reviewed {n} card. Nothing else is due today.", "You reviewed {n} cards. Nothing else is due today.")
+                : tr("You reviewed {reviewed} card{v1} in {v2}. Want to keep going? Practice goes through every card without changing your schedule.", { reviewed: done.reviewed, v1: done.reviewed === 1 ? "" : "s", v2: name })
               : practice
                 ? tr("{v0} has no flashcards yet.", { v0: baseName(topic) })
-                : tr("No cards in {v0} are due. Come back later, add more cards, or practice anyway.", { v0: baseName(topic) })}
+                : tr("No cards in {v0} are due. Come back later, add more cards, or practice anyway.", { v0: name })}
           </p>
           <div className="topic-actions">
-            <button data-nav onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Back to {v0}", { v0: baseName(topic) })}</button>
+            {topic && <button data-nav onClick={() => actions.open(topic, { kind: "topic" })}>{tr("Back to {v0}", { v0: baseName(topic) })}</button>}
             {practice && done.reviewed > 0 && <button onClick={load}>{tr("Practice again")}</button>}
-            {!practice && (
+            {!practice && topic && (
               <button className={done.reviewed ? "primary" : ""} data-nav onClick={() => actions.practice(topic)} title={tr("Go through every card in this topic. Your study schedule isn't changed.")}>
                 {done.reviewed ? tr("Practice all cards") : tr("Practice anyway")}
               </button>
             )}
-            <button onClick={() => actions.editCard({ topic })}>{tr("Add a card")}</button>
+            {topic && <button onClick={() => actions.editCard({ topic })}>{tr("Add a card")}</button>}
           </div>
         </div>
       </div>
@@ -159,7 +163,7 @@ export default function StudyView({
     <div className="study-view">
       <div className="study-top">
         <span className="muted small">
-          {practice && <span className="pill practice-pill">{tr("Practice · schedule not changed")}</span>} {tr("{v0} · {remaining} left", { v0: baseName(topic), remaining })}{current.topic !== topic && ` · ${current.topic.slice(topic.length + 1)}`}
+          {practice && <span className="pill practice-pill">{tr("Practice · schedule not changed")}</span>} {tr("{v0} · {remaining} left", { v0: name, remaining })}{current.topic !== topic && ` · ${topic ? current.topic.slice(topic.length + 1) : current.topic}`}
         </span>
         <button className="link small" onClick={() => actions.editCard({ topic: current.topic, card: current })}>
           {tr("Edit card")}</button>

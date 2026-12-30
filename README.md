@@ -100,7 +100,13 @@ the same folder in Obsidian, and everything stays readable even without the app.
   ("Ideas taught in lessons"), with lines along the chains of reasoning. A topic's **💡 Ideas** page lists them,
   takes more from the topic's notes, deletes them one by one or by source, and starts a lesson on the ones you tick;
   you can also pick dots in the graph and start a lesson on those.
-- **Practice with the tutor:** press **🎯 Practice** on a topic (or on a weak area, after an exam for what you missed,
+- **Review with the tutor:** what the tutor taught you comes back the next day, then after longer and longer gaps while
+  you remember it, on the same kind of schedule as your flashcards. **✦ Review** on a topic, or the yellow **⚠** button
+  in the sidebar, starts a session: tick the topics to cover, leave out anything you don't want, and pick a length.
+  Sessions stay that length when reviews pile up, mixing in more lessons instead, and prerequisites always come first.
+  After each problem you see when it comes back and can change that. The yellow buttons (one for flashcards, one for
+  the tutor) stay until everything due is reviewed.
+- **Practice with the tutor:** press **✦ Review** on a topic and choose **Practice anything** (or start from a weak area, after an exam for what you missed,
   on ideas ticked on a topic's Ideas page, or on dots picked in the graph). The tutor sets problems one at a time,
   weakest ideas first: recalling an idea from a new cue, telling it apart from a look-alike, then putting several
   together, with problems worked backwards and claims whose premises you check. It commits to the solution before you

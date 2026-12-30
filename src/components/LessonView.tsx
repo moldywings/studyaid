@@ -235,6 +235,9 @@ export default function LessonView({
       stick.current = true;
       void act(() => tutor.submitWork(lesson.note, work, drawing, pictures));
     },
+    reviewing: lesson.reviewTotal > 0,
+    reviewDone: lesson.reviewTotal > 0 && lesson.reviewLeft === 0,
+    onRate: (problem, item, rating) => void act(() => tutor.rate(lesson.note, problem, item, rating)),
     onHint: () => {
       stick.current = true;
       void act(() => tutor.hint(lesson.note));
@@ -294,7 +297,7 @@ export default function LessonView({
       <header className="lesson-header">
         <div className="lesson-title">
           <span className="muted small">
-            {lesson.practice ? tr("Practice") : tr("Lesson")} ·{" "}
+            {lesson.reviewTotal ? tr("Review") : lesson.practice ? tr("Practice") : tr("Lesson")} ·{" "}
             <button className="link small" data-nav onClick={() => actions.open(lesson.topic, { kind: "topic" })}>
               {lesson.topic.split("/").pop()}
             </button>
@@ -330,6 +333,8 @@ export default function LessonView({
             ? tr("Finding out what you know")
             : lesson.phase === "teach"
               ? tr("Teaching")
+              : lesson.phase === "practice" && lesson.reviewTotal
+                ? tr("Reviewing · {done} of {total} done", { done: lesson.reviewTotal - lesson.reviewLeft, total: lesson.reviewTotal })
               : lesson.phase === "practice"
                 ? tr("Practicing{v0}", { v0: problems.length ? ` · ${problems.filter((p) => p.verdict === "solved").length} of ${problems.length} solved` : "" })
                 : tr("Finished")}
@@ -337,7 +342,7 @@ export default function LessonView({
         <StatsButton lesson={lesson} />
         {st !== "done" && (
           <button onClick={() => setExiting(true)} title={tr("Leave this lesson now: save what you've done, or scrap it")}>
-            {lesson.practice ? tr("Exit practice") : tr("Exit lesson")}</button>
+            {lesson.reviewTotal ? tr("Exit review") : lesson.practice ? tr("Exit practice") : tr("Exit lesson")}</button>
         )}
         {lesson.running && (
           <button onClick={() => void act(() => tutor.stop(lesson.note))} title={tr("Stop the tutor's turn. Send a message or press Continue to go on.")}>
@@ -422,7 +427,7 @@ export default function LessonView({
                 <p>
                   {lesson.practice ? (
                     <>
-                      <strong>{tr("Practice finished.")}</strong> {" "}{tr("Write below to keep going, or start another session from the topic page.")}</>
+                      <strong>{lesson.reviewTotal ? tr("Review finished.") : tr("Practice finished.")}</strong> {" "}{tr("Write below to keep going, or start another session from the topic page.")}</>
                   ) : (
                     <>
                       <strong>{tr("Lesson finished.")}</strong> {" "}{tr("Ask a follow-up below to keep going, or start another lesson from the topic page.")}</>
@@ -557,7 +562,7 @@ function ProblemList({ problems, onPick }: { problems: LessonProblem[]; onPick: 
           <button className="link" onClick={() => onPick(p.id)}>
             <span className={`problem-dot ${p.verdict ? `verdict-${p.verdict}` : "is-open"}`} />
             {tr(MODE_SHORT[p.mode]) ?? p.mode}
-            {p.ideas.length ? `: ${p.ideas.slice(0, 2).join(", ")}` : ""}
+            {p.ideas.length ? `: ${p.ideas.slice(0, 2).join(", ")}` : p.reviews?.length ? `: ${p.reviews[0].text}` : ""}
           </button>
           <span className="muted small">
             {p.verdict ? { solved: "solved", partly: "partly", missed: "missed", gave_up: "shown" }[p.verdict] : "open"}

@@ -30,6 +30,7 @@ pub mod paths;
 pub mod projects;
 pub mod pdftext;
 pub mod questions;
+pub mod review;
 pub mod sample;
 pub mod search;
 pub mod srs;

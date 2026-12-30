@@ -30,6 +30,8 @@ use crate::ai::grading::Grading;
 use crate::ai::pricing::estimate_tokens;
 use crate::error::IoContext;
 use crate::frontmatter::Document;
+use crate::review::{self, ItemKind, ReviewItem, Reviewed};
+use crate::srs::Rating;
 use crate::vault::write_atomic;
 use crate::{paths, Error, Result, Vault};
 
@@ -198,6 +200,9 @@ pub struct ProblemItem {
     pub verdict: Option<String>,
     #[serde(default)]
     pub feedback: String,
+    /// The recorded ideas and flashcards it tests, and when they come back.
+    #[serde(default)]
+    pub reviews: Vec<Reviewed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -380,6 +385,9 @@ pub struct Lesson {
     /// Things to tell the tutor with the next step (a demo that failed).
     #[serde(default)]
     notes: Vec<String>,
+    /// The same, but not worth a step of their own (a changed rating).
+    #[serde(default)]
+    asides: Vec<String>,
     /// How much of the tutor's text ideas have been taken from, in
     /// characters.
     #[serde(default)]
@@ -387,6 +395,9 @@ pub struct Lesson {
     /// A practice session rather than a lesson.
     #[serde(default)]
     pub practice: bool,
+    /// A review session: what it goes over, in order.
+    #[serde(default)]
+    pub review: Vec<ReviewItem>,
     /// The topic's learner profile as it was before this lesson first changed
     /// it ("" when there was none), so scrapping the lesson can put it back.
     #[serde(default)]
@@ -475,6 +486,28 @@ fn verdict_label(v: &str) -> &'static str {
         "partly" => "Partly right",
         "missed" => "Missed",
         _ => "Gave up",
+    }
+}
+
+/// Text on one line, cut to `n` characters.
+fn one_line(s: &str, n: usize) -> String {
+    short(&s.split_whitespace().collect::<Vec<_>>().join(" "), n)
+}
+
+/// The topics items come from, by name: "Motion, Forces and 2 more".
+fn topics_label(items: &[ReviewItem]) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for i in items {
+        let n = paths::file_name(&i.topic);
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    match names.as_slice() {
+        [] => String::new(),
+        [a] => a.to_string(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
     }
 }
 
@@ -574,8 +607,10 @@ impl Lesson {
             outside: Vec::new(),
             turn: None,
             notes: Vec::new(),
+            asides: Vec::new(),
             extracted_chars: 0,
             practice: false,
+            review: Vec::new(),
             profile_before: None,
             ended_early: false,
         }
@@ -616,6 +651,177 @@ impl Lesson {
         l.phase = Phase::Practice;
         l.practice = true;
         l
+    }
+
+    /// A review session in `topic` over `items`, which may come from other
+    /// topics too.
+    pub fn review(topic: &str, items: Vec<ReviewItem>, today: NaiveDate) -> Lesson {
+        let mut l = Lesson::practice(topic, &format!("What's due in {}", topics_label(&items)), &[]);
+        let mut first = format!(
+            "Review session in: {topic}\n\nGo over these {} with me, in this order (prerequisites come first):\n",
+            items.len()
+        );
+        for i in &items {
+            let when = match i.due {
+                None => "never reviewed".to_string(),
+                Some(d) if d < today => format!("due {} days ago", (today - d).num_days()),
+                Some(_) => "due today".to_string(),
+            };
+            let what = match i.kind {
+                ItemKind::Idea => one_line(&i.text, 400),
+                ItemKind::Card => format!(
+                    "Flashcard: {} → {}",
+                    one_line(&i.text, 300),
+                    one_line(&i.answer, 300)
+                ),
+            };
+            let _ = writeln!(first, "- [{}] {what} ({}; {when})", i.id, i.topic);
+        }
+        first.push_str("\nThis list is the whole session: don't add to it. Check my record if it helps, then give me the first problem.");
+        l.messages = vec![Message::user(first)];
+        if let Some(Entry::Divider { text }) = l.transcript.last_mut() {
+            *text = "Review".into();
+        }
+        l.review = items;
+        l
+    }
+
+    /// How each item last went in this session.
+    fn reviewed(&self) -> std::collections::HashMap<&str, Rating> {
+        self.transcript
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Problem(p) => Some(&p.reviews),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|r| Some((r.id.as_str(), r.rating?)))
+            .collect()
+    }
+
+    /// A review session's items still to get right.
+    pub fn review_left(&self) -> Vec<&ReviewItem> {
+        let done = self.reviewed();
+        self.review
+            .iter()
+            .filter(|i| done.get(i.id.as_str()).is_none_or(|r| *r == Rating::Again))
+            .collect()
+    }
+
+    /// What a new problem reviews: the ids given in `reviews`, and any idea
+    /// named in `ideas` that's recorded.
+    fn problem_reviews(&self, v: &Vault, input: &Value) -> std::result::Result<Vec<Reviewed>, String> {
+        let list = |k: &str| -> Vec<String> {
+            input[k]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.as_str())
+                .map(|x| x.trim().trim_matches(['[', ']']).to_string())
+                .filter(|x| !x.is_empty())
+                .collect()
+        };
+        let known = v.knowledge();
+        let find = |id: &str| -> Option<Reviewed> {
+            if let Some(i) = self.review.iter().find(|i| i.id == id) {
+                return Some(Reviewed::of(i));
+            }
+            let p = known
+                .propositions
+                .iter()
+                .find(|p| p.id == id || p.text == id)?;
+            Some(Reviewed {
+                id: p.id.clone(),
+                kind: ItemKind::Idea,
+                topic: p.topic.clone(),
+                text: p.text.clone(),
+                path: String::new(),
+                before: None,
+                rating: None,
+                date: None,
+                days: None,
+                early: false,
+                options: None,
+            })
+        };
+        let mut out: Vec<Reviewed> = Vec::new();
+        for (key, must) in [("reviews", true), ("ideas", false)] {
+            for id in list(key) {
+                match find(&id) {
+                    Some(r) if out.iter().all(|x| x.id != r.id) => out.push(r),
+                    None if must => {
+                        return Err(format!(
+                            "Nothing recorded has the id {id}. Use ids from the review list or known_ideas in reviews, or leave it empty."
+                        ))
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out.truncate(8);
+        // Prerequisites first, always.
+        let done = self.reviewed();
+        for i in self.review.iter().filter(|i| out.iter().any(|r| r.id == i.id)) {
+            let waiting: Vec<String> = i
+                .after
+                .iter()
+                .filter(|a| !done.contains_key(a.as_str()) && out.iter().all(|r| &r.id != *a))
+                .map(|a| format!("[{a}]"))
+                .collect();
+            if !waiting.is_empty() {
+                return Err(format!(
+                    "[{}] builds on topics that haven't been reviewed yet. Review {} first.",
+                    i.id,
+                    waiting.join(", ")
+                ));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The learner says how well they remembered something a problem
+    /// tested, in place of the rating worked out from their answer.
+    pub fn rate(
+        &mut self,
+        v: &Vault,
+        problem: &str,
+        item: &str,
+        rating: Rating,
+        today: NaiveDate,
+    ) -> Result<()> {
+        let lesson = self.id.clone();
+        let r = self
+            .transcript
+            .iter_mut()
+            .find_map(|e| match e {
+                Entry::Problem(p) if p.id == problem => p.reviews.iter_mut().find(|r| r.id == item),
+                _ => None,
+            })
+            .filter(|r| r.rating.is_some())
+            .ok_or_else(|| Error::Refused("That hasn't been reviewed yet.".into()))?;
+        if r.rating == Some(rating) {
+            return Ok(());
+        }
+        let day = r.date.unwrap_or(today);
+        if !v.undo_review(r, &lesson, problem)? {
+            return Err(Error::Refused(
+                "It has been reviewed again since, so this rating can't change.".into(),
+            ));
+        }
+        v.record_review(r, rating, &lesson, problem, day)?;
+        let name = serde_json::to_value(rating).unwrap_or_default();
+        let note = format!(
+            "The learner rated how well they remembered [{item}]: {}.{}",
+            name.as_str().unwrap_or_default(),
+            if rating == Rating::Again && self.review.iter().any(|i| i.id == item) {
+                " Bring it back later in this session."
+            } else {
+                ""
+            }
+        );
+        self.asides.push(note);
+        self.updated = now();
+        Ok(())
     }
 
     /// The problem waiting for the learner's work, if any.
@@ -662,9 +868,9 @@ impl Lesson {
             system: format!(
                 "{}\n\n{}\n\n{}\n\n# This library\nQuiz style: {style}{}",
                 if self.practice {
-                    o.practice.trim()
+                    format!("{}\n\n{}", o.practice.trim(), prompts::REVIEW_GUIDE)
                 } else {
-                    o.system.trim()
+                    o.system.trim().to_string()
                 },
                 o.grading.tutoring(),
                 crate::ai::graphs::GUIDE,
@@ -722,7 +928,7 @@ impl Lesson {
                                 true,
                             )
                         } else {
-                            match self.add_problem(id, input) {
+                            match self.add_problem(v, id, input) {
                                 Ok(()) => {
                                     turn.problem = true;
                                     continue;
@@ -999,6 +1205,7 @@ impl Lesson {
             notes.push(format!("The learner wrote while you were working: {s}"));
         }
         notes.append(&mut self.notes);
+        notes.append(&mut self.asides);
         for q in self.side_questions.iter_mut().filter(|q| !q.told) {
             q.told = true;
             notes.push(format!(
@@ -1095,7 +1302,7 @@ impl Lesson {
         blocks
     }
 
-    fn add_problem(&mut self, call: &str, input: &Value) -> std::result::Result<(), String> {
+    fn add_problem(&mut self, v: &Vault, call: &str, input: &Value) -> std::result::Result<(), String> {
         if let Some(p) = self.open_problem() {
             return Err(format!(
                 "Problem {} is still open. Conclude it before setting another.",
@@ -1183,11 +1390,19 @@ impl Lesson {
             .iter()
             .filter(|e| matches!(e, Entry::Problem(_)))
             .count();
+        let reviews = self.problem_reviews(v, input)?;
+        // Recorded ideas are in `reviews`; naming one over the open problem
+        // would give its answer away.
+        let recorded = |i: &str| {
+            let i = i.trim().trim_matches(['[', ']']);
+            reviews.iter().any(|r| r.id == i || r.text == i)
+        };
         let ideas = input["ideas"]
             .as_array()
             .map(|a| {
                 a.iter()
                     .filter_map(|i| i.as_str())
+                    .filter(|i| !recorded(i))
                     .map(|i| short(i.trim(), 120))
                     .filter(|i| !i.is_empty())
                     .take(8)
@@ -1212,17 +1427,24 @@ impl Lesson {
             hints: 0,
             verdict: None,
             feedback: String::new(),
+            reviews,
         }));
         Ok(())
     }
 
-    fn conclude(&mut self, input: &Value) -> std::result::Result<String, String> {
+    fn conclude(
+        &mut self,
+        v: &Vault,
+        input: &Value,
+        today: NaiveDate,
+    ) -> std::result::Result<String, String> {
         let id = str_field(input, "problem");
         let verdict = str_field(input, "verdict");
         if !["solved", "partly", "missed", "gave_up"].contains(&verdict.as_str()) {
             return Err("verdict must be solved, partly, missed or gave_up.".into());
         }
         let open = self.open_problem().map(|p| p.id.clone());
+        let lesson = self.id.clone();
         let p = self
             .transcript
             .iter_mut()
@@ -1238,12 +1460,50 @@ impl Lesson {
         if p.verdict.is_some() {
             return Err(format!("Problem {} is already concluded.", p.id));
         }
-        p.verdict = Some(verdict);
-        p.feedback = str_field(input, "feedback");
-        Ok(format!(
+        let missed: Vec<&str> = input["missed"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str())
+            .map(|x| x.trim().trim_matches(['[', ']']))
+            .filter(|x| p.reviews.iter().any(|r| r.id == *x))
+            .collect();
+        let helped = p.hints > 0 || p.work.len() > 1;
+        let mut said = format!(
             "Problem {} is concluded and its solution is shown to the learner. Wait for them to ask for the next problem.",
             p.id
-        ))
+        );
+        for r in &mut p.reviews {
+            let rating = if verdict == "solved" || missed.is_empty() {
+                review::rating_for(&verdict, helped)
+            } else if missed.contains(&r.id.as_str()) {
+                Rating::Again
+            } else {
+                review::rating_for("solved", helped)
+            };
+            // The card or idea may be gone by now: the verdict still stands.
+            if v.record_review(r, rating, &lesson, &p.id, today).is_ok() {
+                let _ = match r.days {
+                    Some(0) => write!(said, "\n[{}] needs another go today.", r.id),
+                    d => write!(said, "\n[{}] comes back in {} days.", r.id, d.unwrap_or(0)),
+                };
+            }
+        }
+        p.verdict = Some(verdict);
+        p.feedback = str_field(input, "feedback");
+        if !self.review.is_empty() {
+            let left: Vec<String> = self
+                .review_left()
+                .iter()
+                .map(|i| format!("[{}]", i.id))
+                .collect();
+            said.push_str(&if left.is_empty() {
+                "\nThat was everything in this review.".to_string()
+            } else {
+                format!("\nStill to review, in order: {}", left.join(", "))
+            });
+        }
+        Ok(said)
     }
 
     /// The learner asks for a hint on the open problem.
@@ -1514,7 +1774,7 @@ impl Lesson {
                 }
                 Ok("Updated.".into())
             }
-            tools::CONCLUDE => self.conclude(input),
+            tools::CONCLUDE => self.conclude(v, input, today),
             tools::FINISH | tools::FINISH_PRACTICE => {
                 if let Some(p) = self.open_problem() {
                     return Err(format!(
@@ -2475,6 +2735,31 @@ impl Vault {
         self.place_lesson(l, &title)
     }
 
+    /// Starts a review session over the items with these ids. Its note goes in
+    /// `topic`, or (without one) the topic around everything it covers.
+    pub fn create_review(&self, topic: &str, ids: &[String], today: NaiveDate) -> Result<Lesson> {
+        let items = self.review_items(ids, today)?;
+        let Some(first) = items.first() else {
+            return Err(Error::Refused("There's nothing to review there.".into()));
+        };
+        let mut home = topic.trim().trim_matches('/').to_string();
+        if home.is_empty() {
+            home = first.topic.clone();
+            while items.iter().any(|i| !crate::links::within(&i.topic, &home)) {
+                let up = paths::parent(&home);
+                if up.is_empty() {
+                    break;
+                }
+                home = up.to_string();
+            }
+        }
+        if !self.abs(&home)?.is_dir() {
+            return Err(Error::NotFound(home));
+        }
+        let title = format!("Review {}", title_for(&topics_label(&items)));
+        self.place_lesson(Lesson::review(&home, items, today), &title)
+    }
+
     /// Gives a new lesson its note in the topic's Lessons folder and saves it.
     fn place_lesson(&self, mut l: Lesson, title: &str) -> Result<Lesson> {
         let dir = paths::join(&l.topic, LESSONS_DIR);
@@ -2568,11 +2853,20 @@ impl Vault {
             .at(&log)?;
         use std::io::Write;
         for (id, prompt, right) in results {
+            // A review session can cover other topics than the one it's in.
+            let topic = l
+                .transcript
+                .iter()
+                .find_map(|e| match e {
+                    Entry::Problem(p) if p.id == id => p.reviews.first().map(|r| &r.topic),
+                    _ => None,
+                })
+                .unwrap_or(&l.topic);
             let line = serde_json::json!({
                 "at": at,
                 "date": today,
                 "path": format!("{}#{id}", l.note),
-                "topic": l.topic,
+                "topic": topic,
                 "correct": right,
                 "point": short(prompt.lines().next().unwrap_or(""), 200),
             });
@@ -2625,6 +2919,15 @@ impl Vault {
                 }
             } else {
                 self.write_note(&profile, before)?;
+            }
+        }
+        // Newest first, so something reviewed twice ends where it began.
+        for e in l.transcript.iter().rev() {
+            if let Entry::Problem(p) = e {
+                for r in &p.reviews {
+                    // A card deleted since has nothing to put back.
+                    let _ = self.undo_review(&mut r.clone(), &l.id, &p.id);
+                }
             }
         }
         self.unlog_lesson(note)?;
